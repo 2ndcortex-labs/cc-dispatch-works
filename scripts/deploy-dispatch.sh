@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Deploy the CC Dispatch Roster Dashboard + D1 Orderbook/Progress Cloudflare Worker
+# Deploy the CC Dispatch Works Dashboard + D1 Orderbook/Progress Cloudflare Worker
 # and sync its encrypted Worker secrets directly from Google Secret Manager (zero secrets on disk).
 #
 # Usage:
-#   ./scripts/deploy-dispatch.sh [--roster <roster>] [--subdomain <name>] [--d1-name <db>] [--lite]
+#   ./scripts/deploy-dispatch.sh [--works <works>] [--subdomain <name>] [--d1-name <db>] [--lite]
 #
 # Defaults:
 #   --subdomain cc-dispatch         -> https://cc-dispatch.<SCL_CF_DOMAIN>
@@ -18,7 +18,7 @@ LITE_MODE=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --roster|--fleet|--org)
+    --works|--roster|--fleet|--org)
       export SCL_ORG="${2:?Missing value for $1}"
       shift 2
       ;;
@@ -39,7 +39,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: deploy-dispatch.sh [--roster <roster>] [--subdomain <name>] [--d1-name <db>] [--d1-id <uuid>] [--lite]"
+      echo "Usage: deploy-dispatch.sh [--works <works>] [--subdomain <name>] [--d1-name <db>] [--d1-id <uuid>] [--lite]"
       exit 0
       ;;
     *)

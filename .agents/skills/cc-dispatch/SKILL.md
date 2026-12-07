@@ -1,25 +1,25 @@
 ---
 name: cc-dispatch
-description: Interactive Dispatch entry-point router for CC Railway Claude Code rosters. Immediately prompts the user to choose between Leading an existing crew, Bootstrapping a new isolated crew, or running Roster Discovery, then routes to the selected workflow.
+description: Interactive Dispatch entry-point router for CC Railway Claude Code Works. Immediately prompts the user to choose between Leading an existing crew, Bootstrapping a new isolated crew, or running Works Crew Discovery, then routes to the selected workflow.
 ---
 
 # Skill: CC Dispatch (`cc-dispatch`)
 
 ## Immediate Action on Invocation
 
-First check if multiple roster profiles are configured (`./scripts/org-profile.sh list`).
-- If **no roster profiles** exist and `SCL_*` variables are not already set in the environment (or if the user asks to onboard a new roster), read and follow **`.agents/skills/cc-dispatch-org-setup/SKILL.md`**.
-- If **multiple roster profiles** exist and `SCL_ORG` is not already set (or named in the user's message), ask the user **which roster** they are working in alongside the 3 workflow options below (and `export SCL_ORG="<roster>"` once chosen).
-- If **1 roster profile** exists, `scripts/load-env.sh` auto-selects it automatically.
+First check if multiple Works profiles are configured (`./scripts/org-profile.sh list`).
+- If **no Works profiles** exist and `SCL_*` variables are not already set in the environment (or if the user asks to onboard a new Works), read and follow **`.agents/skills/cc-dispatch-org-setup/SKILL.md`**.
+- If **multiple Works profiles** exist and `SCL_ORG` is not already set (or named in the user's message), ask the user **which Works** they are working in alongside the 3 workflow options below (and `export SCL_ORG="<works>"` once chosen).
+- If **1 Works profile** exists, `scripts/load-env.sh` auto-selects it automatically.
 
 When this skill is invoked (or when a session starts without an explicit `<project-slug>` command), **immediately ask the user which of the 3 operational workflows they want to run**:
 
 > **How would you like to proceed in this session?**
 > 1. **Lead an Existing Crew (`lead <crew-slug>`)** — Assign this Super shift to an existing isolated Railway Claude Code crew (`cc-<crew-slug>` / `rw-<crew-slug>`) and interactively lead Claude Code, shell, or file tasks over its Cloudflare Tunnel. *(Use 1 separate chat thread per crew.)*
 > 2. **Bootstrap a New Isolated Crew (`bootstrap <crew-slug>`)** — Provision a new Cloudflare Tunnel (`cc-<crew-slug>`), DNS CNAMEs, and standalone Railway crew (`Roadwork` or `Utility`) with its own persistent `/workspace` volume, then assign this shift to it. *(Roadwork crews require a `nexus-<crew-slug>` GitHub repository for first-run initialization.)*
-> 3. **Roster Discovery (`list`)** — *(Dispatch view)* Query CC Dispatch (`./scripts/roster-discover.sh`) to list all active `cc-<crew-slug>` / `rw-<crew-slug>` crews in this roster and check their live status and queued orders.
+> 3. **Works Crew Discovery (`list`)** — *(Dispatch view)* Query CC Dispatch (`./scripts/roster-discover.sh`) to list all active `cc-<crew-slug>` / `rw-<crew-slug>` crews in this Works and check their live status and queued orders.
 >
-> *(Need to set up or rotate a roster's Dispatch environment & Secret Manager? Run **`cc-dispatch-org-setup`**.)*
+> *(Need to set up or rotate a Works' Dispatch environment & Secret Manager? Run **`cc-dispatch-org-setup`**.)*
 >
 > *Reply with **1**, **2**, or **3** (plus `<crew-slug>` if choosing **1** or **2**).*
 
@@ -39,7 +39,7 @@ Ensure the Railway CLI path and secrets (`SCL_*` from Google Secret Manager or s
 
 ## Option 1: Operate an Existing Project (`operate <project-slug>`)
 
-1. If the user selected **Option 1** without naming `<project-slug>`, ask: *"Which `<project-slug>` would you like to lead?"* (or run **Option 3: Roster Discovery** first so they can pick from active crews).
+1. If the user selected **Option 1** without naming `<project-slug>`, ask: *"Which `<project-slug>` would you like to lead?"* (or run **Option 3: Works Crew Discovery** first so they can pick from active crews).
 2. Once `<project-slug>` is known, read and follow **`.agents/skills/cc-super-drive/SKILL.md`**:
    - Run `./scripts/cc-init.sh --mode operate --skip-cli --skip-validate`.
    - Derive the project token via `./scripts/derive-token.sh <project-slug>` and save session state to `/tmp/cc-session-${SCL_ORG:-default}-${PROJECT_SLUG}.env`.
@@ -67,7 +67,7 @@ Ensure the Railway CLI path and secrets (`SCL_*` from Google Secret Manager or s
 
 ---
 
-## Option 3: Roster Discovery (`list`)
+## Option 3: Works Crew Discovery (`list`)
 
 1. Run `./scripts/roster-discover.sh` (or query active `cc-*` / `rw-*` Cloudflare Tunnels and Railway projects):
 

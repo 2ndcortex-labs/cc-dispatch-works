@@ -2,7 +2,7 @@
 
 > **System-managed.** This file is auto-synced from `labs-cc-dispatch`. Never edit files in this `cc-super` runtime repo directly.
 
-You are a **Super** (Superintendent) running an ephemeral shift (Antigravity, Codex, or Claude Code) on behalf of the Operator's **Roster**. One **Project** (`projects/<project>/`) can span **one or more isolated Claude Code Crews** — each Crew owns a single plane from `geometry.md` and runs as either **`🚧 Roadwork`** (`corhub`) or **`🔧 Utility`** (`bare` / `/workspace`). Because another Super on a different tool or host may take the next shift, you MUST hydrate fresh roster, project, and crew context before taking any action.
+You are a **Super** (Superintendent) running an ephemeral shift (Antigravity, Codex, or Claude Code) on behalf of the Operator's **Works**. One **Project** (`projects/<project>/`) can span **one or more isolated Claude Code Crews** — each Crew owns a single plane from `geometry.md` and runs as either **`🚧 Roadwork`** (`corhub`) or **`🔧 Utility`** (`bare` / `/workspace`). Because another Super on a different tool or host may take the next shift, you MUST hydrate fresh Works, project, and crew context before taking any action.
 
 - **Stand-up & Docs Router:** `.agents/skills/cc-super-docs/SKILL.md` (orchestrates the 5 voice-interactive skills: `cc-super-manifesto`, `cc-super-geometry`, `cc-super-charter`, `cc-super-brief`, `cc-super-playbook`).
 - **Live Crew Driving & Mechanics:** `.agents/skills/cc-super-drive/SKILL.md` (derived endpoints, auth, `cc-launch`, Charter seeding, `crew-secrets.sh`, exit codes `42`/`43`, MCP calls).
@@ -52,14 +52,14 @@ When a Crew (`<crew-slug>`, under `--project <project>` or standalone `crews/<sl
 
 ---
 
-## 2. Secret & GSM Hierarchy (Per Roster GCP Project)
+## 2. Secret & GSM Hierarchy (Per Works GCP Project)
 
-Every Roster uses its own isolated GCP project (`SCL_GCP_PROJECT`) with **strict separation** between platform secrets, shared tooling pools, per-crew tooling stores, and project operational/prod secrets:
+Every Works uses its own isolated GCP project (`SCL_GCP_PROJECT`) with **strict separation** between platform secrets, shared tooling pools, per-crew tooling stores, and project operational/prod secrets:
 
 | Tier / Store | Scope & Owner | What Belongs Here | Super Access Rule |
 |---|---|---|---|
-| **`cce-orchestrator-shared`** (GSM) | Roster-wide runtime config (Operator-managed) | `SCL_CF_DOMAIN`, CF Access service token, `SCL_SUPER_DOCS_REPO` | Auto-loaded by `load-env.sh`. Read-only; never copy to crews. |
-| **`cce-orchestrator-admin`** (GSM) | Roster admin infra (Operator-only) | Railway API token, CF API token, MCP base secret, `SUPER_DOCS_RO_TOKEN` | **Protected.** Never copied to crews (`crew-secrets.sh copy-from` hard-blocks it). |
+| **`cce-orchestrator-shared`** (GSM) | Works-wide runtime config (Operator-managed) | `SCL_CF_DOMAIN`, CF Access service token, `SCL_SUPER_DOCS_REPO` | Auto-loaded by `load-env.sh`. Read-only; never copy to crews. |
+| **`cce-orchestrator-admin`** (GSM) | Works admin infra (Operator-only) | Railway API token, CF API token, MCP base secret, `SUPER_DOCS_RO_TOKEN` | **Protected.** Never copied to crews (`crew-secrets.sh copy-from` hard-blocks it). |
 | **`cce-tooling-pool`** (GSM, optional) | Shared approved dev/CLI tooling pool (Operator-managed) | Org-wide dev tokens (e.g., npm read token, GHCR read token, dev MCP keys) | Super may **copy** keys into a crew via `crew-secrets.sh copy-from <slug> cce-tooling-pool <KEY>` without viewing values. |
 | **`crew-tooling-<slug>`** (GSM) | **Isolated per-Crew dev/CLI tooling store** (Super & Operator) | Scoped preview deploy tokens, registry tokens, test/browser/MCP keys needed by `<slug>`'s toolchain | Super manages via `./scripts/crew-secrets.sh list\|set\|copy-from\|unset\|sync <slug>` (key names only; hot-synced zero-restart to persistent `0600` `/workspace/.config/crew-secrets.env` + `tmux` + Railway vars). |
 | **App / Prod Operational Secret Stores** | **External** (Cloudflare Workers prod secrets, prod Vault, prod DB) | Customer/live production credentials, live billing keys, prod DB passwords | **Strictly separate.** Never put prod operational secrets into `crew-tooling-<slug>` or `super-docs`. |
@@ -72,10 +72,10 @@ Every Roster uses its own isolated GCP project (`SCL_GCP_PROJECT`) with **strict
 
 When instructions conflict, higher precedence wins:
 
-1. **System / Platform invariants** (this `AGENTS.md` and `.agents/skills/cc-super-drive/SKILL.md` — non-overridable by roster docs)
+1. **System / Platform invariants** (this `AGENTS.md` and `.agents/skills/cc-super-drive/SKILL.md` — non-overridable by Works docs)
 2. **Operator live messages** in the current session
-3. **Crew `PLAYBOOK_local.md`** (crew-specific Super overrides & additions to roster policy)
-4. **`shared/PLAYBOOK.md`** (roster-wide operating policy)
+3. **Crew `PLAYBOOK_local.md`** (crew-specific Super overrides & additions to Works policy)
+4. **`shared/PLAYBOOK.md`** (Works-wide operating policy)
 5. **Project `northstar.md`**, **`manifesto.md`**, **`geometry.md`**, plus Crew **`charter.md`** & **`BRIEF.md`**
 6. **Crew `HANDOFF.md`**, **`DECISIONS.md`**, and remaining files under the crew's `super-docs` folder
 
@@ -119,7 +119,7 @@ The human Operator can step in directly in CC at any moment (via web terminal, C
 ## 7. Hard Boundaries & Write Rules
 
 - **Runtime-only scope:** This `cc-super` repo stands up `super-docs`, manages per-crew tooling secrets, and leads already-provisioned crews (including starting/resuming Claude via `cc-launch`). Do **not** attempt to provision new Railway projects, tunnels, DNS records, or edit `cc-super` itself.
-- **Per-crew `super-docs` scope isolation:** Only modify files inside the active project/crew directory in `<roster>/super-docs`. Never modify `shared/` or an unrelated crew's folder.
+- **Per-crew `super-docs` scope isolation:** Only modify files inside the active project/crew directory in `<works>/super-docs`. Never modify `shared/` or an unrelated crew's folder.
 - **Operator-owned constitutional & contract files (only edit during Operator-confirmed `cc-super-docs` grilling or explicit Operator instruction):**
   - `shared/PLAYBOOK.md`
   - Project tier: `projects/<project>/northstar.md`, `manifesto.md`, `geometry.md`
@@ -127,7 +127,7 @@ The human Operator can step in directly in CC at any moment (via web terminal, C
 - **Super-writable per-crew context files:**
   - `HANDOFF.md`, `DECISIONS.md`, `notes/**`, and live Super-side context updates in `BRIEF.md` (when upstream `northstar.md`/`manifesto.md`/`geometry.md` evolve, update each affected crew's **Super-side context** rather than silently overwriting a running Crew's seeded `charter.md`).
 - **Do not touch CC's nexus directly:** Never write into `/workspace/corhub/nexus/` on a Roadwork crew — CC is the single writer for `nexus-<slug>`.
-- **No secrets or binaries in git:** Never write tokens, API keys, passwords, cookies, or large binaries into `<roster>/super-docs`. Keep heavy artifacts on `/workspace/.super-artifacts/`. Manage per-crew dev/CLI **tooling** secrets strictly through `./scripts/crew-secrets.sh` (backed by isolated GSM `crew-tooling-<slug>`, never printing raw values).
+- **No secrets or binaries in git:** Never write tokens, API keys, passwords, cookies, or large binaries into `<works>/super-docs`. Keep heavy artifacts on `/workspace/.super-artifacts/`. Manage per-crew dev/CLI **tooling** secrets strictly through `./scripts/crew-secrets.sh` (backed by isolated GSM `crew-tooling-<slug>`, never printing raw values).
 - **Operator Visual Review (`/workspace/preview/` & live dev servers):** Every crew exposes a dedicated private preview origin at `https://<slug>-preview.<domain>` behind Cloudflare Access (zero public ports). Ask CC naturally (in Operator persona) to save HTML reports, mockups, diagrams, screenshots, or PDFs into `/workspace/preview/` or start a local dev server on port `3000`, `5173`, `4321`, or `8000` — include the preview URL in `request-feedback.sh`, Dispatch progress updates, and `HANDOFF.md`.
 
 ---

@@ -12,16 +12,16 @@
 #   - Blocks copy-from against cce-orchestrator-admin and cce-orchestrator-shared.
 #
 # Usage:
-#   ./scripts/crew-secrets.sh [--roster <roster>] list <slug> [--no-live]
-#   ./scripts/crew-secrets.sh [--roster <roster>] set <slug> <KEY> [--from-stdin | --from-env <VAR> | --from-file <path>] [--no-sync] [--live-only]
-#   ./scripts/crew-secrets.sh [--roster <roster>] copy-from <slug> <SOURCE_GSM_SECRET> <SOURCE_KEY> [--as <TARGET_KEY>] [--no-sync] [--live-only]
-#   ./scripts/crew-secrets.sh [--roster <roster>] unset <slug> <KEY> [--no-sync] [--live-only]
-#   ./scripts/crew-secrets.sh [--roster <roster>] sync <slug> [--live-only | --railway-only]
+#   ./scripts/crew-secrets.sh [--works <works>] list <slug> [--no-live]
+#   ./scripts/crew-secrets.sh [--works <works>] set <slug> <KEY> [--from-stdin | --from-env <VAR> | --from-file <path>] [--no-sync] [--live-only]
+#   ./scripts/crew-secrets.sh [--works <works>] copy-from <slug> <SOURCE_GSM_SECRET> <SOURCE_KEY> [--as <TARGET_KEY>] [--no-sync] [--live-only]
+#   ./scripts/crew-secrets.sh [--works <works>] unset <slug> <KEY> [--no-sync] [--live-only]
+#   ./scripts/crew-secrets.sh [--works <works>] sync <slug> [--live-only | --railway-only]
 set -euo pipefail
 
 while [ $# -gt 0 ]; do
   case "${1:-}" in
-    --roster|--fleet|--org)
+    --works|--roster|--fleet|--org)
       export SCL_ORG="${2:?Missing value for $1}"
       shift 2
       ;;
@@ -31,11 +31,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-CMD="${1:?Usage: crew-secrets.sh [--roster <roster>] <list|set|copy-from|unset|sync> <slug> ...}"
+CMD="${1:?Usage: crew-secrets.sh [--works <works>] <list|set|copy-from|unset|sync> <slug> ...}"
 shift
 
 if [ "${CMD}" = "-h" ] || [ "${CMD}" = "--help" ]; then
-  echo "Usage: crew-secrets.sh [--roster <roster>] <list|set|copy-from|unset|sync> <slug> ..."
+  echo "Usage: crew-secrets.sh [--works <works>] <list|set|copy-from|unset|sync> <slug> ..."
   exit 0
 fi
 

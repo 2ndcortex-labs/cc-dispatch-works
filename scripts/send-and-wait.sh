@@ -49,7 +49,7 @@ NO_RATION_WAIT=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --org)
+    --works|--roster|--fleet|--org)
       export SCL_ORG="${2:?Missing value for --org}"
       shift 2
       ;;

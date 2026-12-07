@@ -1,11 +1,11 @@
 ---
 name: cc-super-geometry
-description: Voice-interactive grilling skill to create or revise a project's geometry.md inside <roster>/super-docs/projects/<project>/. Breaks a project into independent planes (= separate Crews), defining ownership boundaries, inter-plane contracts, Crew Types (Roadwork vs Utility), and each plane's concrete tech stack (which is reprised in each crew's charter.md).
+description: Voice-interactive grilling skill to create or revise a project's geometry.md inside <works>/super-docs/projects/<project>/. Breaks a project into independent planes (= separate Crews), defining ownership boundaries, inter-plane contracts, Crew Types (Roadwork vs Utility), and each plane's concrete tech stack (which is reprised in each crew's charter.md).
 ---
 
 # Skill: Project Geometry & Plane Breakdown (`cc-super-geometry`)
 
-Create and evolve **`geometry.md`** inside **`<roster>/super-docs/projects/<project>/`**. Flowing directly out of the project's constitutional `northstar.md` and `manifesto.md`, `geometry.md` decomposes the project into **separate execution planes (= separate Crews)** — defining what each plane owns, how planes interface, whether each crew is `Roadwork` or `Utility`, and **each plane's concrete tech stack** (which `cc-super-charter` reprises into that individual crew's `charter.md`).
+Create and evolve **`geometry.md`** inside **`<works>/super-docs/projects/<project>/`**. Flowing directly out of the project's constitutional `northstar.md` and `manifesto.md`, `geometry.md` decomposes the project into **separate execution planes (= separate Crews)** — defining what each plane owns, how planes interface, whether each crew is `Roadwork` or `Utility`, and **each plane's concrete tech stack** (which `cc-super-charter` reprises into that individual crew's `charter.md`).
 
 > **Always read and follow** `../cc-super-docs/references/voice-grill-protocol.md` for the 1-question-per-turn, voice-interactive grilling cadence.
 
@@ -21,7 +21,7 @@ Create and evolve **`geometry.md`** inside **`<roster>/super-docs/projects/<proj
 
 ## Core Boundaries (Non-Negotiable)
 
-1. **Canonical project location:** Write strictly to `$(./scripts/super-docs.sh project-path <project>)/geometry.md` inside `<roster>/super-docs/projects/<project>/`. Never write into any Crew's `/workspace`, `corhub/nexus/`, `shared/`, or inside `crews/<slug>/`.
+1. **Canonical project location:** Write strictly to `$(./scripts/super-docs.sh project-path <project>)/geometry.md` inside `<works>/super-docs/projects/<project>/`. Never write into any Crew's `/workspace`, `corhub/nexus/`, `shared/`, or inside `crews/<slug>/`.
 2. **Super + Operator only (never shown to Crews):** No Crew ever sees `geometry.md` directly. Each individual crew receives only its own distilled slice (plane scope, external contracts, and reprised tech stack) compiled into its `charter.md` via `cc-super-charter`.
 3. **Every plane maps cleanly to one Crew:** Every plane section defines a concrete `<crew-slug>`, its Crew Type (`Roadwork` [`corhub`] vs `Utility` [`bare`]), crisp ownership vs. off-limits boundaries, and its complete **Tech Stack**.
 4. **Aligned with `northstar.md` & `manifesto.md`:** Tech stack choices and plane boundaries must honor the trade-offs and red lines established in `manifesto.md` (if a proposed stack violates a manifesto conviction, flag the tension explicitly!).

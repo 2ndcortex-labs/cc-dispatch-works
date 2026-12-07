@@ -113,7 +113,7 @@ SET_ADMIN_KEY=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --roster|--fleet|--org)
+    --works|--roster|--fleet|--org)
       ORG="${2:?Missing value for $1}"
       shift 2
       ;;
@@ -189,7 +189,7 @@ NODE_EOF
   )"
   upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "cce-orchestrator-admin" "${MERGED_ADMIN}"
   unset NEW_VAL EXISTING_ADMIN MERGED_ADMIN
-  echo "Done! Re-run './scripts/deploy-dispatch.sh --roster ${ORG}' if this secret should be synced to CC Dispatch."
+  echo "Done! Re-run './scripts/deploy-dispatch.sh --works ${ORG}' if this secret should be synced to CC Dispatch."
   exit 0
 fi
 
@@ -249,7 +249,7 @@ case "${DO_SHARED}" in
     CF_DOMAIN="$(printf '%s' "${CF_DOMAIN}" | tr -d '\r\n ' | sed -E 's#^https?://##; s#^\*\.##; s#/*$##')"
     CF_ACCESS_ID="$(prompt_plain "SCL_CF_ACCESS_CLIENT_ID (Service Token Client ID, ends in .access)")"
     CF_ACCESS_SECRET="$(prompt_secret "SCL_CF_ACCESS_CLIENT_SECRET (Service Token Secret, prefixed cfast_)")"
-    SUPER_DOCS_REPO="$(prompt_plain "SCL_SUPER_DOCS_REPO (roster Super docs repo, e.g. ${ORG}/super-docs — Enter to skip)" "${ORG}/super-docs")"
+    SUPER_DOCS_REPO="$(prompt_plain "SCL_SUPER_DOCS_REPO (Works Super docs repo, e.g. ${ORG}/super-docs — Enter to skip)" "${ORG}/super-docs")"
     SUPER_DOCS_REPO="$(printf '%s' "${SUPER_DOCS_REPO}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
 
     SHARED_PAYLOAD="$(printf 'SCL_CF_DOMAIN=%s\nSCL_CF_ACCESS_CLIENT_ID=%s\nSCL_CF_ACCESS_CLIENT_SECRET=%s' \

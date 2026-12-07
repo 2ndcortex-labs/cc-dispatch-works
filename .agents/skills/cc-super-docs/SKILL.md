@@ -1,6 +1,6 @@
 ---
 name: cc-super-docs
-description: Formalized 2-tier voice-interactive router for creating, auditing, and updating super-docs in <roster>/super-docs. Orchestrates Project-level docs (cc-super-manifesto -> cc-super-geometry in projects/<project>/) and per-Crew docs (cc-super-charter -> cc-super-brief -> cc-super-playbook in projects/<project>/crews/<crew-slug>/ or standalone crews/<slug>/).
+description: Formalized 2-tier voice-interactive router for creating, auditing, and updating super-docs in <works>/super-docs. Orchestrates Project-level docs (cc-super-manifesto -> cc-super-geometry in projects/<project>/) and per-Crew docs (cc-super-charter -> cc-super-brief -> cc-super-playbook in projects/<project>/crews/<crew-slug>/ or standalone crews/<slug>/).
 ---
 
 # Skill: Super Docs Router (`cc-super-docs`)
@@ -15,11 +15,11 @@ Use this skill inside a **Super session** (Antigravity, Codex, or Claude Code ru
 
 ## 0. Two-System, Two-Tier Architecture
 
-All Orchestration-System docs live in the roster's private **`<roster>/super-docs`** GitHub repo — strictly separate from every Crew's Build System (`/workspace` or `corhub/nexus/`):
+All Orchestration-System docs live in the Works' private **`<works>/super-docs`** GitHub repo — strictly separate from every Crew's Build System (`/workspace` or `corhub/nexus/`):
 
 ```text
 super-docs/
-  shared/PLAYBOOK.md                       # Roster-wide Super defaults
+  shared/PLAYBOOK.md                       # Works-wide Super defaults
   projects/<project>/                      # PROJECT TIER (Super + Operator only)
     northstar.md                           # Timeless mission, North Star signal, non-goals
     manifesto.md                           # Timeless craft philosophy, trade-offs, red lines
@@ -56,7 +56,7 @@ Every skill follows `references/voice-grill-protocol.md` (1 sharp question per t
 
 ## 1. Preflight, Hydrate & Audit Readiness
 
-1. Load roster environment and confirm access (run `./scripts/super-preflight.sh` first if on a fresh machine):
+1. Load Works environment and confirm access (run `./scripts/super-preflight.sh` first if on a fresh machine):
 
        export PATH="/workspace/.onboarding/bin:${HOME}/.local/bin:${PATH}"
        source ./scripts/load-env.sh

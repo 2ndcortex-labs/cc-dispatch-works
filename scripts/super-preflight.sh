@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Fresh-machine & shift preflight helper for cc-super operators.
-# Verifies local tools, optionally creates the non-secret roster pointer profile
+# Verifies local tools, optionally creates the non-secret Works pointer profile
 # (~/.config/cce-orchestrator/orgs/<roster>.env), checks gcloud/GSM or SCL_* env auth,
 # and tests super-docs git reachability — never prints any secret values.
 #
 # Usage:
-#   ./scripts/super-preflight.sh [--roster <roster>] [--gcp-project <project-id>] [--slug <crew-slug>]
+#   ./scripts/super-preflight.sh [--works <works>] [--gcp-project <project-id>] [--slug <crew-slug>]
 set -euo pipefail
 
 export PATH="/workspace/.onboarding/bin:${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
@@ -19,7 +19,7 @@ SLUG_ARG=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --roster|--fleet|--org)
+    --works|--roster|--fleet|--org)
       ORG_ARG="${2:?Missing value for $1}"
       shift 2
       ;;
@@ -32,7 +32,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     -h|--help)
-      echo "Usage: super-preflight.sh [--roster <roster>] [--gcp-project <project-id>] [--slug <crew-slug>]"
+      echo "Usage: super-preflight.sh [--works <works>] [--gcp-project <project-id>] [--slug <crew-slug>]"
       exit 0
       ;;
     *)
@@ -77,7 +77,7 @@ if [ -n "${ORG_ARG}" ]; then
     mkdir -p "${CONFIG_HOME}/orgs"
     chmod 700 "${CONFIG_HOME}" "${CONFIG_HOME}/orgs" 2>/dev/null || true
     cat <<EOF_PROFILE > "${ORG_PROFILE_FILE}"
-# Non-secret roster pointer created by super-preflight.sh
+# Non-secret Works pointer created by super-preflight.sh
 SCL_ORG=${ORG_ARG}
 SCL_GCP_PROJECT=${GCP_PROJECT_ARG}
 SCL_GCLOUD_CONFIG=cce-${ORG_ARG}

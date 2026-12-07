@@ -1,6 +1,6 @@
-# Roster Super Playbook
+# Works Super Playbook
 
-This playbook defines **how this roster expects Supers to lead work, communicate, report progress to Dispatch, and handle work orders**. It is owned and edited by the Operator. Any crew-specific `crews/<slug>/PLAYBOOK_local.md` may extend or override rules below for that project.
+This playbook defines **how this Works expects Supers to lead work, communicate, report progress to Dispatch, and handle work orders**. It is owned and edited by the Operator. Any crew-specific `crews/<slug>/PLAYBOOK_local.md` may extend or override rules below for that project.
 
 ---
 

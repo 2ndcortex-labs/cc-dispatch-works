@@ -1,13 +1,13 @@
-# Roster Super Docs (`super-docs`)
+# Works Super Docs (`super-docs`)
 
-This repository stores **roster-owned** operating policies and per-crew working context for ephemeral **Super** (Superintendent) sessions (Antigravity and Codex).
+This repository stores **Works-owned** operating policies and per-crew working context for ephemeral **Super** (Superintendent) sessions (Antigravity and Codex).
 
 ## Layout
 
 ```text
 super-docs/
 ├── shared/
-│   ├── PLAYBOOK.md                # Roster-wide operating policy (Operator-owned)
+│   ├── PLAYBOOK.md                # Works-wide operating policy (Operator-owned)
 │   └── templates/                 # Starter stubs copied when scaffolding a project or crew
 │       ├── northstar.md
 │       ├── manifesto.md

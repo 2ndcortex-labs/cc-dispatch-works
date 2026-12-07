@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Per-slug / per-project sparse-checkout manager for the roster-owned <roster>/super-docs repo.
+# Per-slug / per-project sparse-checkout manager for the Works-owned <works>/super-docs repo.
 # Supports both:
 #   - 2-tier multi-crew Projects: projects/<project>/{northstar,manifesto,geometry}.md
 #                                 projects/<project>/crews/<crew>/{charter,BRIEF,PLAYBOOK_local,HANDOFF,DECISIONS}.md
@@ -11,28 +11,28 @@
 #
 # Usage:
 #   # Project-level (northstar.md, manifesto.md, geometry.md)
-#   ./scripts/super-docs.sh [--roster <roster>] project-path <project>
-#   ./scripts/super-docs.sh [--roster <roster>] project-sync <project> [--autostash]
-#   ./scripts/super-docs.sh [--roster <roster>] project-hydrate <project> [--autostash]
-#   ./scripts/super-docs.sh [--roster <roster>] project-save <project> "<commit-summary>"
-#   ./scripts/super-docs.sh [--roster <roster>] project-scaffold <project> [--no-push]
+#   ./scripts/super-docs.sh [--works <works>] project-path <project>
+#   ./scripts/super-docs.sh [--works <works>] project-sync <project> [--autostash]
+#   ./scripts/super-docs.sh [--works <works>] project-hydrate <project> [--autostash]
+#   ./scripts/super-docs.sh [--works <works>] project-save <project> "<commit-summary>"
+#   ./scripts/super-docs.sh [--works <works>] project-scaffold <project> [--no-push]
 #
 #   # Crew-level (auto-detects projects/<project>/crews/<slug> or uses --project <project>, falls back to crews/<slug>)
-#   ./scripts/super-docs.sh [--roster <roster>] [--project <project>] path <slug>
-#   ./scripts/super-docs.sh [--roster <roster>] [--project <project>] sync <slug> [--autostash]
-#   ./scripts/super-docs.sh [--roster <roster>] [--project <project>] hydrate <slug> [--no-live] [--autostash]
-#   ./scripts/super-docs.sh [--roster <roster>] [--project <project>] save <slug> "<commit-summary>"
-#   ./scripts/super-docs.sh [--roster <roster>] [--project <project>] scaffold <slug> [--no-push]
+#   ./scripts/super-docs.sh [--works <works>] [--project <project>] path <slug>
+#   ./scripts/super-docs.sh [--works <works>] [--project <project>] sync <slug> [--autostash]
+#   ./scripts/super-docs.sh [--works <works>] [--project <project>] hydrate <slug> [--no-live] [--autostash]
+#   ./scripts/super-docs.sh [--works <works>] [--project <project>] save <slug> "<commit-summary>"
+#   ./scripts/super-docs.sh [--works <works>] [--project <project>] scaffold <slug> [--no-push]
 #   # Phone-first Gemini Live stand-up bundle import (local paste or staged on CC Dispatch)
-#   ./scripts/super-docs.sh [--roster <roster>] import-bundle [--file <path>] [--project <project>] [--crew <crew>] [--no-push]
-#   ./scripts/super-docs.sh [--roster <roster>] pull-staged [--id <bundle-id>] [--list] [--no-push]
+#   ./scripts/super-docs.sh [--works <works>] import-bundle [--file <path>] [--project <project>] [--crew <crew>] [--no-push]
+#   ./scripts/super-docs.sh [--works <works>] pull-staged [--id <bundle-id>] [--list] [--no-push]
 set -euo pipefail
 
 PROJECT_SLUG="${SCL_PROJECT:-}"
 
 while [ $# -gt 0 ]; do
   case "${1:-}" in
-    --roster|--fleet|--org)
+    --works|--roster|--fleet|--org)
       export SCL_ORG="${2:?Missing value for $1}"
       shift 2
       ;;
@@ -46,11 +46,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-CMD="${1:?Usage: super-docs.sh [--roster <roster>] [--project <project>] <path|sync|hydrate|save|scaffold|project-path|project-sync|project-hydrate|project-save|project-scaffold|import-bundle|pull-staged> ...}"
+CMD="${1:?Usage: super-docs.sh [--works <works>] [--project <project>] <path|sync|hydrate|save|scaffold|project-path|project-sync|project-hydrate|project-save|project-scaffold|import-bundle|pull-staged> ...}"
 shift
 
 if [ "${CMD}" = "-h" ] || [ "${CMD}" = "--help" ]; then
-  echo "Usage: super-docs.sh [--roster <roster>] [--project <project>] <path|sync|hydrate|save|scaffold|project-path|project-sync|project-hydrate|project-save|project-scaffold|import-bundle|pull-staged> ..."
+  echo "Usage: super-docs.sh [--works <works>] [--project <project>] <path|sync|hydrate|save|scaffold|project-path|project-sync|project-hydrate|project-save|project-scaffold|import-bundle|pull-staged> ..."
   exit 0
 fi
 

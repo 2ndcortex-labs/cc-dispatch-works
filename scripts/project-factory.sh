@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Project Crew Factory: reads <roster>/super-docs/projects/<project>/geometry.md and
+# Project Crew Factory: reads <works>/super-docs/projects/<project>/geometry.md and
 # plans, scaffolds, or batch-provisions every Plane (= Crew) with its exact Crew Type
 # (Roadwork vs Utility) via CC Dispatch's POST /api/workers/provision.
 #
 # Admin/Operator script (lives in labs-cc-dispatch; NOT synced to cc-super).
 #
 # Usage:
-#   ./scripts/project-factory.sh [--roster <roster>] plan <project> [--json] [--geometry <file>] [--no-live]
-#   ./scripts/project-factory.sh [--roster <roster>] scaffold <project> [--no-push] [--only <slug1,slug2>] [--geometry <file>]
-#   ./scripts/project-factory.sh [--roster <roster>] provision <project> [--billing interactive|anthropic-api|openrouter] [--only <slug1,slug2>] [--dry-run] [--no-scaffold] [--geometry <file>]
+#   ./scripts/project-factory.sh [--works <works>] plan <project> [--json] [--geometry <file>] [--no-live]
+#   ./scripts/project-factory.sh [--works <works>] scaffold <project> [--no-push] [--only <slug1,slug2>] [--geometry <file>]
+#   ./scripts/project-factory.sh [--works <works>] provision <project> [--billing interactive|anthropic-api|openrouter] [--only <slug1,slug2>] [--dry-run] [--no-scaffold] [--geometry <file>]
 set -euo pipefail
 
 while [ $# -gt 0 ]; do
   case "${1:-}" in
-    --roster|--fleet|--org)
+    --works|--roster|--fleet|--org)
       export SCL_ORG="${2:?Missing value for $1}"
       shift 2
       ;;
@@ -23,11 +23,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-CMD="${1:?Usage: project-factory.sh [--roster <roster>] <plan|scaffold|provision> <project> ...}"
+CMD="${1:?Usage: project-factory.sh [--works <works>] <plan|scaffold|provision> <project> ...}"
 shift
 
 if [ "${CMD}" = "-h" ] || [ "${CMD}" = "--help" ]; then
-  echo "Usage: project-factory.sh [--roster <roster>] <plan|scaffold|provision> <project> [--json] [--only slug1,slug2] [--billing interactive|anthropic-api|openrouter] [--dry-run] [--no-push] [--no-scaffold] [--geometry <file>] [--no-live]"
+  echo "Usage: project-factory.sh [--works <works>] <plan|scaffold|provision> <project> [--json] [--only slug1,slug2] [--billing interactive|anthropic-api|openrouter] [--dry-run] [--no-push] [--no-scaffold] [--geometry <file>] [--no-live]"
   exit 0
 fi
 

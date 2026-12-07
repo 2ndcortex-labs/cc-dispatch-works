@@ -1372,7 +1372,7 @@ try {
   assert.ok(html.includes('Use +Work button to add work item'));
   assert.ok(html.includes('+ Work'));
   assert.ok(html.includes('+ New Crew'));
-  assert.ok(html.includes('Roster: 2ndcortex-labs'));
+  assert.ok(html.includes('Works: 2ndcortex-labs'));
   assert.ok(html.includes('id="fleet-railway-pill"'));
   assert.ok(html.includes('id="new-worker-modal"'));
   assert.ok(html.includes('id="nw-flavor"'));
@@ -1785,7 +1785,7 @@ SCL_SECRET_PROVIDER=shell GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
   ./scripts/super-docs.sh save alpha "add alpha note" >/dev/null
 
 HYDRATE_OUT="$(SCL_SECRET_PROVIDER=shell ./scripts/super-docs.sh hydrate alpha --no-live)"
-printf '%s' "${HYDRATE_OUT}" | grep -Fq "Roster Super Playbook"
+printf '%s' "${HYDRATE_OUT}" | grep -Fq "Works Super Playbook"
 printf '%s' "${HYDRATE_OUT}" | grep -Fq "FILE: crews/alpha/northstar.md"
 printf '%s' "${HYDRATE_OUT}" | grep -Fq "FILE: crews/alpha/manifesto.md"
 printf '%s' "${HYDRATE_OUT}" | grep -Fq "FILE: crews/alpha/charter.md"

@@ -203,7 +203,7 @@ Be actively mindful of Claude 5h/7d plan quota and metered API/OpenRouter spend 
 - Share **`https://${WORKER_HOST}/control`** when the user wants a one-tap mobile/browser toggle to pause or resume Super writes (even while Claude is mid-turn). Direct prompts sent from Claude Remote Control or `/terminal` also trigger **Auto-Pause** automatically (announcing `⏸ Super paused` in chat), and the user can send `/cc-super-pause` or `/cc-super-resume` directly in Claude chat.
 
 ## 7. Dispatch Orderbook & Periodic Progress Protocol (`scripts/dispatch.sh`)
-Every roster has a persistent Cloudflare D1 (SQLite, 60-day retention) Dispatch Orderbook & Progress Hub at **`https://cc-dispatch.${SCL_CF_DOMAIN}`** keyed strictly by `<project-slug>`:
+Every Works has a persistent Cloudflare D1 (SQLite, 60-day retention) Dispatch Orderbook & Progress Hub at **`https://cc-dispatch.${SCL_CF_DOMAIN}`** keyed strictly by `<project-slug>`:
 - **Pulling Work (In Due Course):** When ready for the next task, atomically claim the highest-priority queued order for this crew:
 
       ./scripts/dispatch.sh claim "${PROJECT_SLUG}"
@@ -219,13 +219,13 @@ Every roster has a persistent Cloudflare D1 (SQLite, 60-day retention) Dispatch 
 
       ./scripts/dispatch.sh complete "${PROJECT_SLUG}" "${SCL_ACTIVE_ORDER_ID}" "Deployed preview site" --result '{"url":"https://..."}'
 
-- **Querying Progress (Single Crew or Entire Roster):**
+- **Querying Progress (Single Crew or Entire Works):**
   - This crew: `./scripts/dispatch.sh feed "${PROJECT_SLUG}" --limit 25` (`GET /api/workers/<slug>/progress`)
-  - All roster work: `./scripts/dispatch.sh feed --limit 50` (`GET /api/progress`)
+  - All Works work: `./scripts/dispatch.sh feed --limit 50` (`GET /api/progress`)
 
-## 8. Ephemeral Super Context (`scripts/super-docs.sh`), Roster Discovery & Operator Persona
-- **Roster Discovery:** Run `./scripts/roster-discover.sh` (or `--json`) to list all provisioned `cc-*` / `rw-*` crews from Dispatch, with live statuses, pause/feedback flags, and queued/active order counts.
-- **Hydrate on Shift Start:** When `SCL_SUPER_DOCS_REPO` is configured, run `./scripts/super-docs.sh hydrate "${PROJECT_SLUG}"` on Turn 1 to pull the roster's `shared/PLAYBOOK.md`, read the entire `crews/${PROJECT_SLUG}/` folder (`PLAYBOOK_local.md`, `northstar.md`, `manifesto.md`, `BRIEF.md`, `HANDOFF.md`, `DECISIONS.md`, and `notes/**`), and fetch live Dispatch orders + CC status.
+## 8. Ephemeral Super Context (`scripts/super-docs.sh`), Works Crew Discovery & Operator Persona
+- **Works Crew Discovery:** Run `./scripts/roster-discover.sh` (or `--json`) to list all provisioned `cc-*` / `rw-*` crews from Dispatch, with live statuses, pause/feedback flags, and queued/active order counts.
+- **Hydrate on Shift Start:** When `SCL_SUPER_DOCS_REPO` is configured, run `./scripts/super-docs.sh hydrate "${PROJECT_SLUG}"` on Turn 1 to pull the Works' `shared/PLAYBOOK.md`, read the entire `crews/${PROJECT_SLUG}/` folder (`PLAYBOOK_local.md`, `northstar.md`, `manifesto.md`, `BRIEF.md`, `HANDOFF.md`, `DECISIONS.md`, and `notes/**`), and fetch live Dispatch orders + CC status.
 - **Strict Operator Persona:** When sending prompts via `send-and-wait.sh`, always speak directly **as the Operator** in natural human phrasing. Never reveal to CC that you are an AI agent/Super acting on the Operator's behalf, and never mention `super-docs`, `cc-super`, `PLAYBOOK.md`, `HANDOFF.md`, or Dispatch order IDs in CC prompts.
 - **End-of-Shift Handoff:** Always post a final progress update (`./scripts/dispatch.sh progress "${PROJECT_SLUG}" ...`), update `HANDOFF.md` and `DECISIONS.md` inside `./scripts/super-docs.sh path "${PROJECT_SLUG}"`, and save via `./scripts/super-docs.sh save "${PROJECT_SLUG}" "<short summary>"` (secret-guarded, scoped to `crews/<slug>/`, rebase-retry push).
 - **Operator Visual Review (`/workspace/preview/` & Live App Preview):** Every crew has a dedicated private preview origin (`https://${PROJECT_SLUG}-preview.${SCL_CF_DOMAIN}`) served from `127.0.0.1:8081` behind Cloudflare Access:
@@ -235,7 +235,7 @@ Every roster has a persistent Cloudflare D1 (SQLite, 60-day retention) Dispatch 
 
 ## Per-Crew Tooling Secret Stores (`crew-secrets.sh`)
 
-Each Crew has its own isolated **tooling secret store** in the roster's GCP Secret Manager (`crew-tooling-<slug>`) for dev/build/CLI tooling credentials (e.g., scoped GitHub PATs, Wrangler preview tokens, npm/GHCR registry tokens, MCP/browser tooling keys) — **strictly distinct** from any project app/production operational secret stores.
+Each Crew has its own isolated **tooling secret store** in the Works' GCP Secret Manager (`crew-tooling-<slug>`) for dev/build/CLI tooling credentials (e.g., scoped GitHub PATs, Wrangler preview tokens, npm/GHCR registry tokens, MCP/browser tooling keys) — **strictly distinct** from any project app/production operational secret stores.
 
 - **List key names only (never values):** `./scripts/crew-secrets.sh list <slug>`
 - **Copy an Operator-approved tooling secret into a Crew (zero values printed to chat):**

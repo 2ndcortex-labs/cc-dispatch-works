@@ -1,11 +1,11 @@
 ---
 name: cc-super-manifesto
-description: Voice-interactive grilling skill to create or sharpen a project's constitutional northstar.md and manifesto.md inside <roster>/super-docs/projects/<project>/ (or standalone crews/<slug>/). Use when establishing enduring purpose, North Star outcomes, non-goals, craft convictions, ranked trade-offs, and red lines before defining geometry.md or crew charters.
+description: Voice-interactive grilling skill to create or sharpen a project's constitutional northstar.md and manifesto.md inside <works>/super-docs/projects/<project>/ (or standalone crews/<slug>/). Use when establishing enduring purpose, North Star outcomes, non-goals, craft convictions, ranked trade-offs, and red lines before defining geometry.md or crew charters.
 ---
 
 # Skill: Super Manifesto & North Star (`cc-super-manifesto`)
 
-Create and evolve the two root-level **constitutional documents** (`northstar.md` and `manifesto.md`) inside **`<roster>/super-docs/projects/<project>/`** (for multi-crew projects — the default) or **`<roster>/super-docs/crews/<slug>/`** (for standalone 1-off Utility crews). Together, these documents hold both the Operator and every ephemeral **Super** shift to a shared strategic purpose and craft philosophy across initial creation and long-term maintenance of the work product.
+Create and evolve the two root-level **constitutional documents** (`northstar.md` and `manifesto.md`) inside **`<works>/super-docs/projects/<project>/`** (for multi-crew projects — the default) or **`<works>/super-docs/crews/<slug>/`** (for standalone 1-off Utility crews). Together, these documents hold both the Operator and every ephemeral **Super** shift to a shared strategic purpose and craft philosophy across initial creation and long-term maintenance of the work product.
 
 > **Always read and follow** `../cc-super-docs/references/voice-grill-protocol.md` for the 1-question-per-turn, voice-interactive grilling cadence.
 

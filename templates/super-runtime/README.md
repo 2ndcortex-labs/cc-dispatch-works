@@ -1,6 +1,6 @@
 # cc-super
 
-Lightweight, read-only runtime workspace for **Super** (Superintendent) sessions (Antigravity, Codex, & Claude Code) that stand up **Projects** (`northstar.md`, `manifesto.md`, `geometry.md`), configure per-Crew **Charters**, **Super-side context**, and **tooling secret stores**, and lead isolated Railway Claude Code **Crews** (`🚧 Roadwork` or `🔧 Utility`) across a **Roster**.
+Lightweight, read-only runtime workspace for **Super** (Superintendent) sessions (Antigravity, Codex, & Claude Code) that stand up **Projects** (`northstar.md`, `manifesto.md`, `geometry.md`), configure per-Crew **Charters**, **Super-side context**, and **tooling secret stores**, and lead isolated Railway Claude Code **Crews** (`🚧 Roadwork` or `🔧 Utility`) across a **Works**.
 
 > **Do not edit this repository directly.** It is automatically synced from `2ndcortex-labs/labs-cc-dispatch`.
 
@@ -9,7 +9,7 @@ Lightweight, read-only runtime workspace for **Super** (Superintendent) sessions
 1. Clone this repo once on your machine (or open it in Antigravity, Codex, or Claude Code — `CLAUDE.md` imports `AGENTS.md` and `.claude/skills` links to `.agents/skills`).
 2. Run preflight once on a fresh machine:
    ```bash
-   ./scripts/super-preflight.sh --roster <roster> --gcp-project <gcp-project-id> --slug <crew-slug>
+   ./scripts/super-preflight.sh --works <works> --gcp-project <gcp-project-id> --slug <crew-slug>
    ```
 3. Choose what you need:
    - **Stand up a brand-new Project (1 Project → N Crews):**
@@ -19,4 +19,4 @@ Lightweight, read-only runtime workspace for **Super** (Superintendent) sessions
    - **Lead an existing Crew:**
      > `Super, take the lead on <crew-slug>.`
 
-The Super automatically checks whether you are in **Project stand-up**, **Crew stand-up**, or **Shift resume** mode, hydrates `<roster>/super-docs` (`shared/PLAYBOOK.md`, parent `projects/<project>/` docs, and the crew's isolated folder), verifies Dispatch work orders and live crew status, and reports readiness before sending anything to Claude Code.
+The Super automatically checks whether you are in **Project stand-up**, **Crew stand-up**, or **Shift resume** mode, hydrates `<works>/super-docs` (`shared/PLAYBOOK.md`, parent `projects/<project>/` docs, and the crew's isolated folder), verifies Dispatch work orders and live crew status, and reports readiness before sending anything to Claude Code.

@@ -8,21 +8,21 @@
 #   openrouter     OpenRouter Anthropic-compatible API (pulls SCL_OPENROUTER_API_KEY from GSM; parks OAuth)
 #
 # Usage:
-#   ./scripts/crew-billing.sh [--roster <roster>] status <slug>
-#   ./scripts/crew-billing.sh [--roster <roster>] set <slug> <interactive|anthropic-api|openrouter> [--model <model-id>] [--base-url <url>] [--no-wait]
+#   ./scripts/crew-billing.sh [--works <works>] status <slug>
+#   ./scripts/crew-billing.sh [--works <works>] set <slug> <interactive|anthropic-api|openrouter> [--model <model-id>] [--base-url <url>] [--no-wait]
 set -euo pipefail
 
 case "${1:-}" in
-  --roster|--fleet|--org)
+  --works|--roster|--fleet|--org)
     export SCL_ORG="${2:?Missing value for $1}"
     shift 2
     ;;
 esac
 
-CMD="${1:?Usage: crew-billing.sh [--roster <roster>] <status|set> <slug> ...}"
+CMD="${1:?Usage: crew-billing.sh [--works <works>] <status|set> <slug> ...}"
 shift
 if [ "${CMD}" = "-h" ] || [ "${CMD}" = "--help" ]; then
-  echo "Usage: crew-billing.sh [--roster <roster>] <status|set> <slug> [interactive|anthropic-api|openrouter] [--model <id>] [--base-url <url>] [--no-wait]"
+  echo "Usage: crew-billing.sh [--works <works>] <status|set> <slug> [interactive|anthropic-api|openrouter] [--model <id>] [--base-url <url>] [--no-wait]"
   exit 0
 fi
 

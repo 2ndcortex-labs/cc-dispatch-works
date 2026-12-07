@@ -65,7 +65,7 @@ Concrete live facts (Super + Operator only):
 - Required **tooling secret key names** (e.g., `CLOUDFLARE_API_TOKEN`, `NPM_TOKEN` — names only, zero values).
 
 #### Stage 4 — Local Playbook Overrides *(Crew Tier: `PLAYBOOK_local.md` — per Crew)*
-**Delta-only** overrides over the roster's default `shared/PLAYBOOK.md` (which already enforces: 3 Roadwork checkpoints — before Atlas activation, after Destination proposal, before Target Repo `git push`; cache-aware model switching; 15-minute progress heartbeats):
+**Delta-only** overrides over the Works' default `shared/PLAYBOOK.md` (which already enforces: 3 Roadwork checkpoints — before Atlas activation, after Destination proposal, before Target Repo `git push`; cache-aware model switching; 15-minute progress heartbeats):
 - Ask only: *"Do you want to keep our standard three approval checkpoints and model-efficiency defaults, or tighten/loosen any gate for this crew?"*
 - Ask if any special visual preview or verification bar applies.
 

@@ -1,11 +1,11 @@
 ---
 name: cc-super-brief
-description: Voice-interactive grilling skill to create or revise a crew's Super-side BRIEF.md (and optional notes/*.md specs) inside <roster>/super-docs/projects/<project>/crews/<crew-slug>/ (or standalone crews/<slug>/). Captures concrete per-crew operational reality — Crew Type (Roadwork vs Utility), repositories, environments, current horizon, tooling secret key names, and hard constraints — strictly separated from timeless manifesto philosophy, Build-System charter, and playbook policing.
+description: Voice-interactive grilling skill to create or revise a crew's Super-side BRIEF.md (and optional notes/*.md specs) inside <works>/super-docs/projects/<project>/crews/<crew-slug>/ (or standalone crews/<slug>/). Captures concrete per-crew operational reality — Crew Type (Roadwork vs Utility), repositories, environments, current horizon, tooling secret key names, and hard constraints — strictly separated from timeless manifesto philosophy, Build-System charter, and playbook policing.
 ---
 
 # Skill: Super Crew Context Brief (`cc-super-brief`)
 
-Create and evolve the **Super-side per-crew context (`BRIEF.md` and optional `notes/*.md`)** inside **`<roster>/super-docs/projects/<project>/crews/<crew-slug>/`** (or standalone `crews/<slug>/`). While `northstar.md`, `manifesto.md`, and `geometry.md` govern the Project and `charter.md` seeds the Build System, `BRIEF.md` gives every ephemeral **Super** immediate concrete grounding on *what exists right now for this specific Crew, where its repos and live environments are, what tooling secret keys it requires, and what the current horizon is* — and is the living Super-side context you update whenever upstream project docs evolve.
+Create and evolve the **Super-side per-crew context (`BRIEF.md` and optional `notes/*.md`)** inside **`<works>/super-docs/projects/<project>/crews/<crew-slug>/`** (or standalone `crews/<slug>/`). While `northstar.md`, `manifesto.md`, and `geometry.md` govern the Project and `charter.md` seeds the Build System, `BRIEF.md` gives every ephemeral **Super** immediate concrete grounding on *what exists right now for this specific Crew, where its repos and live environments are, what tooling secret keys it requires, and what the current horizon is* — and is the living Super-side context you update whenever upstream project docs evolve.
 
 > **Always read and follow** `../cc-super-docs/references/voice-grill-protocol.md` for the 1-question-per-turn, voice-interactive grilling cadence.
 

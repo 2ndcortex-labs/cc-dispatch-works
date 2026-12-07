@@ -1,11 +1,11 @@
 ---
 name: cc-super-playbook
-description: Voice-interactive grilling skill to create or revise a crew's PLAYBOOK_local.md inside <roster>/super-docs/projects/<project>/crews/<crew-slug>/ (or standalone crews/<slug>/). Captures Super-only overrides to shared/PLAYBOOK.md — Super autonomy vs Operator escalation, verification & visual preview gates, Roadwork vs Utility workflow alignment, and Dispatch work-order pacing.
+description: Voice-interactive grilling skill to create or revise a crew's PLAYBOOK_local.md inside <works>/super-docs/projects/<project>/crews/<crew-slug>/ (or standalone crews/<slug>/). Captures Super-only overrides to shared/PLAYBOOK.md — Super autonomy vs Operator escalation, verification & visual preview gates, Roadwork vs Utility workflow alignment, and Dispatch work-order pacing.
 ---
 
 # Skill: Super Local Playbook (`cc-super-playbook`)
 
-Create and evolve **`PLAYBOOK_local.md`** inside **`<roster>/super-docs/projects/<project>/crews/<crew-slug>/`** (or standalone `crews/<slug>/`). While `northstar.md`, `manifesto.md`, and `geometry.md` govern the Project, `charter.md` governs the Build System, and `BRIEF.md` captures live operational facts, `PLAYBOOK_local.md` defines **how an ephemeral Super governs this specific Crew** — extending or overriding `shared/PLAYBOOK.md` where this Crew needs tighter gates, higher autonomy, or custom verification. *(Claude Code never reads `PLAYBOOK_local.md`.)*
+Create and evolve **`PLAYBOOK_local.md`** inside **`<works>/super-docs/projects/<project>/crews/<crew-slug>/`** (or standalone `crews/<slug>/`). While `northstar.md`, `manifesto.md`, and `geometry.md` govern the Project, `charter.md` governs the Build System, and `BRIEF.md` captures live operational facts, `PLAYBOOK_local.md` defines **how an ephemeral Super governs this specific Crew** — extending or overriding `shared/PLAYBOOK.md` where this Crew needs tighter gates, higher autonomy, or custom verification. *(Claude Code never reads `PLAYBOOK_local.md`.)*
 
 > **Always read and follow** `../cc-super-docs/references/voice-grill-protocol.md` for the 1-question-per-turn, voice-interactive grilling cadence.
 
@@ -22,7 +22,7 @@ Create and evolve **`PLAYBOOK_local.md`** inside **`<roster>/super-docs/projects
 ## Core Boundaries (Non-Negotiable)
 
 1. **Canonical `super-docs` location:** Write strictly to `$(./scripts/super-docs.sh [--project <project>] path <crew-slug>)/PLAYBOOK_local.md`. Never edit `shared/PLAYBOOK.md`, the Crew's `/workspace`, `corhub/nexus/`, or another crew's folder.
-2. **Delta-only against `shared/PLAYBOOK.md`:** Read `shared/PLAYBOOK.md` first. Never copy-paste roster-wide defaults into `PLAYBOOK_local.md` — only record **overrides, tightenings, or crew-specific additions**. If a section cleanly inherits `shared/PLAYBOOK.md`, say *"Inherits `shared/PLAYBOOK.md`"* in one line.
+2. **Delta-only against `shared/PLAYBOOK.md`:** Read `shared/PLAYBOOK.md` first. Never copy-paste Works-wide defaults into `PLAYBOOK_local.md` — only record **overrides, tightenings, or crew-specific additions**. If a section cleanly inherits `shared/PLAYBOOK.md`, say *"Inherits `shared/PLAYBOOK.md`"* in one line.
 3. **System invariants are non-overridable:** `PLAYBOOK_local.md` can never weaken platform rules (strict Operator persona, never revealing `super-docs`/`cc-super`/`northstar.md`/`manifesto.md`/`geometry.md` to Claude Code, immediate stand-down on Operator Pause / exit `42` / HTTP `423`, zero secrets in git, never writing into `/workspace/corhub/nexus/` directly).
 4. **Actionable triggers over vague advice:** Every escalation or verification rule must specify an **observable trigger** and the **exact action** (*"Pause via `request-feedback.sh` with preview link before merging any schema change"* — never *"Be careful with important changes"*).
 5. **Explicit Roadwork vs. Utility alignment:** Tailor rules to the Crew's actual runtime (`Roadwork` [`corhub`] vs `Utility` [`bare`]).
@@ -90,6 +90,6 @@ Confirm to the Operator that all core direction docs (`northstar.md`, `manifesto
 ---
 
 ## Gotchas
-- **Re-copying `shared/PLAYBOOK.md`:** Duplicating roster defaults makes future roster updates drift. Only write what is unique to `<slug>`.
+- **Re-copying `shared/PLAYBOOK.md`:** Duplicating Works defaults makes future Works updates drift. Only write what is unique to `<slug>`.
 - **Forgetting Target Repo push authority on Roadwork crews:** Inside `corhub`, Claude Code refuses to push Target Repos without explicit Operator instruction — state clearly in `PLAYBOOK_local.md` whether the Super may authorize pushes (and to which branch) or must escalate to the human Operator first.
 - **Skipping visual preview rules on UI/report crews:** If the work product is visual, explicitly requiring `/workspace/preview/` or a live dev server review catches taste mismatches before work is marked complete.

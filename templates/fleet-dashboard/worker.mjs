@@ -571,6 +571,7 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
     return jsonResponse({
       ok: true,
       org,
+      works: org,
       roster: org,
       domain,
       superDocsRepo: activeDocsRepo,
@@ -899,7 +900,7 @@ function renderStandupImportHtml(env) {
       <div style="margin-bottom:10px">${modePill}</div>
       <p class="lead">
         Finished a <strong>Gemini Live</strong> stand-up on your phone? Type <strong><code>generate bundle</code></strong> in Gemini, tap <strong>Copy</strong>, then paste below${directCommitEnabled ? ` to commit straight into <strong>${escapeHtml(docsRepo)}</strong>.` : ' to stage your docs for Super import.'}
-        ${org ? `<br/>Roster: <strong>${escapeHtml(org)}</strong>${domain ? ` · ${escapeHtml(domain)}` : ''}` : ''}
+        ${org ? `<br/>Works: <strong>${escapeHtml(org)}</strong>${domain ? ` · ${escapeHtml(domain)}` : ''}` : ''}
       </p>
 
       <div class="btn-row">
@@ -1872,9 +1873,9 @@ function renderDashboardHtml(env) {
       <div>
         <h1>CC Dispatch <span id="attention-badge" class="badge warn" style="display:none"></span></h1>
         <div class="sub">
-          ${org ? `<span class="pill">Roster: ${escapeHtml(org)}</span>` : ''}
+          ${org ? `<span class="pill">Works: ${escapeHtml(org)}</span>` : ''}
           <span class="pill">Domain: ${escapeHtml(domain)}</span>
-          <span id="summary-pill" class="pill">Loading roster...</span>
+          <span id="summary-pill" class="pill">Loading Works...</span>
           <span id="fleet-railway-pill" class="pill" style="display:none"></span>
           <span id="fleet-turns-pill" class="pill" style="display:none"></span>
           <span id="fleet-orders-pill" class="pill" style="display:none"></span>
@@ -1898,7 +1899,7 @@ function renderDashboardHtml(env) {
     <section id="plan-bar" class="plan-bar"></section>
     <div id="banner" class="banner" role="status"></div>
     <main id="fleet-grid" class="grid">
-      <div class="empty">Discovering active crews in this roster...</div>
+      <div class="empty">Discovering active crews in this Works...</div>
     </main>
   </div>
 
@@ -2092,7 +2093,7 @@ function renderDashboardHtml(env) {
         <pre id="docs-help-prompt" class="help-prompt-pre"></pre>
       </div>
       <ul class="help-list">
-        <li><span class="help-key">Where They Live</span><span id="docs-help-arch">Stored in your roster&rsquo;s private <code>super-docs</code> GitHub repo under <code>crews/&lt;slug&gt;/</code> — strictly separate from the crew&rsquo;s code repo (<code>nexus-&lt;slug&gt;</code> or Utility <code>/workspace</code>). Roster-wide policy lives in <code>shared/PLAYBOOK.md</code>; every <code>.md</code> file under <code>crews/&lt;slug&gt;/</code> (including <code>notes/*.md</code>) appears automatically as a chip on this card.</span></li>
+        <li><span class="help-key">Where They Live</span><span id="docs-help-arch">Stored in your Works&rsquo; private <code>super-docs</code> GitHub repo under <code>projects/&lt;project&gt;/crews/&lt;slug&gt;/</code> (or <code>crews/&lt;slug&gt;/</code>) — strictly separate from the crew&rsquo;s code repo (<code>nexus-&lt;slug&gt;</code> or Utility <code>/workspace</code>). Works-wide policy lives in <code>shared/PLAYBOOK.md</code>; every <code>.md</code> file under the crew&rsquo;s folder (including <code>notes/*.md</code>) appears automatically as a chip on this card.</span></li>
         <li><span class="help-key">How Super Uses Them</span><span>Every Super shift is <strong>ephemeral</strong> (can switch between Antigravity, Codex, or hosts anytime). On Turn 1 it runs <code>super-docs.sh hydrate &lt;slug&gt;</code> to load <code>shared/PLAYBOOK.md</code> + all crew docs, directs Claude Code in the Operator&rsquo;s voice (never revealing <code>super-docs</code> to Claude Code), and saves updated handoff/decisions via <code>super-docs.sh save</code> at shift end.</span></li>
         <li><span class="help-key">Complete Before Leading</span><span><strong><code>northstar.md</code></strong> (destination &amp; definition of done) · <strong><code>manifesto.md</code></strong> (principles, quality bar &amp; non-negotiables) · <strong><code>BRIEF.md</code></strong> (scope, stack, repos &amp; constraints) · <strong><code>PLAYBOOK_local.md</code></strong> (crew-specific rules, test/deploy gates &amp; when to escalate to you).</span></li>
         <li><span class="help-key">Auto-Updated by Super</span><span><strong><code>HANDOFF.md</code></strong> (shift-to-shift baton) and <strong><code>DECISIONS.md</code></strong> (running decision log) are maintained automatically by the Super during &amp; at the end of shifts — optional before Shift 1 unless you already have prior state or locked-in decisions to note.</span></li>
@@ -2379,7 +2380,7 @@ function renderDashboardHtml(env) {
         const fableMetaText = fableHasPct
           ? (fablePct + '% used · ' + fableRem + '% left' + (fableResetIso ? ' · resets ' + fmtUntil(fableResetIso) : ''))
           : (fableStats.turns7d > 0
-              ? ('Awaiting quota % · 7d roster: ' + fableStats.turns7d + ' turn' + (fableStats.turns7d === 1 ? '' : 's') + (fableStats.tokens7d ? ' (' + fmtTokens(fableStats.tokens7d) + ' tok)' : ''))
+              ? ('Awaiting quota % · 7d Works: ' + fableStats.turns7d + ' turn' + (fableStats.turns7d === 1 ? '' : 's') + (fableStats.tokens7d ? ' (' + fmtTokens(fableStats.tokens7d) + ' tok)' : ''))
               : 'Awaiting quota %');
         const fableTip = fableHasPct
           ? 'Fable 7-day subscription quota reported by Claude Code statusLine.'
@@ -2546,7 +2547,7 @@ function renderDashboardHtml(env) {
       const fr = data.fleetRolling || {};
       if (data.mode === 'full') {
         fleetTurnsEl.style.display = 'inline-flex';
-        fleetTurnsEl.textContent = 'Roster Turns: 24h ' + (fr.turns24h || 0) + ' · 48h ' + (fr.turns48h || 0) + ' · 7d ' + (fr.turns7d || 0) + (fr.tokens24h ? ' (' + fmtTokens(fr.tokens24h) + ' tok/24h)' : '');
+        fleetTurnsEl.textContent = 'Works Turns: 24h ' + (fr.turns24h || 0) + ' · 48h ' + (fr.turns48h || 0) + ' · 7d ' + (fr.turns7d || 0) + (fr.tokens24h ? ' (' + fmtTokens(fr.tokens24h) + ' tok/24h)' : '');
       }
       const rw = data.fleetRailway || {};
       if (fleetRailwayEl) {
@@ -2555,7 +2556,7 @@ function renderDashboardHtml(env) {
           fleetRailwayEl.textContent = '🚂 Railway: $' + Number(rw.currentUsd).toFixed(2) + ' · ~$' + Number(rw.estimatedUsd || 0).toFixed(2) + '/mo';
           const b = rw.breakdown || {};
           const eb = rw.estimatedBreakdown || {};
-          fleetRailwayEl.dataset.tip = 'Roster Railway compute spend across ' + (rw.workerProjectCount || 0) + ' crew(s) — Current: RAM $' + Number(b.memoryUsd || 0).toFixed(2) + ' · CPU $' + Number(b.cpuUsd || 0).toFixed(2) + ' · Disk $' + Number(b.diskUsd || 0).toFixed(2) + ' · Egress $' + Number(b.networkUsd || 0).toFixed(2) + ' | Est/mo: RAM $' + Number(eb.memoryUsd || 0).toFixed(2) + ' · CPU $' + Number(eb.cpuUsd || 0).toFixed(2) + ' (cached 5m; click Refresh for live pull).';
+          fleetRailwayEl.dataset.tip = 'Works Railway compute spend across ' + (rw.workerProjectCount || 0) + ' crew(s) — Current: RAM $' + Number(b.memoryUsd || 0).toFixed(2) + ' · CPU $' + Number(b.cpuUsd || 0).toFixed(2) + ' · Disk $' + Number(b.diskUsd || 0).toFixed(2) + ' · Egress $' + Number(b.networkUsd || 0).toFixed(2) + ' | Est/mo: RAM $' + Number(eb.memoryUsd || 0).toFixed(2) + ' · CPU $' + Number(eb.cpuUsd || 0).toFixed(2) + ' (cached 5m; click Refresh for live pull).';
         } else {
           fleetRailwayEl.style.display = 'none';
         }
@@ -2582,7 +2583,7 @@ function renderDashboardHtml(env) {
       notifyNewAlerts(workers);
 
       if (workers.length === 0) {
-        gridEl.innerHTML = '<div class="empty">No active crews found in this roster yet. Click <strong>+ New Crew</strong> to spin one up.</div>';
+        gridEl.innerHTML = '<div class="empty">No active crews found in this Works yet. Click <strong>+ New Crew</strong> to spin one up.</div>';
         return;
       }
 
@@ -3266,13 +3267,13 @@ function renderDashboardHtml(env) {
       const crewOrigin = (w.urls && w.urls.terminal) ? w.urls.terminal.replace(new RegExp('/terminal.*$'), '') : '';
       const dispatchOrigin = window.location.origin || '';
       const lines = [];
-      lines.push('Super, take the lead on crew "' + slug + '"' + (rosterName ? ' (roster: ' + rosterName + ')' : '') + '.');
+      lines.push('Super, take the lead on crew "' + slug + '"' + (rosterName ? ' (Works: ' + rosterName + ')' : '') + '.');
       lines.push('');
       lines.push('If this machine is not set up for cc-super yet:');
-      lines.push('1. Open an existing local clone of cc-super, or clone ' + (runtimeRepoUrl || "your roster's cc-super repo") + '.');
+      lines.push('1. Open an existing local clone of cc-super, or clone ' + (runtimeRepoUrl || "your Works' cc-super repo") + '.');
       lines.push('2. Read its AGENTS.md and .agents/skills/cc-super-drive/SKILL.md.');
       const preflightParts = ['./scripts/super-preflight.sh'];
-      if (rosterName) preflightParts.push('--roster ' + rosterName);
+      if (rosterName) preflightParts.push('--works ' + rosterName);
       if (gcpProject) preflightParts.push('--gcp-project ' + gcpProject);
       preflightParts.push('--slug ' + slug);
       lines.push('3. Run: ' + preflightParts.join(' ') + ' — walk me through any missing prerequisite (node >= 22, gcloud auth login, or GitHub access to super-docs).');
@@ -3330,7 +3331,7 @@ function renderDashboardHtml(env) {
         ? latestData.workers.find((item) => item.slug === slug)
         : null;
       const cleanSlug = (w && w.slug) || slug || '<slug>';
-      const repo = (w && w.docs && w.docs.repo) || (latestData && latestData.superDocsRepo) || '<roster>/super-docs';
+      const repo = (w && w.docs && w.docs.repo) || (latestData && latestData.superDocsRepo) || '<works>/super-docs';
       const rootDir = (w && w.docs && w.docs.rootDir) || 'crews';
       const docsUrl = (w && w.urls && w.urls.docs) || ('https://github.com/' + repo + '/tree/main/' + rootDir + '/' + encodeURIComponent(cleanSlug));
       if (docsHelpTitleEl) docsHelpTitleEl.textContent = '📄 Super Docs Guide — ' + cleanSlug;
@@ -3343,7 +3344,7 @@ function renderDashboardHtml(env) {
       }
       if (docsHelpArchEl) {
         docsHelpArchEl.innerHTML =
-          'Stored in your roster&rsquo;s private <code>' + esc(repo) + '</code> GitHub repo under <code>' + esc(rootDir) + '/' + esc(cleanSlug) + '/</code> — strictly separate from the crew&rsquo;s code repo (<code>nexus-' + esc(cleanSlug) + '</code> or Utility <code>/workspace</code>). Roster-wide policy lives in <code>shared/PLAYBOOK.md</code>; every <code>.md</code> file under <code>' + esc(rootDir) + '/' + esc(cleanSlug) + '/</code> (including <code>notes/*.md</code>) appears automatically as a chip on this card.';
+          'Stored in your Works&rsquo; private <code>' + esc(repo) + '</code> GitHub repo under <code>' + esc(rootDir) + '/' + esc(cleanSlug) + '/</code> — strictly separate from the crew&rsquo;s code repo (<code>nexus-' + esc(cleanSlug) + '</code> or Utility <code>/workspace</code>). Works-wide policy lives in <code>shared/PLAYBOOK.md</code>; every <code>.md</code> file under <code>' + esc(rootDir) + '/' + esc(cleanSlug) + '/</code> (including <code>notes/*.md</code>) appears automatically as a chip on this card.';
       }
       if (docsHelpModal) docsHelpModal.classList.add('open');
     }

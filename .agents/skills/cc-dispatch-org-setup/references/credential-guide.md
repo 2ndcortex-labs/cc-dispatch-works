@@ -96,26 +96,26 @@ Use this reference whenever an operator asks **"what is `<setting>`?"** or **"wh
 
 ---
 
-## 9. Roster `super-docs` GitHub PAT (`SCL_SUPER_DOCS_RW_TOKEN` or `SCL_SUPER_DOCS_RO_TOKEN`) — *Recommended (Admin)*
-- **What it is:** A single-repo Fine-Grained GitHub PAT scoped **strictly** to your Roster's private `<roster>/super-docs` repository (created from `2ndcortex-labs/super-docs-skeleton`).
+## 9. Works `super-docs` GitHub PAT (`SCL_SUPER_DOCS_RW_TOKEN` or `SCL_SUPER_DOCS_RO_TOKEN`) — *Recommended (Admin)*
+- **What it is:** A single-repo Fine-Grained GitHub PAT scoped **strictly** to your Works' private `<works>/super-docs` repository (created from `2ndcortex-labs/super-docs-skeleton`).
   - **`SCL_SUPER_DOCS_RW_TOKEN` (`Contents: Read and write`) — Recommended:** Powers **both** Dispatch `.md` doc previews **and** 1-tap direct GitHub commits from the phone stand-up importer (`https://cc-dispatch.<domain>/import`). You do not need to set `RO` if you set `RW`.
   - **`SCL_SUPER_DOCS_RO_TOKEN` (`Contents: Read-only`) — Minimal fallback:** Powers Dispatch `.md` doc previews only; phone `/import` stages bundles in D1 until you run `./scripts/super-docs.sh pull-staged`.
 - **How to create it:**
   1. Open https://github.com/settings/personal-access-tokens/new.
-  2. Name it `cc-dispatch-super-docs` and set **Resource owner** to your Roster's GitHub org/account.
-  3. Under **Repository access**, pick **Only select repositories** → select **only `<roster>/super-docs`**.
+  2. Name it `cc-dispatch-super-docs` and set **Resource owner** to your Works' GitHub org/account.
+  3. Under **Repository access**, pick **Only select repositories** → select **only `<works>/super-docs`**.
   4. Under **Repository permissions → Contents**, select **Read and write** (for `SCL_SUPER_DOCS_RW_TOKEN`) or **Read-only** (for `SCL_SUPER_DOCS_RO_TOKEN`). Leave all other permissions off.
   5. Click **Generate token** and save it in your password manager until prompted in `org-setup-gsm.sh`.
-  - *(Adding to an existing Roster later: run `./scripts/org-setup-gsm.sh --roster <roster> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN` in your local terminal, then `./scripts/deploy-dispatch.sh --roster <roster>`.)*
+  - *(Adding to an existing Works later: run `./scripts/org-setup-gsm.sh --works <works> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN` in your local terminal, then `./scripts/deploy-dispatch.sh --works <works>`.)*
 
 ---
 
 ## 10. Phone-First Gemini Live Stand-Up Gem — *Optional (2 Minutes, Zero Secrets)*
-- **What it is:** A personal Gemini Gem that lets you walk and talk through Project (`northstar`, `manifesto`, `geometry`) and Crew (`charter`, `BRIEF`, `PLAYBOOK_local`) stand-ups on your phone via **Gemini Live**, then type `generate bundle` and 1-tap paste straight into your Roster's Dispatch `/import` page.
-- **How to set it up (once per Roster):**
+- **What it is:** A personal Gemini Gem that lets you walk and talk through Project (`northstar`, `manifesto`, `geometry`) and Crew (`charter`, `BRIEF`, `PLAYBOOK_local`) stand-ups on your phone via **Gemini Live**, then type `generate bundle` and 1-tap paste straight into your Works' Dispatch `/import` page.
+- **How to set it up (once per Works):**
   1. Open https://raw.githubusercontent.com/2ndcortex-labs/super-docs-skeleton/main/VOICE_STANDUP_GEM.md.
-  2. Open https://gemini.google.com → **Gems → New Gem** → name it **Super Stand-Up** (or **Super Stand-Up (<roster>)** if you run multiple Rosters).
+  2. Open https://gemini.google.com → **Gems → New Gem** → name it **Super Stand-Up** (or **Super Stand-Up (<works>)** if you run multiple Works).
   3. Paste everything below the `---` line into **Instructions**.
-  4. Edit the top line `DISPATCH_IMPORT_URL` to your Roster's short import URL:
+  4. Edit the top line `DISPATCH_IMPORT_URL` to your Works' short import URL:
      `DISPATCH_IMPORT_URL: https://cc-dispatch.<SCL_CF_DOMAIN>/import`
   5. Save — no tokens or secrets are ever stored in Gemini.

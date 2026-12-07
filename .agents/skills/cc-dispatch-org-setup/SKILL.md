@@ -65,7 +65,7 @@ Present the following clearly to the user (substituting the real `<REPO_ROOT>` p
    Present a clean, plain-English table so a first-time user understands *what* each value does before running the wizard:
 
    - **Prerequisite — Google Cloud Vault:**
-     - **Google account + GCP Project ID** *(billing enabled)* — Holds this Roster's Secret Manager vault (one per Roster).
+     - **Google account + GCP Project ID** *(billing enabled)* — Holds this Works' Secret Manager vault (one per Works).
      - Always explicitly include this callout: *"Don't have a Google Cloud vault (GCP Project with billing) set up yet? Start a separate session (or ask right here) to run **`cc-dispatch-gcp-setup`** (`.agents/skills/cc-dispatch-gcp-setup/SKILL.md`) for a step-by-step walkthrough before running the terminal command below."*
      - If the user asks for help setting up their Google account or GCP project right here, immediately read and follow **`.agents/skills/cc-dispatch-gcp-setup/SKILL.md`**, then return to this skill.
 
@@ -73,13 +73,13 @@ Present the following clearly to the user (substituting the real `<REPO_ROOT>` p
      - Always explicitly include this callout: *"Need to set up, audit, or retrieve the 6 Cloudflare values (`SCL_CF_*`)? Run the **`cloudflare-private-tunnels-env`** skill (in this session or a separate one)—it uses the Cloudflare MCP plugin to inspect your account, create/attach your Zero Trust Service Token automatically, and guide you through `SCL_CF_API_TOKEN`."*
      - If the user asks for help with the Cloudflare values right here, activate the **`cloudflare-private-tunnels-env`** skill if it is available in your skills list; otherwise fall back to `.agents/skills/cc-dispatch-org-setup/references/credential-guide.md`.
 
-   - **Shared Operator Settings** *(used by anyone operating Crews in this Roster)*:
+   - **Shared Operator Settings** *(used by anyone operating Crews in this Works)*:
      | Setting | Description |
      | :--- | :--- |
      | `SCL_CF_DOMAIN` | Bare Cloudflare domain (e.g. `mytunnels.fyi`) under which private Crew/tunnel subdomains are routed (`<crew>.mytunnels.fyi`). Must be an active zone protected by a wildcard Cloudflare Access self-hosted app (`*.<domain>`). |
      | `SCL_CF_ACCESS_CLIENT_ID` | Client ID (ends in `.access`) of a Cloudflare Zero Trust Service Token (`Zero Trust → Access → Service Auth → Service Tokens`). Must be included in a **Service Auth (`non_identity`)** policy on the `*.<SCL_CF_DOMAIN>` Access app — an `Allow` policy is not sufficient. Sent via `CF-Access-Client-Id`. |
      | `SCL_CF_ACCESS_CLIENT_SECRET` | Matching Client Secret (prefixed `cfast_`) for `SCL_CF_ACCESS_CLIENT_ID`, sent via `CF-Access-Client-Secret`. Shown only once at creation/rotation; distinct from a Cloudflare API token. |
-     | `SCL_SUPER_DOCS_REPO` | *(Recommended)* Private GitHub repo holding this Roster's Super-side docs (e.g. `<roster>/super-docs`, created from `2ndcortex-labs/super-docs-skeleton`). |
+     | `SCL_SUPER_DOCS_REPO` | *(Recommended)* Private GitHub repo holding this Works' Super-side docs (e.g. `<works>/super-docs`, created from `2ndcortex-labs/super-docs-skeleton`). |
 
    - **Admin Dispatch Settings** *(needed to deploy Dispatch & spin up new Crews; operate-only teammates can skip)*:
      | Setting | Description |
@@ -88,8 +88,8 @@ Present the following clearly to the user (substituting the real `<REPO_ROOT>` p
      | `SCL_CF_API_TOKEN` | Scoped Cloudflare API Token (User or Account-owned) with two policy blocks: (1) **Account** → **Cloudflare One Connectors: Write** (or **Cloudflare One Connector: cloudflared: Write** / **Cloudflare Tunnel: Edit** — *not* `Argo Tunnel (Legacy)`); (2) **Specified Domains (`SCL_CF_DOMAIN`)** → **DNS & Zones → DNS: Edit** (*not* `Zone DNS Settings` or `Account DNS Settings`). Shown only once at creation. |
      | `SCL_CF_ACCOUNT_ID` | 32-character Cloudflare Account ID owning the tunnels and Zero Trust Access config (visible in `dash.cloudflare.com/<account_id>` or on the domain's Overview page). |
      | `SCL_CF_ZONE_ID` | 32-character Cloudflare Zone ID for `SCL_CF_DOMAIN`, used to manage its DNS records (found on the domain's Overview page under **API**). |
-     | `SCL_SUPER_DOCS_RW_TOKEN` | *(Recommended — optional)* Fine-grained GitHub PAT scoped **strictly to `<roster>/super-docs`** with **`Contents: Read and write`**. Powers **both** Dispatch `.md` doc previews AND 1-tap direct GitHub commits from the phone stand-up importer (`https://cc-dispatch.<domain>/import`). |
-     | `SCL_SUPER_DOCS_RO_TOKEN` | *(Optional fallback if you skip `RW`)* Fine-grained GitHub PAT scoped strictly to `<roster>/super-docs` with **`Contents: Read-only`**. Powers Dispatch `.md` doc previews; phone `/import` falls back to D1 staging (`super-docs.sh pull-staged`). |
+     | `SCL_SUPER_DOCS_RW_TOKEN` | *(Recommended — optional)* Fine-grained GitHub PAT scoped **strictly to `<works>/super-docs`** with **`Contents: Read and write`**. Powers **both** Dispatch `.md` doc previews AND 1-tap direct GitHub commits from the phone stand-up importer (`https://cc-dispatch.<domain>/import`). |
+     | `SCL_SUPER_DOCS_RO_TOKEN` | *(Optional fallback if you skip `RW`)* Fine-grained GitHub PAT scoped strictly to `<works>/super-docs` with **`Contents: Read-only`**. Powers Dispatch `.md` doc previews; phone `/import` falls back to D1 staging (`super-docs.sh pull-staged`). |
      | `SCL_CLAUDE_CODE_OAUTH_TOKEN` | *(Optional — press Enter to skip)* Headless Claude Code token (`claude setup-token`). Crews default to persistent interactive `claude auth login` in `CLAUDE_CONFIG_DIR=/workspace/.config/claude` (which enables Remote Control); only needed if you explicitly want headless-only Crews. |
      | `SCL_MCP_BASE_SECRET` | Master secret used to derive unique per-Crew auth tokens — **press Enter in the wizard to auto-generate**. |
 
@@ -97,7 +97,7 @@ Present the following clearly to the user (substituting the real `<REPO_ROOT>` p
      Tell the user clearly:
      > *"Need help finding or creating any of these values? Just tell me which one(s) (for example, 'walk me through Cloudflare Access', 'how do I scope the super-docs GitHub token?', or 'walk me through all of them one by one') and I'll guide you step-by-step right here—keeping the actual secret values in your password manager until you run the terminal command."*
    - Whenever the user asks where or how to get any setting(s), read **`.agents/skills/cc-dispatch-org-setup/references/credential-guide.md`** and guide them interactively one item (or group) at a time!
-   - *(Tip for existing Rosters: to add or rotate a single key like `SCL_SUPER_DOCS_RW_TOKEN` without re-running the whole wizard, run `<REPO_ROOT>/scripts/org-setup-gsm.sh --roster <roster> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN` in your local terminal, then re-run `deploy-dispatch.sh`.)*
+   - *(Tip for existing Works: to add or rotate a single key like `SCL_SUPER_DOCS_RW_TOKEN` without re-running the whole wizard, run `<REPO_ROOT>/scripts/org-setup-gsm.sh --works <works> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN` in your local terminal, then re-run `deploy-dispatch.sh`.)*
 
 3. **Exact Command to Run in Local Terminal (Outside Chat):**
    ```bash
@@ -136,13 +136,13 @@ Once the user confirms the wizard completed:
    - `Shared Operator Environment Variables: READY` and `Admin Bootstrap Secrets: READY`
    - `railway whoami` succeeded
 4. **Deploy CC Dispatch & Set Up Phone-First Gemini Live Stand-Up Gem (Recommended Final Step):**
-   - Deploy (or refresh) the Roster's CC Dispatch Worker + D1 database + encrypted secrets (including `SUPER_DOCS_RW_TOKEN` / `SUPER_DOCS_RO_TOKEN`):
+   - Deploy (or refresh) the Works' CC Dispatch Worker + D1 database + encrypted secrets (including `SUPER_DOCS_RW_TOKEN` / `SUPER_DOCS_RO_TOKEN`):
      ```bash
-     "${REPO_ROOT}/scripts/deploy-dispatch.sh" --roster "${SCL_ORG}"
+     "${REPO_ROOT}/scripts/deploy-dispatch.sh" --works "${SCL_ORG}"
      ```
    - Give the Operator the 2-minute **Super Stand-Up** Gemini Gem setup so they can stand up Projects & Crews by voice from their phone:
      1. Open https://gemini.google.com → create a Gem named **Super Stand-Up**.
      2. Copy the instructions below `---` from https://raw.githubusercontent.com/2ndcortex-labs/super-docs-skeleton/main/VOICE_STANDUP_GEM.md into the Gem's **Instructions**.
-     3. Replace `<your-domain>` in line 1 (`DISPATCH_IMPORT_URL`) with this Roster's `SCL_CF_DOMAIN` → `https://cc-dispatch.<SCL_CF_DOMAIN>/import` and save.
-     *(When `SCL_SUPER_DOCS_RW_TOKEN` is configured, pasting a Gemini bundle at `/import` commits straight to `<roster>/super-docs` in 1 tap from the phone; otherwise it stages in D1 for `./scripts/super-docs.sh pull-staged`.)*
-5. Offer to transition straight into **`.agents/skills/cc-dispatch/SKILL.md`** for `<roster>` (e.g., **Roster Discovery**, **Bootstrap** a new Crew, or **Lead** an existing Crew).
+     3. Replace `<your-domain>` in line 1 (`DISPATCH_IMPORT_URL`) with this Works' `SCL_CF_DOMAIN` → `https://cc-dispatch.<SCL_CF_DOMAIN>/import` and save.
+     *(When `SCL_SUPER_DOCS_RW_TOKEN` is configured, pasting a Gemini bundle at `/import` commits straight to `<works>/super-docs` in 1 tap from the phone; otherwise it stages in D1 for `./scripts/super-docs.sh pull-staged`.)*
+5. Offer to transition straight into **`.agents/skills/cc-dispatch/SKILL.md`** for `<works>` (e.g., **Works Crew Discovery**, **Bootstrap** a new Crew, or **Lead** an existing Crew).

@@ -3,13 +3,13 @@
 # via the CC Dispatch API (https://cc-dispatch.<SCL_CF_DOMAIN>/api/fleet).
 #
 # Usage:
-#   ./scripts/roster-discover.sh [--roster <roster>] [--json]
+#   ./scripts/roster-discover.sh [--works <works>] [--json]
 set -euo pipefail
 
 JSON_MODE=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --roster|--fleet|--org)
+    --works|--roster|--fleet|--org)
       export SCL_ORG="${2:?Missing value for $1}"
       shift 2
       ;;
@@ -18,7 +18,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: roster-discover.sh [--roster <roster>] [--json]"
+      echo "Usage: roster-discover.sh [--works <works>] [--json]"
       exit 0
       ;;
     *)

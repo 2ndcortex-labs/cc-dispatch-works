@@ -1,11 +1,11 @@
 ---
 name: cc-super-charter
-description: Voice-interactive compiler & grilling skill to create a crew's self-contained charter.md inside <roster>/super-docs/projects/<project>/crews/<crew-slug>/ (or standalone crews/<slug>/). Compiles project northstar.md, manifesto.md, and that crew's plane/tech stack from geometry.md into a membrane-pure Build-System contract seeded into nexus/roadwork/charter.md (Roadwork) or /workspace/charter.md (Utility).
+description: Voice-interactive compiler & grilling skill to create a crew's self-contained charter.md inside <works>/super-docs/projects/<project>/crews/<crew-slug>/ (or standalone crews/<slug>/). Compiles project northstar.md, manifesto.md, and that crew's plane/tech stack from geometry.md into a membrane-pure Build-System contract seeded into nexus/roadwork/charter.md (Roadwork) or /workspace/charter.md (Utility).
 ---
 
 # Skill: Crew Charter Compiler (`cc-super-charter`)
 
-Compile and refine a **self-contained operational contract (`charter.md`)** for an individual Crew inside **`<roster>/super-docs/projects/<project>/crews/<crew-slug>/`** (or standalone `crews/<slug>/`).
+Compile and refine a **self-contained operational contract (`charter.md`)** for an individual Crew inside **`<works>/super-docs/projects/<project>/crews/<crew-slug>/`** (or standalone `crews/<slug>/`).
 
 In our Two-System Orchestration model, **`charter.md` is the Transition Layer**:
 - **Orchestration System (Super + Operator only):** Holds `northstar.md`, `manifesto.md`, `geometry.md`, and each crew's Super-side context (`BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, `DECISIONS.md`).
