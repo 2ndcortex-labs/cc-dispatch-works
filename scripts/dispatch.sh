@@ -4,6 +4,7 @@
 #
 # Usage:
 #   dispatch.sh [--org <org>] create <worker-slug> "<title>" [--priority 0..3] [--payload '<json>'] [--ref <external-ref>]
+#   dispatch.sh [--org <org>] send <worker-slug> "<title>" --source <source-id> [--priority 0..3] [--payload '<json>'] [--ref <external-ref>]
 #   dispatch.sh [--org <org>] list [<worker-slug>] [--status queued|claimed|in_progress|completed|failed|cancelled|all] [--limit 50]
 #   dispatch.sh [--org <org>] claim <worker-slug> [--by <actor>]
 #   dispatch.sh [--org <org>] update <worker-slug> <order-id> [--status <status>] [--title "..."] [--priority 0..3] [--payload '<json>'] [--ref "..."] [--summary "..."] [--result '<json>']
@@ -19,7 +20,7 @@ if [ "${1:-}" = "--org" ]; then
   shift 2
 fi
 
-CMD="${1:?Usage: dispatch.sh [--org <org>] <create|list|claim|update|complete|fail|progress|feed|ingest-token> ...}"
+CMD="${1:?Usage: dispatch.sh [--org <org>] <create|send|list|claim|update|complete|fail|progress|feed|ingest-token> ...}"
 shift
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -74,8 +75,10 @@ const [method, url, bearer, rawBody] = process.argv.slice(2);
 const headers = {
   'CF-Access-Client-Id': process.env.SCL_CF_ACCESS_CLIENT_ID || '',
   'CF-Access-Client-Secret': process.env.SCL_CF_ACCESS_CLIENT_SECRET || '',
-  Authorization: `Bearer ${bearer}`,
 };
+if (bearer) {
+  headers.Authorization = `Bearer ${bearer}`;
+}
 const init = { method, headers };
 if (rawBody) {
   headers['Content-Type'] = 'application/json';
@@ -113,8 +116,37 @@ case "${CMD}" in
       esac
     done
     BODY="$(node -e 'console.log(JSON.stringify({worker_slug:process.argv[1],title:process.argv[2],priority:Number(process.argv[3]),payload:JSON.parse(process.argv[4]),external_ref:process.argv[5]}))' "${SLUG}" "${TITLE}" "${PRIORITY}" "${PAYLOAD}" "${EXT_REF}")"
-    TOKEN="$(derive_token "orderbook-admin")"
-    call_api "POST" "/api/orders" "${TOKEN}" "${BODY}"
+    if [ -z "${SCL_MCP_BASE_SECRET:-}" ] && [ -n "${SCL_ORDERBOOK_INGEST_TOKEN:-}" ]; then
+      call_api "POST" "/api/orders/ingest" "${SCL_ORDERBOOK_INGEST_TOKEN}" "${BODY}"
+    else
+      TOKEN="$(derive_token "orderbook-admin")"
+      call_api "POST" "/api/orders" "${TOKEN}" "${BODY}"
+    fi
+    ;;
+
+  send)
+    SLUG="${1:?Usage: dispatch.sh send <worker-slug> \"<title>\" --source <source-id> [--priority 0..3] [--payload '<json>'] [--ref <ref>]}"
+    TITLE="${2:?Missing title}"
+    shift 2
+    SOURCE_ID=""
+    PRIORITY="2"
+    PAYLOAD="{}"
+    EXT_REF=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --source|--from) SOURCE_ID="$2"; shift 2 ;;
+        --priority)      PRIORITY="$2"; shift 2 ;;
+        --payload)       PAYLOAD="$2"; shift 2 ;;
+        --ref)           EXT_REF="$2"; shift 2 ;;
+        *) echo "ERROR: Unknown option: $1" >&2; exit 2 ;;
+      esac
+    done
+    if [ -z "${SOURCE_ID}" ]; then
+      echo "ERROR: --source <source-id> is required for Super-to-Super dispatch send." >&2
+      exit 2
+    fi
+    BODY="$(node -e 'console.log(JSON.stringify({worker_slug:process.argv[1],title:process.argv[2],source_id:process.argv[3],priority:Number(process.argv[4]),payload:JSON.parse(process.argv[5]),external_ref:process.argv[6]}))' "${SLUG}" "${TITLE}" "${SOURCE_ID}" "${PRIORITY}" "${PAYLOAD}" "${EXT_REF}")"
+    call_api "POST" "/api/orders/super" "" "${BODY}"
     ;;
 
   list)

@@ -152,18 +152,25 @@ function extractBearerToken(request) {
   return m ? m[1].trim() : '';
 }
 
+async function isValidIngestBearer(request, env) {
+  const expected = String(env.ORDERBOOK_INGEST_TOKEN || '').trim();
+  if (!expected) return false;
+  const token = extractBearerToken(request);
+  if (!token) return false;
+  return timingSafeEqualStr(token, expected);
+}
+
 async function isValidAdminBearer(request, env) {
   const token = extractBearerToken(request);
   if (!token) return false;
-  if (env.ORDERBOOK_INGEST_TOKEN && await timingSafeEqualStr(token, String(env.ORDERBOOK_INGEST_TOKEN).trim())) {
-    return true;
-  }
   if (env.MCP_BASE_SECRET) {
     const derived = await deriveWorkerToken(env.MCP_BASE_SECRET, 'orderbook-admin');
     if (await timingSafeEqualStr(token, derived)) return true;
   }
   return false;
 }
+
+const VALID_SUPER_SOURCE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{1,79}$/;
 
 async function isValidWorkerBearer(request, env, slug) {
   if (!VALID_SLUG_RE.test(slug)) return false;
@@ -4027,6 +4034,59 @@ export default {
     }
 
     // Cross-fleet Orderbook & Progress endpoints (Admin Bearer / External Ingest / Dashboard UI)
+    // Public-internet write-only work-order webhook (ONLY route safe for a path-scoped
+    // Cloudflare Access Bypass — ignores CF Access headers and strictly requires ORDERBOOK_INGEST_TOKEN).
+    if (url.pathname === '/api/orders/ingest' && request.method === 'POST') {
+      if (!String(env.ORDERBOOK_INGEST_TOKEN || '').trim()) {
+        return jsonResponse({ ok: false, error: 'ORDERBOOK_INGEST_TOKEN is not configured' }, 503);
+      }
+      if (!(await isValidIngestBearer(request, env))) {
+        return jsonResponse({ ok: false, error: 'Forbidden: Valid ORDERBOOK_INGEST_TOKEN Bearer token required.' }, 403);
+      }
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const res = await createWorkOrder(env.DB, body);
+        return jsonResponse({ ok: true, ...res }, res.created ? 201 : 200);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    }
+
+    // Super-to-Super work-order enqueue (strictly behind Cloudflare Access — NO Bearer token,
+    // requires a non-empty source_id so the originating Super is recorded in payload + progress feed).
+    if (url.pathname === '/api/orders/super' && request.method === 'POST') {
+      const hasAccess = env.ALLOW_UNAUTHENTICATED === '1' || Boolean(request.headers.get('cf-access-jwt-assertion'));
+      if (!hasAccess) {
+        return jsonResponse({ ok: false, error: 'Forbidden: Cloudflare Access session or Service Token required.' }, 403);
+      }
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const sourceId = String(body.source_id || body.sourceId || request.headers.get('x-super-source-id') || '').trim();
+        if (!sourceId || !VALID_SUPER_SOURCE_RE.test(sourceId)) {
+          return jsonResponse({ ok: false, error: 'Valid source_id is required (2-80 chars: letters, digits, ., _, :, /, -).' }, 400);
+        }
+        const rawPayload = body.payload !== undefined ? body.payload : (body.payload_json !== undefined ? body.payload_json : {});
+        const mergedPayload = (rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload))
+          ? { source_id: sourceId, ...rawPayload }
+          : { source_id: sourceId, data: rawPayload };
+        const res = await createWorkOrder(env.DB, { ...body, payload: mergedPayload });
+        if (res.created && res.order) {
+          const authorLabel = sourceId.startsWith('super:') ? sourceId : `super:${sourceId}`;
+          await recordProgressUpdate(env.DB, res.order.worker_slug, {
+            order_id: res.order.id,
+            phase: 'queued',
+            summary: `Enqueued by ${sourceId}: ${res.order.title}`,
+            author: authorLabel,
+          });
+        }
+        return jsonResponse({ ok: true, source_id: sourceId, ...res }, res.created ? 201 : 200);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    }
+
     if (url.pathname === '/api/orders' && request.method === 'GET') {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);

@@ -1621,6 +1621,7 @@ function createD1SqliteAdapter() {
 const db = createD1SqliteAdapter();
 const baseSecret = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const ingestToken = 'ext_webhook_secret_token_999';
+const tokAdmin = await workerMod.deriveWorkerToken(baseSecret, 'orderbook-admin');
 const tokSite = await workerMod.deriveWorkerToken(baseSecret, 'web-factory');
 const tokOther = await workerMod.deriveWorkerToken(baseSecret, 'other-worker');
 
@@ -1636,8 +1637,8 @@ const env = {
   ORDERBOOK_INGEST_TOKEN: ingestToken,
 };
 
-// 1. External webhook ingests two orders (P2 then P0) + tests external_ref idempotency
-const r1 = await worker.fetch(new Request('https://cc-orchestrations.mytunnels.fyi/api/orders', {
+// 1. Public-internet webhook (/api/orders/ingest) ingests two orders (P2 then P0) + external_ref idempotency
+const r1 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/orders/ingest', {
   method: 'POST',
   headers: { Authorization: `Bearer ${ingestToken}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ worker_slug: 'web-factory', title: 'Normal site build', priority: 2, external_ref: 'crm-101', payload: { client: 'Beta' } }),
@@ -1646,7 +1647,7 @@ assert.equal(r1.status, 201);
 const o1 = (await r1.json()).order;
 assert.equal(o1.status, 'queued');
 
-const r1Dup = await worker.fetch(new Request('https://cc-orchestrations.mytunnels.fyi/api/orders', {
+const r1Dup = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/orders/ingest', {
   method: 'POST',
   headers: { Authorization: `Bearer ${ingestToken}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ worker_slug: 'web-factory', title: 'Normal site build', priority: 2, external_ref: 'crm-101' }),
@@ -1656,13 +1657,70 @@ const o1Dup = await r1Dup.json();
 assert.equal(o1Dup.deduplicated, true);
 assert.equal(o1Dup.order.id, o1.id);
 
-const r2 = await worker.fetch(new Request('https://cc-orchestrations.mytunnels.fyi/api/orders', {
+const r2 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/orders/ingest', {
   method: 'POST',
   headers: { Authorization: `Bearer ${ingestToken}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ worker_slug: 'web-factory', title: 'Urgent VIP site', priority: 0, payload: { client: 'Acme' } }),
 }), env);
 assert.equal(r2.status, 201);
 const o2 = (await r2.json()).order;
+
+// 1b. Strict isolation on /api/orders/ingest: rejects spoofed CF Access JWT, rejects admin/worker tokens, fails closed 503 if unset,
+//     and ingestToken CANNOT access GET/POST /api/orders or GET /api/progress.
+const rIngestSpoof = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/orders/ingest', {
+  method: 'POST',
+  headers: { 'Cf-Access-Jwt-Assertion': 'spoofed.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ worker_slug: 'web-factory', title: 'Spoof attempt' }),
+}), env);
+assert.equal(rIngestSpoof.status, 403);
+
+const rIngestAdminTok = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/orders/ingest', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${tokAdmin}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ worker_slug: 'web-factory', title: 'Wrong token class' }),
+}), env);
+assert.equal(rIngestAdminTok.status, 403);
+
+const rIngestUnset = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/orders/ingest', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${ingestToken}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ worker_slug: 'web-factory', title: 'No secret configured' }),
+}), { ...env, ORDERBOOK_INGEST_TOKEN: '' });
+assert.equal(rIngestUnset.status, 503);
+
+const rIngestOnOrders = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/orders', {
+  method: 'GET',
+  headers: { Authorization: `Bearer ${ingestToken}` },
+}), env);
+assert.equal(rIngestOnOrders.status, 403);
+
+// 1c. Super-to-Super route (/api/orders/super): behind CF Access, NO Bearer token, requires source_id
+const rSuperNoAccess = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/orders/super', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ worker_slug: 'web-factory', title: 'No access', source_id: 'super:acme' }),
+}), env);
+assert.equal(rSuperNoAccess.status, 403);
+
+const rSuperNoSrc = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/orders/super', {
+  method: 'POST',
+  headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ worker_slug: 'web-factory', title: 'Missing source' }),
+}), env);
+assert.equal(rSuperNoSrc.status, 400);
+
+const rSuperOk = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/orders/super', {
+  method: 'POST',
+  headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ worker_slug: 'other-worker', title: 'Handoff from api super', source_id: 'super:acme/api-core', priority: 1, payload: { ticket: 42 } }),
+}), env);
+assert.equal(rSuperOk.status, 201);
+const rSuperJson = await rSuperOk.json();
+assert.equal(rSuperJson.source_id, 'super:acme/api-core');
+assert.equal(rSuperJson.order.payload.source_id, 'super:acme/api-core');
+assert.equal(rSuperJson.order.payload.ticket, 42);
+const superProg = await obMod.listProgressUpdates(db, { workerSlug: 'other-worker', orderId: rSuperJson.order.id });
+assert.equal(superProg[0].author, 'super:acme/api-core');
 
 // 2. Strict per-worker isolation: other-worker token CANNOT claim or view web-factory's orders
 const crossClaim = await worker.fetch(new Request('https://cc-orchestrations.mytunnels.fyi/api/workers/web-factory/orders/claim', {
@@ -1703,9 +1761,13 @@ const wpJson = await wpRes.json();
 assert.ok(wpJson.progress.length >= 2);
 assert.equal(wpJson.retentionDays, 60);
 
-// Cross-fleet progress query (admin token)
-const allProgRes = await worker.fetch(new Request('https://cc-orchestrations.mytunnels.fyi/api/progress?limit=20', {
+// Cross-fleet progress query (admin token; ingestToken must be rejected)
+const allProgDeny = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/progress?limit=20', {
   headers: { Authorization: `Bearer ${ingestToken}` },
+}), env);
+assert.equal(allProgDeny.status, 403);
+const allProgRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/progress?limit=20', {
+  headers: { Authorization: `Bearer ${tokAdmin}` },
 }), env);
 assert.equal(allProgRes.status, 200);
 const allProg = await allProgRes.json();
