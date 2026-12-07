@@ -3354,11 +3354,13 @@ assert.equal(listOpen.count, 0);
 NODE_EOF
 echo "Dispatch <-> Roadwork External-Wait Hooks tests passed!"
 
-echo "31. Testing Phone-First Gemini Live Stand-Up Gem, Dispatch /standup-import D1 Staging, & super-docs.sh pull-staged..."
-[ -f "templates/super-docs-skeleton/VOICE_STANDUP_GEM.md" ] || { echo "ERROR: missing VOICE_STANDUP_GEM.md" >&2; exit 1; }
-grep -Fq "generate bundle" templates/super-docs-skeleton/VOICE_STANDUP_GEM.md || { echo "ERROR: VOICE_STANDUP_GEM.md missing generate bundle trigger" >&2; exit 1; }
-grep -Fq "super-docs-bundle" templates/super-docs-skeleton/VOICE_STANDUP_GEM.md || { echo "ERROR: VOICE_STANDUP_GEM.md missing super-docs-bundle header" >&2; exit 1; }
-grep -Fq "DISPATCH_IMPORT_URL" templates/super-docs-skeleton/VOICE_STANDUP_GEM.md || { echo "ERROR: VOICE_STANDUP_GEM.md missing DISPATCH_IMPORT_URL config" >&2; exit 1; }
+echo "31. Testing Phone-First Voice Stand-Up Skill, Dispatch /standup-import D1 Staging, & super-docs.sh pull-staged..."
+for vs_doc in templates/super-runtime/voice-standup/README.md templates/super-runtime/voice-standup/SKILL.md; do
+  [ -f "${vs_doc}" ] || { echo "ERROR: missing ${vs_doc}" >&2; exit 1; }
+  grep -Fq "generate bundle" "${vs_doc}" || { echo "ERROR: ${vs_doc} missing generate bundle trigger" >&2; exit 1; }
+  grep -Fq "super-docs-bundle" "${vs_doc}" || { echo "ERROR: ${vs_doc} missing super-docs-bundle header" >&2; exit 1; }
+  grep -Fq "DISPATCH_IMPORT_URL" "${vs_doc}" || { echo "ERROR: ${vs_doc} missing DISPATCH_IMPORT_URL config" >&2; exit 1; }
+done
 node --input-type=module << 'NODE_EOF'
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

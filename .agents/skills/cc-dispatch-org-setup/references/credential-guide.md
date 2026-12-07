@@ -110,12 +110,9 @@ Use this reference whenever an operator asks **"what is `<setting>`?"** or **"wh
 
 ---
 
-## 10. Phone-First Gemini Live Stand-Up Gem — *Optional (2 Minutes, Zero Secrets)*
-- **What it is:** A personal Gemini Gem that lets you walk and talk through Project (`northstar`, `manifesto`, `geometry`) and Crew (`charter`, `BRIEF`, `PLAYBOOK_local`) stand-ups on your phone via **Gemini Live**, then type `generate bundle` and 1-tap paste straight into your Works' Dispatch `/import` page.
-- **How to set it up (once per Works):**
-  1. Open https://raw.githubusercontent.com/2ndcortex-labs/super-docs-skeleton/main/VOICE_STANDUP_GEM.md.
-  2. Open https://gemini.google.com → **Gems → New Gem** → name it **Super Stand-Up** (or **Super Stand-Up (<works>)** if you run multiple Works).
-  3. Paste everything below the `---` line into **Instructions**.
-  4. Edit the top line `DISPATCH_IMPORT_URL` to your Works' short import URL:
-     `DISPATCH_IMPORT_URL: https://cc-dispatch-works.<SCL_CF_DOMAIN>/import`
-  5. Save — no tokens or secrets are ever stored in Gemini.
+## 10. Phone-First Voice Stand-Up Skill — *Optional (Zero Secrets)*
+- **What it is:** A phone-first voice interviewer (shared Gemini Skill, or Custom GPT / Claude Project) that lets you walk and talk through Project (`northstar`, `manifesto`, `geometry`) and Crew (`charter`, `BRIEF`, `PLAYBOOK_local`) stand-ups, then send `generate bundle <SCL_CF_DOMAIN>` and 1-tap paste straight into your Works' `/import` page.
+- **How to set it up:**
+  1. Follow https://github.com/2ndcortex-labs/cc-super/tree/main/voice-standup.
+  2. Your Works' import URL is `https://cc-dispatch-works.<SCL_CF_DOMAIN>/import` (base Works domain: `<SCL_CF_DOMAIN>`).
+  3. No tokens or secrets are ever stored in Gemini, ChatGPT, or Claude.

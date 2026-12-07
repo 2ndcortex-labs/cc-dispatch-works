@@ -142,9 +142,8 @@ Once the user confirms the wizard completed:
      ```bash
      "${REPO_ROOT}/scripts/deploy-dispatch.sh" --works "${SCL_ORG}"
      ```
-   - Give the Operator the 2-minute **Super Stand-Up** Gemini Gem setup so they can stand up Projects & Crews by voice from their phone:
-     1. Open https://gemini.google.com → create a Gem named **Super Stand-Up**.
-     2. Copy the instructions below `---` from https://raw.githubusercontent.com/2ndcortex-labs/super-docs-skeleton/main/VOICE_STANDUP_GEM.md into the Gem's **Instructions**.
-     3. Replace `<your-domain>` in line 1 (`DISPATCH_IMPORT_URL`) with this Works' `SCL_CF_DOMAIN` → `https://cc-dispatch-works.<SCL_CF_DOMAIN>/import` and save.
-     *(When `SCL_SUPER_DOCS_RW_TOKEN` is configured, pasting a Gemini bundle at `/import` commits straight to `<works>/super-docs` in 1 tap from the phone; otherwise it stages in D1 for `./scripts/super-docs.sh pull-staged`.)*
-5. Offer to transition straight into **`.agents/skills/cc-dispatch/SKILL.md`** for `<works>` (e.g., **Works Crew Discovery**, **Bootstrap** a new Crew, or **Lead** an existing Crew).
+   - Give the Operator their Works' Voice Stand-Up details so they can stand up Projects & Crews by voice from their phone:
+     - **Voice Stand-Up README (Gemini Skill, ChatGPT, Claude):** https://github.com/2ndcortex-labs/cc-super/tree/main/voice-standup
+     - **This Works' domain:** `<SCL_CF_DOMAIN>` (import URL: `https://cc-dispatch-works.<SCL_CF_DOMAIN>/import`)
+     *(When `SCL_SUPER_DOCS_RW_TOKEN` is configured, pasting a bundle at `/import` commits straight to `<works>/super-docs` in 1 tap from the phone; otherwise it stages in D1 for `./scripts/super-docs.sh pull-staged`.)*
+5. Offer to transition straight into **`.agents/skills/cc-dispatch/SKILL.md`** for `<works>` (e.g., **Provision a New Crew** or **Works Crew Discovery & Billing**).
