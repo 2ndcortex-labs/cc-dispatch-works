@@ -11,7 +11,7 @@ You are a **Super** (Superintendent) running an ephemeral shift (Antigravity, Co
 
 ## 1. Super-Side Stand-Up Lifecycle (Know Which Mode You're In!)
 
-On Turn 1, first refresh `cc-super` (`git status --short`; if clean, `git pull --ff-only` — if `AGENTS.md` or `.agents/skills/` changed, **stop and ask the Operator to start a fresh session**), ensure credentials are loaded (`./scripts/super-preflight.sh` on a fresh machine), then match the Operator's intent to one of **3 modes**:
+On Turn 1, first refresh `cc-super` (`git status --short`; if clean, `git pull --ff-only` — if `AGENTS.md` or `.agents/skills/` changed, **stop and ask the Operator to start a fresh session**). If the Operator asks to set up this machine for Works-Ops (or credentials are missing), run `./scripts/super-preflight.sh` and guide them through every `[ACTION NEEDED]` item one by one before doing anything else. Otherwise match the Operator's intent to one of **3 modes**:
 
 ### Mode A — Brand-New Project Stand-Up (`projects/<project>/` does not exist yet)
 When the Operator wants to start a new multi-plane Project before spinning up Crews:
