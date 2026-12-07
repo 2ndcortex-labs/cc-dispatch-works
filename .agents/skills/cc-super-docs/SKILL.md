@@ -5,7 +5,7 @@ description: Formalized 2-tier voice-interactive router for creating, auditing, 
 
 # Skill: Super Docs Router (`cc-super-docs`)
 
-Use this skill inside a **Super session** (Antigravity or Codex running in `cc-super`) whenever:
+Use this skill inside a **Super session** (Antigravity, Codex, or Claude Code running in `cc-super`) whenever:
 - A new **Project** (1 Super → N Crews) needs its constitutional documents (`northstar.md`, `manifesto.md`, `geometry.md`) authored before splitting into Crews.
 - A **Crew** (`Roadwork` or `Utility`) was provisioned via **`+ New Crew`** on CC Dispatch and needs its compiled `charter.md`, Super-side `BRIEF.md`, and `PLAYBOOK_local.md` created before assigning a Super.
 - The Operator asks to *"set up super-docs"*, *"scope `<project>` or `<crew>`"*, *"grill me on `<project>`"*, or *"update the docs for `<crew>`"*.

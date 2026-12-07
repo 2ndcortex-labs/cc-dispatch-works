@@ -1,15 +1,16 @@
 # Voice-Interactive Grill Protocol (`cc-super` Doc Authoring)
 
-Use this protocol whenever running `cc-super-manifesto`, `cc-super-brief`, or `cc-super-playbook` (either standalone or through the `cc-super-docs` router). It delivers relentless `grill-me` clarity in a cadence that works smoothly for **both** voice dictation / two-way voice chat and text chat.
+Use this protocol whenever running `cc-super-manifesto`, `cc-super-geometry`, `cc-super-charter`, `cc-super-brief`, or `cc-super-playbook` (either standalone or through the `cc-super-docs` router). It delivers relentless `grill-me` clarity in a cadence that works smoothly for **both** voice dictation / two-way voice chat and text chat.
 
 ---
 
 ## 1. Ground Yourself Before Asking Anything
 
 Never ask the Operator to repeat facts that are already on disk or live in Dispatch. Before your first question:
-1. Run `./scripts/super-docs.sh hydrate <slug> --no-live` (or `hydrate <slug>` if live Dispatch context helps) and read:
+1. Hydrate existing docs (`./scripts/super-docs.sh project-hydrate <project>` for Project tier, or `./scripts/super-docs.sh [--project <project>] hydrate <slug> --no-live` for Crew tier) and read:
    - `shared/PLAYBOOK.md`
-   - Every existing file under `crews/<slug>/` (including `notes/**`)
+   - Parent `projects/<project>/{northstar,manifesto,geometry}.md` (when applicable)
+   - Every existing file under `projects/<project>/crews/<slug>/` or `crews/<slug>/` (including `notes/**`)
 2. Check Crew Type (`Roadwork` vs `Utility`) and active work orders via `./scripts/roster-discover.sh --json` (best-effort).
 3. If the Operator already pasted notes, a PRD, a repo URL, or a voice brain-dump, extract every concrete decision first — only grill on what is **missing, vague, or in tension**.
 
@@ -47,4 +48,4 @@ Never generate starter drafts prematurely mid-interview. Once every branch of th
 
 1. Give a **brief spoken-style recap** (4–6 plain sentences covering the key locked-in stances, boundaries, or rules).
 2. Ask: *"Does that capture it cleanly — ready for me to write and save `<filename(s)>`?"*
-3. Only after the Operator confirms, write the file(s) inside `$(./scripts/super-docs.sh path <slug>)/`, run the skill's purity audit, and commit/push via `./scripts/super-docs.sh save <slug> "<summary>"`.
+3. Only after the Operator confirms, write the file(s) inside `$(./scripts/super-docs.sh project-path <project>)/` (Project tier) or `$(./scripts/super-docs.sh [--project <project>] path <slug>)/` (Crew tier), run the skill's purity audit, and commit/push via `./scripts/super-docs.sh project-save <project> "<summary>"` or `./scripts/super-docs.sh [--project <project>] save <slug> "<summary>"`.
