@@ -286,8 +286,13 @@ case "${DO_ADMIN}" in
     CLAUDE_TOK="$(prompt_secret "SCL_CLAUDE_CODE_OAUTH_TOKEN (optional headless fallback from 'claude setup-token')" "1")"
     ANTHROPIC_KEY="$(prompt_secret "SCL_ANTHROPIC_API_KEY (optional direct Anthropic API key for pay-as-you-go crews)" "1")"
     OPENROUTER_KEY="$(prompt_secret "SCL_OPENROUTER_API_KEY (optional OpenRouter key for pay-as-you-go / multi-model crews)" "1")"
-    echo "  (Optional — Fine-Grained GitHub PAT scoped ONLY to super-docs with 'Contents: Read-only' so CC Dispatch lists all crew .md files & enables hover previews)"
-    SUPER_DOCS_RO_TOK="$(prompt_secret "SCL_SUPER_DOCS_RO_TOKEN (optional read-only GitHub PAT for super-docs)" "1")"
+    echo "  (Optional — Fine-Grained GitHub PAT scoped ONLY to super-docs with 'Contents: Read and write' enables BOTH Dispatch .md previews AND 1-tap direct commits from phone /import)"
+    SUPER_DOCS_RW_TOK="$(prompt_secret "SCL_SUPER_DOCS_RW_TOKEN (optional read/write GitHub PAT for super-docs — recommended)" "1")"
+    SUPER_DOCS_RO_TOK=""
+    if [ -z "${SUPER_DOCS_RW_TOK}" ]; then
+      echo "  (Optional fallback — Fine-Grained GitHub PAT scoped ONLY to super-docs with 'Contents: Read-only' for previews + D1 staging only)"
+      SUPER_DOCS_RO_TOK="$(prompt_secret "SCL_SUPER_DOCS_RO_TOKEN (optional read-only GitHub PAT for super-docs)" "1")"
+    fi
 
     ADMIN_PAYLOAD="$(printf 'SCL_RAILWAY_API_TOKEN=%s\nSCL_CF_API_TOKEN=%s\nSCL_CF_ACCOUNT_ID=%s\nSCL_CF_ZONE_ID=%s\nSCL_MCP_BASE_SECRET=%s' \
       "${RAILWAY_TOK}" "${CF_API_TOK}" "${CF_ACCT_ID}" "${CF_ZONE_ID}" "${MCP_BASE}")"
@@ -300,11 +305,14 @@ case "${DO_ADMIN}" in
     if [ -n "${OPENROUTER_KEY}" ]; then
       ADMIN_PAYLOAD="$(printf '%s\nSCL_OPENROUTER_API_KEY=%s' "${ADMIN_PAYLOAD}" "${OPENROUTER_KEY}")"
     fi
+    if [ -n "${SUPER_DOCS_RW_TOK}" ]; then
+      ADMIN_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_RW_TOKEN=%s' "${ADMIN_PAYLOAD}" "${SUPER_DOCS_RW_TOK}")"
+    fi
     if [ -n "${SUPER_DOCS_RO_TOK}" ]; then
       ADMIN_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_RO_TOKEN=%s' "${ADMIN_PAYLOAD}" "${SUPER_DOCS_RO_TOK}")"
     fi
     upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "cce-orchestrator-admin" "${ADMIN_PAYLOAD}"
-    unset RAILWAY_TOK CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RO_TOK ADMIN_PAYLOAD
+    unset RAILWAY_TOK CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RW_TOK SUPER_DOCS_RO_TOK ADMIN_PAYLOAD
     ;;
 esac
 
