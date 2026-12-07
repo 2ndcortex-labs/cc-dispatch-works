@@ -85,6 +85,7 @@ for f in \
   mcp-config.sh \
   send-and-wait.sh \
   wait-for-claude.sh \
+  session-role-guard.sh \
   request-feedback.sh \
   dispatch.sh \
   super-docs.sh \

@@ -5,6 +5,8 @@ description: Lead an existing isolated Railway Claude Code crew (<project-slug>)
 
 # Skill: Lead Claude Crew (`cc-super-drive` · `<project-slug>`)
 
+> **Shared Workspace Role Guard:** When running from the shared `CC Dispatch Works` (`labs-cc-dispatch`) checkout (where `./scripts/deploy-dispatch.sh` exists), `send-and-wait.sh`, `wait-for-claude.sh`, and `mcp-call.sh <slug> tmux ...` require `CC_SESSION_ROLE=super` (otherwise they exit `44`). Run `./scripts/session-role.sh lock-super` once at shift start if present, and prefix those commands with `CC_SESSION_ROLE=super`. Inside lightweight `cc-super`, no prefix is required.
+
 ## 1. Bind Chat Session to `<project-slug>`
 Verify operator credentials and save the session parameters to `/tmp/cc-session-${SCL_ORG:-default}-${PROJECT_SLUG}.env`:
 
@@ -46,7 +48,7 @@ Check that the worker container and Cloudflare Tunnel are online:
       -H "CF-Access-Client-Id: ${SCL_CF_ACCESS_CLIENT_ID}" \
       -H "CF-Access-Client-Secret: ${SCL_CF_ACCESS_CLIENT_SECRET}"
 
-If `/health` is unreachable (`530` / `404`), check whether `rw-${PROJECT_SLUG}` exists in Railway (`RAILWAY_API_TOKEN="${SCL_RAILWAY_API_TOKEN}" railway list`) and ask the user if they want to bootstrap `<project-slug>` using `.agents/skills/cc-dispatch-bootstrap/SKILL.md`.
+If `/health` is unreachable (`530` / `404`), stop and hand off provisioning to the Operator's **Works Admin** session (or the **`+ New Crew`** button on `https://cc-dispatch.<domain>`). Never provision Railway services or run `cc-dispatch-bootstrap` inside a Superintendent session.
 
 ## 3. Crew Runtime Layout (`Roadwork` vs. `Utility`) & Launching Claude Code
 

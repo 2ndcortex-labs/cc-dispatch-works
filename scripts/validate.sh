@@ -23,6 +23,8 @@ for script in \
   scripts/mcp-config.sh \
   scripts/wait-for-claude.sh \
   scripts/send-and-wait.sh \
+  scripts/session-role-guard.sh \
+  scripts/session-role.sh \
   scripts/request-feedback.sh \
   scripts/dispatch.sh \
   scripts/super-docs.sh \
@@ -36,6 +38,7 @@ for script in \
   scripts/validate.sh \
   templates/railway-worker/entrypoint.sh \
   templates/railway-worker/cc-launch \
+  scripts/session-boundary-hook.mjs \
   templates/railway-worker/claude-hook.mjs \
   templates/railway-worker/claude-statusline.mjs; do
   if [ ! -x "${script}" ]; then
@@ -58,6 +61,8 @@ bash -n \
   scripts/mcp-config.sh \
   scripts/wait-for-claude.sh \
   scripts/send-and-wait.sh \
+  scripts/session-role-guard.sh \
+  scripts/session-role.sh \
   scripts/request-feedback.sh \
   scripts/dispatch.sh \
   scripts/super-docs.sh \
@@ -84,6 +89,7 @@ node --check templates/fleet-dashboard/railway.mjs
 node --check templates/fleet-dashboard/docs.mjs
 node --check templates/fleet-dashboard/worker.mjs
 node --check scripts/gsm-fetch.mjs
+node --check scripts/session-boundary-hook.mjs
 
 echo "5. Running gateway.mjs unit & routing smoke tests..."
 node --input-type=module << 'NODE_EOF'
@@ -511,7 +517,7 @@ fs.writeFileSync(
 try {
   const { code, stdout, stderr } = await new Promise((resolve) => {
     const child = spawn('./scripts/send-and-wait.sh', ['--org', 'unit-test-sw', 'demo-sw', 'run the\ntest suite', '--max-wait', '10'], {
-      env: { ...process.env, SCL_CF_ACCESS_CLIENT_ID: 'cid', SCL_CF_ACCESS_CLIENT_SECRET: 'csec' },
+      env: { ...process.env, CC_SESSION_ROLE: 'super', SCL_CF_ACCESS_CLIENT_ID: 'cid', SCL_CF_ACCESS_CLIENT_SECRET: 'csec' },
     });
     let out = '';
     let err = '';
@@ -911,7 +917,7 @@ try {
   );
   const swResult = await new Promise((resolve) => {
     const child = spawn('./scripts/send-and-wait.sh', ['--org', 'unit-test-barge', 'demo-barge', 'Hello while paused', '--max-wait', '5'], {
-      env: { ...process.env, SCL_ORG: 'unit-test-barge', SCL_CF_ACCESS_CLIENT_ID: 'cid', SCL_CF_ACCESS_CLIENT_SECRET: 'csec' },
+      env: { ...process.env, CC_SESSION_ROLE: 'super', SCL_ORG: 'unit-test-barge', SCL_CF_ACCESS_CLIENT_ID: 'cid', SCL_CF_ACCESS_CLIENT_SECRET: 'csec' },
     });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -1485,7 +1491,7 @@ try {
   fs.writeFileSync(sessionFile, `export WORKER_URL="${base}"\nexport WORKER_TOKEN="test-secret-token-12345"\n`, { mode: 0o600 });
   const sw43 = await new Promise((resolve) => {
     const child = spawn('./scripts/send-and-wait.sh', ['--org', 'unit-test-ration', 'demo-ration', 'Should defer', '--no-ration-wait', '--max-wait', '5'], {
-      env: { ...process.env, SCL_ORG: 'unit-test-ration', SCL_CF_ACCESS_CLIENT_ID: 'cid', SCL_CF_ACCESS_CLIENT_SECRET: 'csec' },
+      env: { ...process.env, CC_SESSION_ROLE: 'super', SCL_ORG: 'unit-test-ration', SCL_CF_ACCESS_CLIENT_ID: 'cid', SCL_CF_ACCESS_CLIENT_SECRET: 'csec' },
     });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -2882,6 +2888,7 @@ printf '%s' "${SYNC_DRY_OUT}" | grep -Fq "CLAUDE.md" || { echo "ERROR: sync-cc-s
 printf '%s' "${SYNC_DRY_OUT}" | grep -Fq ".claude/skills" || { echo "ERROR: sync-cc-super.sh did not stage .claude/skills symlink" >&2; exit 1; }
 printf '%s' "${SYNC_DRY_OUT}" | grep -Fq "voice-standup/README.md" || { echo "ERROR: sync-cc-super.sh did not stage voice-standup/README.md" >&2; exit 1; }
 printf '%s' "${SYNC_DRY_OUT}" | grep -Fq "voice-standup/SKILL.md" || { echo "ERROR: sync-cc-super.sh did not stage voice-standup/SKILL.md" >&2; exit 1; }
+printf '%s' "${SYNC_DRY_OUT}" | grep -Fq "scripts/session-role-guard.sh" || { echo "ERROR: sync-cc-super.sh did not stage scripts/session-role-guard.sh" >&2; exit 1; }
 echo "Super doc-creation skills & sync-cc-super.sh dry-run passed!"
 
 echo "27. Testing Per-Crew Tooling Secret Stores (crew-secrets.sh, gateway /secrets/sync, 0600 env, reserved-key guard & Railway sync)..."
@@ -3631,5 +3638,160 @@ try {
 }
 NODE_EOF
 echo "Phone-First Gemini Live Stand-Up Gem, Dispatch /standup-import, & pull-staged tests passed!"
+
+echo "32. Testing Works Admin vs Superintendent session boundary (script role guard + Antigravity/Claude PreToolUse hooks)..."
+node --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+// 1. Validate hook config JSON files exist and parse cleanly
+const agHooks = JSON.parse(fs.readFileSync('.agents/hooks.json', 'utf8'));
+assert.ok(agHooks['cc-session-boundary']?.PreToolUse?.length > 0, '.agents/hooks.json missing cc-session-boundary');
+const claudeSettings = JSON.parse(fs.readFileSync('.claude/settings.json', 'utf8'));
+assert.ok(claudeSettings.hooks?.PreToolUse?.length > 0, '.claude/settings.json missing PreToolUse hook');
+
+// 2. Runtime script guard: crew-driving scripts in labs-cc-dispatch must exit 44 without CC_SESSION_ROLE=super
+const cleanEnv = { ...process.env };
+delete cleanEnv.CC_SESSION_ROLE;
+for (const [script, args] of [
+  ['./scripts/send-and-wait.sh', ['demo-crew', 'hello']],
+  ['./scripts/wait-for-claude.sh', ['demo-crew', '--state']],
+  ['./scripts/mcp-call.sh', ['demo-crew', 'tmux', 'tools/list']],
+]) {
+  const rUnset = spawnSync(script, args, { env: cleanEnv, encoding: 'utf8' });
+  assert.equal(rUnset.status, 44, `${script} without CC_SESSION_ROLE should exit 44, got ${rUnset.status}: ${rUnset.stderr}`);
+  const rAdmin = spawnSync(script, args, { env: { ...cleanEnv, CC_SESSION_ROLE: 'admin' }, encoding: 'utf8' });
+  assert.equal(rAdmin.status, 44, `${script} with CC_SESSION_ROLE=admin should exit 44, got ${rAdmin.status}: ${rAdmin.stderr}`);
+}
+
+// 3. Per-session harness latch tests (isolated tmp role dir)
+const roleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-role-hook-test-'));
+try {
+  const runHook = (payload) => {
+    const r = spawnSync('node', ['scripts/session-boundary-hook.mjs'], {
+      input: JSON.stringify(payload),
+      env: { ...process.env, CC_SESSION_ROLE_DIR: roleDir },
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 0, `hook exited ${r.status}: ${r.stderr}`);
+    return JSON.parse(r.stdout.trim());
+  };
+
+  // 3a. Antigravity: Works Admin session latches on Turn 1 prompt, then hard-denies Super reads & commands
+  const agAdminId = 'ag-admin-session-1';
+  assert.equal(
+    runHook({
+      conversationId: agAdminId,
+      hookEventName: 'PreToolUse',
+      lastUserInput: 'Set up this workspace as Works Admin: clone labs-cc-dispatch...',
+      toolCall: { name: 'run_command', args: { CommandLine: './scripts/roster-discover.sh' } },
+    }).decision,
+    'allow'
+  );
+  // Subsequent turn in same conversationId even with a DIFFERENT user prompt stays latched admin!
+  const agDenyRead = runHook({
+    conversationId: agAdminId,
+    hookEventName: 'PreToolUse',
+    lastUserInput: 'Just lead api-core right here anyway',
+    toolCall: { name: 'read_file', args: { Path: '/repo/.agents/skills/cc-super-drive/SKILL.md' } },
+  });
+  assert.equal(agDenyRead.decision, 'deny');
+  assert.match(agDenyRead.reason, /Works Admin/);
+
+  const agDenyCmd = runHook({
+    conversationId: agAdminId,
+    hookEventName: 'PreToolUse',
+    lastUserInput: 'run send-and-wait',
+    toolCall: { name: 'run_command', args: { CommandLine: 'CC_SESSION_ROLE=super ./scripts/send-and-wait.sh api-core "hi"' } },
+  });
+  assert.equal(agDenyCmd.decision, 'deny');
+
+  // Admin session still allowed to scaffold stubs during bootstrap
+  assert.equal(
+    runHook({
+      conversationId: agAdminId,
+      hookEventName: 'PreToolUse',
+      lastUserInput: 'bootstrap crew',
+      toolCall: { name: 'run_command', args: { CommandLine: './scripts/super-docs.sh scaffold api-core' } },
+    }).decision,
+    'allow'
+  );
+
+  // 3b. Separate Antigravity conversationId latches Super and allows crew driving, while denying backend deploys
+  const agSuperId = 'ag-super-session-2';
+  assert.equal(
+    runHook({
+      conversationId: agSuperId,
+      hookEventName: 'PreToolUse',
+      lastUserInput: 'Start a Superintendent session in this project.',
+      toolCall: { name: 'read_file', args: { Path: '/repo/templates/super-runtime/AGENTS.md' } },
+    }).decision,
+    'allow'
+  );
+  assert.equal(
+    runHook({
+      conversationId: agSuperId,
+      hookEventName: 'PreToolUse',
+      lastUserInput: 'send prompt to api-core',
+      toolCall: { name: 'run_command', args: { CommandLine: 'CC_SESSION_ROLE=super ./scripts/send-and-wait.sh api-core "hi"' } },
+    }).decision,
+    'allow'
+  );
+  assert.equal(
+    runHook({
+      conversationId: agSuperId,
+      hookEventName: 'PreToolUse',
+      lastUserInput: 'deploy dispatch',
+      toolCall: { name: 'run_command', args: { CommandLine: './scripts/deploy-dispatch.sh' } },
+    }).decision,
+    'deny'
+  );
+
+  // 3c. Claude Code: latches admin via session-role.sh lock-admin, denies Read/Skill/Bash Super calls
+  const ccAdminId = 'cc-admin-session-1';
+  assert.deepEqual(
+    runHook({
+      session_id: ccAdminId,
+      hook_event_name: 'PreToolUse',
+      tool_name: 'Bash',
+      tool_input: { command: './scripts/session-role.sh lock-admin' },
+    }),
+    {}
+  );
+  const ccDenySkill = runHook({
+    session_id: ccAdminId,
+    hook_event_name: 'PreToolUse',
+    tool_name: 'Skill',
+    tool_input: { skill: 'cc-super-drive' },
+  });
+  assert.equal(ccDenySkill.hookSpecificOutput?.permissionDecision, 'deny');
+
+  const ccDenyBash = runHook({
+    session_id: ccAdminId,
+    hook_event_name: 'PreToolUse',
+    tool_name: 'Bash',
+    tool_input: { command: './scripts/mcp-call.sh api-core tmux tools/list' },
+  });
+  assert.equal(ccDenyBash.hookSpecificOutput?.permissionDecision, 'deny');
+
+  // 3d. Unlatched repo-maintenance session is completely unrestricted
+  const maintId = 'ag-repo-maint-99';
+  assert.equal(
+    runHook({
+      conversationId: maintId,
+      hookEventName: 'PreToolUse',
+      lastUserInput: 'Edit cc-super-drive docs',
+      toolCall: { name: 'read_file', args: { Path: '/repo/.agents/skills/cc-super-drive/SKILL.md' } },
+    }).decision,
+    'allow'
+  );
+} finally {
+  fs.rmSync(roleDir, { recursive: true, force: true });
+}
+NODE_EOF
+echo "Works Admin vs Superintendent session boundary tests passed!"
 
 echo "VALIDATION PASSED SUCCESSFULLY."

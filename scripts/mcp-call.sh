@@ -13,6 +13,11 @@ PARAMS_JSON="${4-}"
 [ -n "${PARAMS_JSON}" ] || PARAMS_JSON="{}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ "${SERVICE}" = "tmux" ] && [ -f "${SCRIPT_DIR}/session-role-guard.sh" ]; then
+  # shellcheck disable=SC1091
+  source "${SCRIPT_DIR}/session-role-guard.sh"
+  cc_require_super_session "${SCRIPT_DIR}"
+fi
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/load-env.sh"
 

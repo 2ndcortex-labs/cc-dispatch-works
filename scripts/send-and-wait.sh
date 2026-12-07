@@ -118,6 +118,11 @@ if [ -z "${PROMPT}" ]; then
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -f "${SCRIPT_DIR}/session-role-guard.sh" ]; then
+  # shellcheck disable=SC1091
+  source "${SCRIPT_DIR}/session-role-guard.sh"
+  cc_require_super_session "${SCRIPT_DIR}"
+fi
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/load-env.sh"
 

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PATH=\"/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH\"; if command -v node >/dev/null 2>&1 && [ -f \"${CLAUDE_PROJECT_DIR:-.}/scripts/session-boundary-hook.mjs\" ]; then exec node \"${CLAUDE_PROJECT_DIR:-.}/scripts/session-boundary-hook.mjs\"; else printf '{}\\n'; fi",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

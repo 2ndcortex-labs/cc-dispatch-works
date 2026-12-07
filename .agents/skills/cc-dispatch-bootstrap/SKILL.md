@@ -132,4 +132,4 @@ Complete both credentials steps **before** launching `claude` so `corhub` Initia
          ./scripts/super-docs.sh scaffold "${PROJECT_SLUG}"
        fi
 
-Once both GitHub repo access (`"connected": true`) and Claude Code login are verified, immediately follow `.agents/skills/cc-super-drive/SKILL.md` for `<project-slug>` to run the Directive 2 report check and launch `cd /workspace/corhub/nexus && claude`.
+Once GitHub repo access (`"connected": true`), Claude billing/auth, and `super-docs` stub scaffolding are verified, **STOP HERE** — do **not** run `cc-super-drive` or launch Claude Code from this Works Admin session. Report that `<project-slug>` is online and ready at `https://${WORKER_HOST}`, and direct the Operator to switch to (or open) their Project's separate **Superintendent** chat session in **CC Dispatch Works** (https://github.com/2ndcortex-labs/cc-super/blob/main/README.md) to seed `charter.md` and engage the Crew.
