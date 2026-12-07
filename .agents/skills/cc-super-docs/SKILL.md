@@ -95,4 +95,6 @@ Once the requested stages are written:
    - **Playbook delta purity:** `PLAYBOOK_local.md` contains only Super-side overrides to `shared/PLAYBOOK.md` (zero duplicated boilerplate).
    - **Zero secrets** anywhere in `super-docs` (names only; values live in per-crew tooling secret stores).
 2. Confirm all changes are saved via `project-save` / `save` and visible on CC Dispatch.
-3. Summarize the exact next step briefly (e.g., seeding `charter.md` into `<root>/corhub/nexus/roadwork/charter.md` or `/workspace/charter.md`, or assigning a Super with *"Super, take the lead on `<crew-slug>`."*).
+3. Check `./scripts/roster-discover.sh` and summarize the exact next step briefly:
+   - **If the Crew(s) are not provisioned yet:** Give the Operator the exact admin provisioning handoff — batch all planes from `geometry.md` via `./scripts/project-factory.sh provision <project>` (run from `labs-cc-dispatch`), or spin up a single crew via **`+ New Crew`** on `https://cc-dispatch.<domain>`.
+   - **Once provisioned:** Point to per-crew tooling secrets (`crew-secrets.sh` / `/tooling-secrets`), Charter seeding (`/roadwork-charter folder` or `/workspace/charter.md`), and starting a shift (*"Super, take the lead on `<crew-slug>`."*).

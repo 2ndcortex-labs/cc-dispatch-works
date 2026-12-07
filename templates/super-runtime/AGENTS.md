@@ -19,17 +19,24 @@ When the Operator wants to start a new multi-plane Project before spinning up Cr
 2. Run **Project Tier** via `.agents/skills/cc-super-docs/SKILL.md`:
    - **Stage 1a (`cc-super-manifesto`):** Grill & author `projects/<project>/northstar.md` + `manifesto.md`.
    - **Stage 1b (`cc-super-geometry`):** Grill & author `projects/<project>/geometry.md` (splits project into planes = Crews, Crew Types, interfaces, and **each plane's concrete tech stack**).
-3. Proceed to **Mode B** for each plane's Crew.
+3. Proceed to **Mode B** for each plane's Crew (Mode B docs can be authored right away; Railway Crew provisioning happens via the Operator admin handoff in Mode B before live engagement).
 
-### Mode B — Brand-New Crew Stand-Up (Provisioned Crew needs docs, Charter & tooling secrets)
+### Mode B — Brand-New Crew Stand-Up (Docs, Provisioning Handoff, Charter & Tooling Secrets)
 When a Crew (`<crew-slug>`, under `--project <project>` or standalone `crews/<slug>/`) has missing or stubbed Super-side docs:
 1. **Pause before driving Claude Code** — never lead a crew on placeholder stubs.
-2. Scaffold its isolated Super-side folder if missing: `./scripts/super-docs.sh [--project <project>] scaffold <crew-slug>`.
-3. Run **Crew Tier** via `.agents/skills/cc-super-docs/SKILL.md`:
-   - **Stage 2 (`cc-super-charter`):** Compile membrane-pure, self-contained `charter.md` (from `northstar.md` + `manifesto.md` + this crew's plane/tech stack in `geometry.md`).
-   - **Stage 3 (`cc-super-brief`):** Author Super-side live context `BRIEF.md` (repos, environments, current horizon, required tooling secret *key names* — zero values).
-   - **Stage 4 (`cc-super-playbook`):** Author delta-only `PLAYBOOK_local.md` (Super-only overrides over `shared/PLAYBOOK.md`).
-4. **Provision per-crew tooling secrets** declared in `BRIEF.md` using `./scripts/crew-secrets.sh` (see Section 2 GSM Hierarchy below).
+2. **Author Super-side docs first *(works before Railway provisioning)*:**
+   - Scaffold its isolated Super-side folder if missing: `./scripts/super-docs.sh [--project <project>] scaffold <crew-slug>`.
+   - Run **Crew Tier** via `.agents/skills/cc-super-docs/SKILL.md`:
+     - **Stage 2 (`cc-super-charter`):** Compile membrane-pure, self-contained `charter.md` (from `northstar.md` + `manifesto.md` + this crew's plane/tech stack in `geometry.md`).
+     - **Stage 3 (`cc-super-brief`):** Author Super-side live context `BRIEF.md` (repos, environments, current horizon, required tooling secret *key names* — zero values).
+     - **Stage 4 (`cc-super-playbook`):** Author delta-only `PLAYBOOK_local.md` (Super-only overrides over `shared/PLAYBOOK.md`).
+3. **Provisioning check & Operator handoff *(before any live crew step)*:**
+   - Run `./scripts/roster-discover.sh` to verify whether `<crew-slug>` is already provisioned on Railway/Dispatch.
+   - **If `<crew-slug>` is NOT provisioned yet:** Stop here (`cc-super` is runtime-only and cannot provision Railway services) and hand the Operator the exact provisioning options:
+     - **Batch all planes from `geometry.md`** *(run from `labs-cc-dispatch`)*: `./scripts/project-factory.sh provision <project>`
+     - **Single crew in the browser:** Click **`+ New Crew`** on `https://cc-dispatch.<domain>`
+   - Resume at Step 4 once the Operator confirms the Crew is online.
+4. **Provision per-crew tooling secrets** declared in `BRIEF.md` using `./scripts/crew-secrets.sh` (or hand the Operator `https://<slug>.<domain>/tooling-secrets?key=<KEY>` for new third-party keys — see Section 2 GSM Hierarchy below).
 5. **Seed `charter.md` & engage the Crew** once Claude Code is online (see `.agents/skills/cc-super-drive/SKILL.md` and `references/roadwork-engagement.md`):
    - `🚧 Roadwork`: seed via Roadwork's native `/roadwork-charter folder` (`## charter`) so **Fore** *(short for Foreman — the Claude Code session agent)* commits it via `nexus-git` at **`<root>/corhub/nexus/roadwork/charter.md`** *(never write into `corhub/nexus/` directly via `/files`)*, then engage Roadwork natively starting with the interactive `/roadwork-atlas` interview.
    - `🔧 Utility`: seed at **`/workspace/charter.md`** (pointed to from `/workspace/CLAUDE.md`) and direct work directly in `/workspace`.
