@@ -1991,11 +1991,11 @@ function renderDashboardHtml(env) {
     </div>
   </div>
 
-  <!-- New Work Order Modal -->
-  <div id="new-order-modal" class="modal-backdrop">
+  <!-- New / Edit Work Order Modal -->
+  <div id="new-order-modal" class="modal-backdrop" style="z-index:1100">
     <div class="modal">
       <div class="modal-head">
-        <h2>Enqueue New Work Order</h2>
+        <h2 id="new-order-modal-title">Enqueue New Work Order</h2>
         <button type="button" data-close-modal="new-order-modal">✕</button>
       </div>
       <form id="new-order-form" style="display:flex;flex-direction:column;gap:12px">
@@ -2029,7 +2029,7 @@ function renderDashboardHtml(env) {
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px">
           <button type="button" data-close-modal="new-order-modal">Cancel</button>
-          <button type="submit" class="primary">Submit Work Order</button>
+          <button id="ord-submit-btn" type="submit" class="primary">Submit Work Order</button>
         </div>
       </form>
     </div>
@@ -3145,9 +3145,7 @@ function renderDashboardHtml(env) {
 
       const newOrdBtn = e.target.closest('button[data-new-order-slug]');
       if (newOrdBtn) {
-        document.getElementById('ord-slug').value = newOrdBtn.dataset.newOrderSlug;
-        newOrderModal.classList.add('open');
-        document.getElementById('ord-title').focus();
+        openCreateOrderModal(newOrdBtn.dataset.newOrderSlug);
         return;
       }
 
@@ -3200,6 +3198,48 @@ function renderDashboardHtml(env) {
       }
     });
 
+    let lastObOrders = [];
+    let editingOrder = null;
+
+    function openCreateOrderModal(prefillSlug = '') {
+      editingOrder = null;
+      const titleHeading = document.getElementById('new-order-modal-title');
+      const submitBtn = document.getElementById('ord-submit-btn');
+      const slugInput = document.getElementById('ord-slug');
+      if (titleHeading) titleHeading.textContent = 'Enqueue New Work Order';
+      if (submitBtn) submitBtn.textContent = 'Submit Work Order';
+      newOrderForm.reset();
+      if (slugInput) {
+        slugInput.readOnly = false;
+        slugInput.value = prefillSlug || '';
+      }
+      document.getElementById('ord-prio').value = '2';
+      document.getElementById('ord-payload').value = '{}';
+      newOrderModal.classList.add('open');
+      document.getElementById('ord-title').focus();
+    }
+
+    function openEditOrderModal(order) {
+      if (!order) return;
+      editingOrder = { id: order.id, worker_slug: order.worker_slug };
+      const titleHeading = document.getElementById('new-order-modal-title');
+      const submitBtn = document.getElementById('ord-submit-btn');
+      const slugInput = document.getElementById('ord-slug');
+      if (titleHeading) titleHeading.textContent = 'Edit Work Order — ' + order.id;
+      if (submitBtn) submitBtn.textContent = 'Save Changes';
+      if (slugInput) {
+        slugInput.value = order.worker_slug || '';
+        slugInput.readOnly = true;
+      }
+      document.getElementById('ord-prio').value = String(order.priority ?? 2);
+      document.getElementById('ord-title').value = order.title || '';
+      document.getElementById('ord-ref').value = order.external_ref || '';
+      const payloadObj = order.payload && typeof order.payload === 'object' ? order.payload : {};
+      document.getElementById('ord-payload').value = JSON.stringify(payloadObj, null, 2);
+      newOrderModal.classList.add('open');
+      document.getElementById('ord-title').focus();
+    }
+
     async function loadOrderbookModal() {
       const slug = obFilterSlugEl.value;
       obBodyEl.innerHTML = '<div class="tick-empty">Loading...</div>';
@@ -3208,17 +3248,20 @@ function renderDashboardHtml(env) {
           const url = '/api/orders?limit=80' + (slug ? '&worker_slug=' + encodeURIComponent(slug) : '');
           const data = await (await fetch(url, { headers: { 'X-Requested-With': 'fetch' } })).json();
           const orders = data.orders || [];
+          lastObOrders = orders;
           if (!orders.length) {
             obBodyEl.innerHTML = '<div class="tick-empty">No work orders found.</div>';
             return;
           }
           obBodyEl.innerHTML = orders.map((o) => {
             const stCls = o.status === 'completed' ? 'ok' : (o.status === 'failed' || o.status === 'cancelled' ? 'muted' : (o.status === 'waiting_operator' ? 'warn' : 'blue'));
-            const actBtns = (o.status === 'queued' || o.status === 'claimed' || o.status === 'in_progress')
+            const editBtn = '<button type="button" data-ob-edit-id="' + esc(o.id) + '" data-ob-slug="' + esc(o.worker_slug) + '">Edit</button>';
+            const statusBtn = (o.status === 'queued' || o.status === 'claimed' || o.status === 'in_progress')
               ? '<button type="button" data-ob-status="cancelled" data-ob-slug="' + esc(o.worker_slug) + '" data-ob-id="' + esc(o.id) + '">Cancel</button>'
               : (o.status === 'failed' || o.status === 'cancelled'
                   ? '<button type="button" data-ob-status="queued" data-ob-slug="' + esc(o.worker_slug) + '" data-ob-id="' + esc(o.id) + '">Requeue</button>'
                   : '');
+            const actBtns = editBtn + statusBtn;
             const payloadHtml = formatJsonWithLinks(o.payload);
             const resultHtml = formatJsonWithLinks(o.result);
             const drawers =
@@ -3376,6 +3419,12 @@ function renderDashboardHtml(env) {
     }
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (newOrderModal && newOrderModal.classList.contains('open')) {
+          newOrderModal.classList.remove('open');
+          editingOrder = null;
+          return;
+        }
+        if (orderbookModal && orderbookModal.classList.contains('open')) orderbookModal.classList.remove('open');
         if (cardHelpModal && cardHelpModal.classList.contains('open')) cardHelpModal.classList.remove('open');
         if (docsHelpModal && docsHelpModal.classList.contains('open')) docsHelpModal.classList.remove('open');
       }
@@ -3397,8 +3446,7 @@ function renderDashboardHtml(env) {
     }
 
     document.getElementById('open-new-order-btn').addEventListener('click', () => {
-      newOrderModal.classList.add('open');
-      document.getElementById('ord-title').focus();
+      openCreateOrderModal('');
     });
     document.getElementById('open-orderbook-btn').addEventListener('click', () => {
       orderbookModal.classList.add('open');
@@ -3423,6 +3471,12 @@ function renderDashboardHtml(env) {
     document.getElementById('ob-refresh-btn').addEventListener('click', loadOrderbookModal);
 
     obBodyEl.addEventListener('click', async (e) => {
+      const editBtn = e.target.closest('button[data-ob-edit-id]');
+      if (editBtn) {
+        const ord = lastObOrders.find((o) => o.id === editBtn.dataset.obEditId && o.worker_slug === editBtn.dataset.obSlug);
+        if (ord) openEditOrderModal(ord);
+        return;
+      }
       const btn = e.target.closest('button[data-ob-status]');
       if (!btn) return;
       btn.disabled = true;
@@ -3453,6 +3507,26 @@ function renderDashboardHtml(env) {
         showBanner('err', 'Payload must be valid JSON.');
         return;
       }
+      if (editingOrder) {
+        const target = editingOrder;
+        const res = await fetch('/api/workers/' + encodeURIComponent(target.worker_slug) + '/orders/' + encodeURIComponent(target.id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          body: JSON.stringify({ title, priority, external_ref, payload, author: 'operator' }),
+        });
+        const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
+        if (!res.ok || !data.ok) {
+          showBanner('err', data.error || 'Failed to update work order');
+          return;
+        }
+        editingOrder = null;
+        newOrderModal.classList.remove('open');
+        newOrderForm.reset();
+        showBanner('info', 'Updated ' + data.order.id + ' (' + data.order.title + ')');
+        if (orderbookModal && orderbookModal.classList.contains('open')) await loadOrderbookModal();
+        await loadFleet();
+        return;
+      }
       const res = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
@@ -3466,6 +3540,7 @@ function renderDashboardHtml(env) {
       newOrderModal.classList.remove('open');
       newOrderForm.reset();
       showBanner('info', 'Enqueued ' + data.order.id + ' for ' + data.order.worker_slug + (data.deduplicated ? ' (deduplicated)' : ''));
+      if (orderbookModal && orderbookModal.classList.contains('open')) await loadOrderbookModal();
       await loadFleet();
     });
 

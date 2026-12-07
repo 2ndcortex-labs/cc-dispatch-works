@@ -6,7 +6,7 @@
 #   dispatch.sh [--org <org>] create <worker-slug> "<title>" [--priority 0..3] [--payload '<json>'] [--ref <external-ref>]
 #   dispatch.sh [--org <org>] list [<worker-slug>] [--status queued|claimed|in_progress|completed|failed|cancelled|all] [--limit 50]
 #   dispatch.sh [--org <org>] claim <worker-slug> [--by <actor>]
-#   dispatch.sh [--org <org>] update <worker-slug> <order-id> --status <status> [--summary "..."] [--result '<json>'] [--priority 0..3]
+#   dispatch.sh [--org <org>] update <worker-slug> <order-id> [--status <status>] [--title "..."] [--priority 0..3] [--payload '<json>'] [--ref "..."] [--summary "..."] [--result '<json>']
 #   dispatch.sh [--org <org>] complete <worker-slug> <order-id> "<summary>" [--result '<json>']
 #   dispatch.sh [--org <org>] fail <worker-slug> <order-id> "<summary>" [--result '<json>']
 #   dispatch.sh [--org <org>] progress <worker-slug> "<summary>" [--order <id>] [--phase <phase>] [--percent 0..100] [--details '<json>'] [--author <name>]
@@ -161,16 +161,23 @@ case "${CMD}" in
     ;;
 
   update)
-    SLUG="${1:?Usage: orderbook.sh update <worker-slug> <order-id> --status <status> [--summary ...] [--result '<json>']}"
+    SLUG="${1:?Usage: dispatch.sh update <worker-slug> <order-id> [--status <status>] [--title ...] [--priority 0..3] [--payload '<json>'] [--ref ...] [--summary ...] [--result '<json>']}"
     ORDER_ID="${2:?Missing order-id}"
     shift 2
     STATUS=""
+    TITLE=""
+    PAYLOAD=""
+    REF=""
+    HAS_REF=0
     SUMMARY=""
     RESULT=""
     PRIORITY=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --status)   STATUS="$2"; shift 2 ;;
+        --title)    TITLE="$2"; shift 2 ;;
+        --payload)  PAYLOAD="$2"; shift 2 ;;
+        --ref)      REF="$2"; HAS_REF=1; shift 2 ;;
         --summary)  SUMMARY="$2"; shift 2 ;;
         --result)   RESULT="$2"; shift 2 ;;
         --priority) PRIORITY="$2"; shift 2 ;;
@@ -183,8 +190,11 @@ case "${CMD}" in
       if (process.argv[2]) out.result_summary = process.argv[2];
       if (process.argv[3]) out.result = JSON.parse(process.argv[3]);
       if (process.argv[4]) out.priority = Number(process.argv[4]);
+      if (process.argv[5]) out.title = process.argv[5];
+      if (process.argv[6]) out.payload = JSON.parse(process.argv[6]);
+      if (process.argv[7] === "1") out.external_ref = process.argv[8];
       console.log(JSON.stringify(out));
-    ' "${STATUS}" "${SUMMARY}" "${RESULT}" "${PRIORITY}")"
+    ' "${STATUS}" "${SUMMARY}" "${RESULT}" "${PRIORITY}" "${TITLE}" "${PAYLOAD}" "${HAS_REF}" "${REF}")"
     TOKEN="$(derive_token "${SLUG}")"
     call_api "PATCH" "/api/workers/${SLUG}/orders/${ORDER_ID}" "${TOKEN}" "${BODY}"
     ;;

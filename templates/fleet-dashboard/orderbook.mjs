@@ -222,6 +222,24 @@ export async function updateWorkOrder(db, workerSlug, orderId, updates = {}) {
   if (!existing) return null;
 
   const now = new Date().toISOString();
+  let nextTitle = existing.title;
+  if (updates.title !== undefined) {
+    const t = redactText(String(updates.title || '').trim(), 300);
+    if (!t) throw new Error('Order title cannot be empty');
+    nextTitle = t;
+  }
+
+  const nextPayloadJson = updates.payload !== undefined || updates.payload_json !== undefined
+    ? serializeJsonField(updates.payload ?? updates.payload_json)
+    : existing.payload_json;
+
+  let nextExternalRef = existing.external_ref ?? null;
+  if (updates.external_ref !== undefined || updates.externalRef !== undefined) {
+    const rawRef = updates.external_ref !== undefined ? updates.external_ref : updates.externalRef;
+    const cleanedRef = redactText(String(rawRef || '').trim(), 200);
+    nextExternalRef = cleanedRef || null;
+  }
+
   let nextStatus = existing.status;
   if (typeof updates.status === 'string' && updates.status.trim()) {
     const s = updates.status.trim();
@@ -260,10 +278,13 @@ export async function updateWorkOrder(db, workerSlug, orderId, updates = {}) {
 
   await db.prepare(
     `UPDATE work_orders
-     SET status = ?, priority = ?, claimed_by = ?, claimed_at = ?, started_at = ?, completed_at = ?,
+     SET title = ?, payload_json = ?, external_ref = ?, status = ?, priority = ?, claimed_by = ?, claimed_at = ?, started_at = ?, completed_at = ?,
          result_summary = ?, result_json = ?, updated_at = ?
      WHERE id = ? AND worker_slug = ?`
   ).bind(
+    nextTitle,
+    nextPayloadJson,
+    nextExternalRef,
     nextStatus,
     nextPriority,
     claimedBy,
@@ -276,6 +297,12 @@ export async function updateWorkOrder(db, workerSlug, orderId, updates = {}) {
     orderId,
     workerSlug
   ).run();
+
+  const contentEdited =
+    nextTitle !== existing.title ||
+    nextPriority !== existing.priority ||
+    nextPayloadJson !== existing.payload_json ||
+    (nextExternalRef || '') !== (existing.external_ref || '');
 
   if (nextStatus !== existing.status || updates.result_summary) {
     const phaseMap = {
@@ -295,6 +322,13 @@ export async function updateWorkOrder(db, workerSlug, orderId, updates = {}) {
       percent: pct,
       summary: msg,
       author: updates.author || existing.claimed_by || 'orchestrator',
+    });
+  } else if (contentEdited) {
+    await recordProgressUpdate(db, workerSlug, {
+      order_id: orderId,
+      phase: 'updated',
+      summary: `Order updated: ${nextTitle} (P${nextPriority})`,
+      author: updates.author || 'operator',
     });
   }
 

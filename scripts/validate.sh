@@ -1720,6 +1720,32 @@ const compRes = await worker.fetch(new Request(`https://cc-orchestrations.mytunn
 assert.equal(compRes.status, 200);
 assert.equal((await compRes.json()).order.status, 'completed');
 
+// 4b. Inline edit (title, priority, payload, external_ref) via PATCH /api/workers/:slug/orders/:id + empty title rejection
+const editRes = await workerMod.default.fetch(new Request(`https://cc-dispatch-works.example.com/api/workers/web-factory/orders/${o1.id}`, {
+  method: 'PATCH',
+  headers: { Authorization: `Bearer ${tokSite}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    title: 'Build Acme site (updated)',
+    priority: 0,
+    external_ref: 'stripe-updated-99',
+    payload: { brief: 'Updated spec', repo: 'https://github.com/acme/site' },
+    author: 'operator',
+  }),
+}), env);
+assert.equal(editRes.status, 200);
+const editedOrd = (await editRes.json()).order;
+assert.equal(editedOrd.title, 'Build Acme site (updated)');
+assert.equal(editedOrd.priority, 0);
+assert.equal(editedOrd.external_ref, 'stripe-updated-99');
+assert.equal(editedOrd.payload.brief, 'Updated spec');
+
+const badEditRes = await workerMod.default.fetch(new Request(`https://cc-dispatch-works.example.com/api/workers/web-factory/orders/${o1.id}`, {
+  method: 'PATCH',
+  headers: { Authorization: `Bearer ${tokSite}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ title: '   ' }),
+}), env);
+assert.equal(badEditRes.status, 400);
+
 // 5. 60-day retention prune deletes >60d progress & completed orders, preserves >60d queued orders & recent records
 const oldIso = new Date(Date.now() - 65 * 24 * 60 * 60 * 1000).toISOString();
 db.sqlite.prepare("INSERT INTO work_orders (id, worker_slug, title, priority, status, created_at, updated_at) VALUES ('ord_old_done', 'web-factory', 'Old done', 2, 'completed', ?, ?)").run(oldIso, oldIso);
