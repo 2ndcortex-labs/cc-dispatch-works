@@ -57,7 +57,15 @@ function resolveDocsRepoCandidates(env = {}) {
 }
 
 function resolveDocsToken(env = {}) {
-  return cleanToken(env.SUPER_DOCS_RO_TOKEN);
+  return cleanToken(env.SUPER_DOCS_RO_TOKEN || env.SUPER_DOCS_RW_TOKEN);
+}
+
+function resolveDocsWriteToken(env = {}) {
+  return cleanToken(env.SUPER_DOCS_RW_TOKEN);
+}
+
+export function canWriteSuperDocs(env = {}) {
+  return Boolean(resolveDocsWriteToken(env) && resolveDocsRepoCandidates(env).length > 0);
 }
 
 function encodePathSegments(relPath) {
@@ -373,4 +381,112 @@ export async function getWorkerDocContent(env = {}, slug = '', rawRelPath = '', 
   }
   contentCache.set(cacheKey, { fetchedAtMs: nowMs, data: result });
   return result;
+}
+
+/**
+ * Atomically commit one or more validated Markdown files into `SUPER_DOCS_REPO`
+ * using the GitHub Git Data API (1 single commit for the whole bundle).
+ * Requires `SUPER_DOCS_RW_TOKEN` (fine-grained PAT scoped strictly to `super-docs`
+ * with Contents: Read & Write).
+ */
+export async function commitFilesToSuperDocs(env = {}, files = [], { message = 'super: import voice stand-up bundle' } = {}) {
+  const token = resolveDocsWriteToken(env);
+  const candidates = resolveDocsRepoCandidates(env);
+  if (!token) {
+    const err = new Error('SUPER_DOCS_RW_TOKEN is not configured on CC Dispatch.');
+    err.status = 503;
+    throw err;
+  }
+  if (!candidates.length) {
+    const err = new Error('SUPER_DOCS_REPO is not configured on CC Dispatch.');
+    err.status = 503;
+    throw err;
+  }
+  if (!Array.isArray(files) || files.length === 0) {
+    const err = new Error('No files to commit.');
+    err.status = 400;
+    throw err;
+  }
+
+  const repo = candidates[0];
+  const ghJson = async (urlPath, { method = 'GET', body } = {}) => {
+    const res = await fetch(`${GITHUB_API_BASE}${urlPath}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'cc-dispatch-super-docs-writer',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    const text = await res.text();
+    let parsed = {};
+    try {
+      parsed = text ? JSON.parse(text) : {};
+    } catch {
+      parsed = { message: text };
+    }
+    if (!res.ok) {
+      const err = new Error(`GitHub API ${method} ${urlPath} failed (${res.status}): ${parsed?.message || text.slice(0, 200)}`);
+      err.status = res.status;
+      throw err;
+    }
+    return parsed;
+  };
+
+  // 1. Resolve default branch & current HEAD commit
+  const repoInfo = await ghJson(`/repos/${repo}`);
+  const branch = String(repoInfo?.default_branch || 'main').trim() || 'main';
+  const refData = await ghJson(`/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`);
+  const headSha = String(refData?.object?.sha || '').trim();
+  if (!headSha) throw new Error(`Could not resolve HEAD sha for ${repo}@${branch}`);
+
+  const headCommit = await ghJson(`/repos/${repo}/git/commits/${headSha}`);
+  const baseTreeSha = String(headCommit?.tree?.sha || '').trim();
+  if (!baseTreeSha) throw new Error(`Could not resolve base tree sha for ${repo}@${headSha}`);
+
+  // 2. Create blobs for each file in parallel
+  const treeEntries = await Promise.all(files.map(async (f) => {
+    const blob = await ghJson(`/repos/${repo}/git/blobs`, {
+      method: 'POST',
+      body: { content: String(f.content || ''), encoding: 'utf-8' },
+    });
+    return {
+      path: f.path,
+      mode: '100644',
+      type: 'blob',
+      sha: blob.sha,
+    };
+  }));
+
+  // 3. Create new tree & commit, then fast-forward branch ref
+  const newTree = await ghJson(`/repos/${repo}/git/trees`, {
+    method: 'POST',
+    body: { base_tree: baseTreeSha, tree: treeEntries },
+  });
+  const newCommit = await ghJson(`/repos/${repo}/git/commits`, {
+    method: 'POST',
+    body: {
+      message: String(message || 'super: import voice stand-up bundle').slice(0, 200),
+      tree: newTree.sha,
+      parents: [headSha],
+    },
+  });
+  await ghJson(`/repos/${repo}/git/refs/heads/${encodeURIComponent(branch)}`, {
+    method: 'PATCH',
+    body: { sha: newCommit.sha, force: false },
+  });
+
+  resetDocsCache();
+  return {
+    repo,
+    branch,
+    commitSha: newCommit.sha,
+    shortSha: String(newCommit.sha || '').slice(0, 7),
+    commitUrl: `https://github.com/${repo}/commit/${newCommit.sha}`,
+    fileCount: files.length,
+    filePaths: files.map((f) => f.path),
+  };
 }

@@ -24,6 +24,7 @@ import {
   listProgressUpdates,
   listStagedDocBundles,
   listWorkOrders,
+  parseSuperDocsBundle,
   pruneExpiredRecords,
   recordProgressUpdate,
   stageDocBundle,
@@ -38,6 +39,8 @@ import {
   provisionRailwayWorker,
 } from './railway.mjs';
 import {
+  canWriteSuperDocs,
+  commitFilesToSuperDocs,
   getWorkerDocContent,
   listFleetWorkerDocs,
 } from './docs.mjs';
@@ -812,6 +815,12 @@ export async function handleProvisionWorker(request, env) {
 function renderStandupImportHtml(env) {
   const org = String(env.SCL_ORG || env.ORG_NAME || '').trim();
   const domain = cleanDomain(env.CF_DOMAIN);
+  const docsRepo = cleanSuperDocsRepo(env.SUPER_DOCS_REPO);
+  const directCommitEnabled = canWriteSuperDocs(env);
+  const modePill = directCommitEnabled
+    ? `<span class="badge imported">🚀 Direct Commit → ${escapeHtml(docsRepo)}</span>`
+    : `<span class="badge pending">📥 D1 Staging (pull via super-docs.sh)</span>`;
+  const primaryLabel = directCommitEnabled ? '🚀 Save Directly to super-docs' : '📥 Stage Bundle for Super';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -887,8 +896,9 @@ function renderStandupImportHtml(env) {
     </div>
 
     <div class="card">
+      <div style="margin-bottom:10px">${modePill}</div>
       <p class="lead">
-        Finished a <strong>Gemini Live</strong> stand-up on your phone? Type <strong><code>generate bundle</code></strong> in Gemini, tap <strong>Copy</strong>, then paste below to stage your docs for Super import.
+        Finished a <strong>Gemini Live</strong> stand-up on your phone? Type <strong><code>generate bundle</code></strong> in Gemini, tap <strong>Copy</strong>, then paste below${directCommitEnabled ? ` to commit straight into <strong>${escapeHtml(docsRepo)}</strong>.` : ' to stage your docs for Super import.'}
         ${org ? `<br/>Roster: <strong>${escapeHtml(org)}</strong>${domain ? ` · ${escapeHtml(domain)}` : ''}` : ''}
       </p>
 
@@ -914,17 +924,17 @@ function renderStandupImportHtml(env) {
       <div id="preview-chips" class="chips"></div>
       <div id="preview-warn" class="status warn"></div>
 
-      <button id="stage-btn" class="primary" type="button">📥 Stage Bundle for Super</button>
+      <button id="stage-btn" class="primary" type="button">${primaryLabel}</button>
       <div id="submit-status" class="status"></div>
     </div>
 
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-        <strong style="font-size:15px">Staged Bundles</strong>
+        <strong style="font-size:15px">${directCommitEnabled ? 'Recent Imports' : 'Staged Bundles'}</strong>
         <button id="refresh-bundles-btn" type="button" style="min-height:36px;padding:6px 12px;font-size:13px">Refresh</button>
       </div>
-      <div class="cmd">./scripts/super-docs.sh pull-staged</div>
-      <div id="bundles-list" style="margin-top:12px;color:var(--muted);font-size:13px">Loading staged bundles...</div>
+      ${directCommitEnabled ? '' : '<div class="cmd">./scripts/super-docs.sh pull-staged</div>'}
+      <div id="bundles-list" style="margin-top:12px;color:var(--muted);font-size:13px">Loading recent bundles...</div>
     </div>
   </div>
 
@@ -1050,7 +1060,12 @@ function renderStandupImportHtml(env) {
           throw new Error(data.error || ('HTTP ' + res.status));
         }
         statusEl.className = 'status ok show';
-        statusEl.textContent = '✅ Staged ' + data.bundle.file_count + ' file(s) as ' + data.bundle.id + '. Run "./scripts/super-docs.sh pull-staged" in Antigravity or cc-super.';
+        if (data.mode === 'direct_commit' && data.commit) {
+          statusEl.innerHTML = '✅ Committed ' + esc(data.commit.fileCount) + ' file(s) directly to <strong>' + esc(data.commit.repo) + '</strong> (' +
+            '<a href="' + esc(data.commit.commitUrl) + '" target="_blank" rel="noopener noreferrer" style="color:#7dd3fc">' + esc(data.commit.shortSha) + '</a>). Ready for any Super shift!';
+        } else {
+          statusEl.textContent = '✅ Staged ' + data.bundle.file_count + ' file(s) as ' + data.bundle.id + '. Run "./scripts/super-docs.sh pull-staged" in Antigravity or cc-super.';
+        }
         inputEl.value = '';
         chipsEl.innerHTML = '';
         warnEl.className = 'status warn';
@@ -1868,7 +1883,7 @@ function renderDashboardHtml(env) {
       </div>
       <div class="controls">
         <button id="open-new-worker-btn" class="primary" type="button" data-tip="Provision a new isolated Crew (Cloudflare Tunnel + Railway project + /workspace volume) directly from Dispatch.">+ New Crew</button>
-        <a id="standup-import-link" href="/standup-import" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Paste a Gemini Live stand-up bundle from your phone to stage docs for Super import.">🎙️ Stand-Up</a>
+        <a id="standup-import-link" href="/import" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Paste a Gemini Live stand-up bundle from your phone to save or stage docs for Super.">🎙️ Stand-Up</a>
         <button id="open-new-order-btn" type="button">+ New Order</button>
         <button id="open-orderbook-btn" type="button">📋 Orderbook &amp; Progress</button>
         <button id="alerts-toggle-btn" class="alert-btn" type="button" title="Desktop notifications & subtle chime for Operator Feedback or Stale Orders">🔕 Alerts</button>
@@ -3811,7 +3826,7 @@ export default {
       });
     }
 
-    if (request.method === 'GET' && url.pathname === '/standup-import') {
+    if (request.method === 'GET' && (url.pathname === '/import' || url.pathname === '/standup-import')) {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
       return new Response(renderStandupImportHtml(env), {
@@ -3826,13 +3841,48 @@ export default {
     if (url.pathname === '/api/standup/bundles' && request.method === 'POST') {
       const auth = await authorizeAdmin(request, env, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
       try {
         const body = await parseJsonRequest(request);
+        const wantDirect = canWriteSuperDocs(env) && body.stage_only !== true;
+        if (wantDirect) {
+          const parsed = parseSuperDocsBundle(body.bundle || body.raw_bundle || '', {
+            fallbackProject: body.project_slug || body.projectSlug || '',
+            fallbackCrew: body.crew_slug || body.crewSlug || '',
+          });
+          const targetLabel = parsed.projectSlug
+            ? (parsed.crewSlug ? `project/${parsed.projectSlug}/${parsed.crewSlug}` : `project/${parsed.projectSlug}`)
+            : (parsed.crewSlug || 'standup');
+          const commit = await commitFilesToSuperDocs(env, parsed.files, {
+            message: `super(${targetLabel}): import voice stand-up bundle (${parsed.files.length} files)`,
+          });
+          let bundle = {
+            id: `direct_${commit.shortSha}`,
+            project_slug: parsed.projectSlug,
+            crew_slug: parsed.crewSlug,
+            status: 'imported',
+            file_count: parsed.files.length,
+            file_paths: parsed.files.map((f) => f.path),
+            warnings: parsed.warnings,
+          };
+          if (env.DB) {
+            try {
+              const stagedRow = await stageDocBundle(env.DB, body, { actor: auth.actor || 'operator' });
+              bundle = await updateStagedDocBundleStatus(env.DB, stagedRow.id, 'imported', {
+                actor: `dispatch-direct:${commit.shortSha}`,
+              }) || stagedRow;
+            } catch {
+              // Non-fatal: GitHub commit already succeeded
+            }
+          }
+          return jsonResponse({ ok: true, mode: 'direct_commit', commit, bundle }, 201);
+        }
+
+        if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured (and SUPER_DOCS_RW_TOKEN not set)' }, 503);
         const bundle = await stageDocBundle(env.DB, body, { actor: auth.actor || 'operator' });
-        return jsonResponse({ ok: true, bundle }, 201);
+        return jsonResponse({ ok: true, mode: 'staged', bundle }, 201);
       } catch (err) {
-        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+        const status = err && typeof err.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 400;
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
       }
     }
 

@@ -3349,6 +3349,7 @@ echo "31. Testing Phone-First Gemini Live Stand-Up Gem, Dispatch /standup-import
 [ -f "templates/super-docs-skeleton/VOICE_STANDUP_GEM.md" ] || { echo "ERROR: missing VOICE_STANDUP_GEM.md" >&2; exit 1; }
 grep -Fq "generate bundle" templates/super-docs-skeleton/VOICE_STANDUP_GEM.md || { echo "ERROR: VOICE_STANDUP_GEM.md missing generate bundle trigger" >&2; exit 1; }
 grep -Fq "super-docs-bundle" templates/super-docs-skeleton/VOICE_STANDUP_GEM.md || { echo "ERROR: VOICE_STANDUP_GEM.md missing super-docs-bundle header" >&2; exit 1; }
+grep -Fq "DISPATCH_IMPORT_URL" templates/super-docs-skeleton/VOICE_STANDUP_GEM.md || { echo "ERROR: VOICE_STANDUP_GEM.md missing DISPATCH_IMPORT_URL config" >&2; exit 1; }
 node --input-type=module << 'NODE_EOF'
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -3394,7 +3395,7 @@ const adminTok = await deriveWorkerToken(baseSecret, 'orderbook-admin');
 // 1. Mobile UI rejects unauthenticated requests (403) and loads behind CF Access (200)
 const rUiAnon = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/standup-import'), env);
 assert.equal(rUiAnon.status, 403);
-const rUi = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/standup-import', {
+const rUi = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/import', {
   headers: {
     'Cf-Access-Jwt-Assertion': 'eyJ.test.sig',
     'Cf-Access-Authenticated-User-Email': 'founder@example.com',
@@ -3404,6 +3405,10 @@ assert.equal(rUi.status, 200);
 const uiHtml = await rUi.text();
 assert.ok(uiHtml.includes('Paste from Clipboard'), 'missing mobile paste button');
 assert.ok(uiHtml.includes('super-docs.sh pull-staged'), 'missing pull-staged hint');
+const rUiAlias = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/standup-import', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'eyJ.test.sig' },
+}), env);
+assert.equal(rUiAlias.status, 200);
 
 // 2. Reject path traversal & disallowed paths
 const rBadPath = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/standup/bundles', {
@@ -3551,6 +3556,73 @@ try {
   }), env);
   const afterJson = await rAfter.json();
   assert.equal(afterJson.bundle.status, 'imported');
+
+  // 6. Direct GitHub commit mode (when SUPER_DOCS_RW_TOKEN is configured on Dispatch)
+  const origFetch = globalThis.fetch;
+  const ghCalls = [];
+  let blobSeq = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://api.github.com/')) {
+      const m = (init.method || 'GET').toUpperCase();
+      ghCalls.push({ method: m, path: u.replace('https://api.github.com', ''), body: init.body ? JSON.parse(init.body) : null });
+      if (m === 'GET' && u.endsWith('/repos/2ndcortex-labs/super-docs')) {
+        return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
+      }
+      if (m === 'GET' && u.endsWith('/git/ref/heads/main')) {
+        return new Response(JSON.stringify({ object: { sha: '1111111111111111111111111111111111111111' } }), { status: 200 });
+      }
+      if (m === 'GET' && u.endsWith('/git/commits/1111111111111111111111111111111111111111')) {
+        return new Response(JSON.stringify({ tree: { sha: '2222222222222222222222222222222222222222' } }), { status: 200 });
+      }
+      if (m === 'POST' && u.endsWith('/git/blobs')) {
+        blobSeq += 1;
+        return new Response(JSON.stringify({ sha: `blobsha0000000000000000000000000000000${blobSeq}` }), { status: 201 });
+      }
+      if (m === 'POST' && u.endsWith('/git/trees')) {
+        return new Response(JSON.stringify({ sha: '3333333333333333333333333333333333333333' }), { status: 201 });
+      }
+      if (m === 'POST' && u.endsWith('/git/commits')) {
+        return new Response(JSON.stringify({ sha: '4444444444444444444444444444444444444444' }), { status: 201 });
+      }
+      if (m === 'PATCH' && u.endsWith('/git/refs/heads/main')) {
+        return new Response(JSON.stringify({ object: { sha: '4444444444444444444444444444444444444444' } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ message: `unexpected mock call ${m} ${u}` }), { status: 500 });
+    }
+    return origFetch(url, init);
+  };
+
+  try {
+    const rwEnv = {
+      ...env,
+      SUPER_DOCS_REPO: '2ndcortex-labs/super-docs',
+      SUPER_DOCS_RW_TOKEN: 'github_pat_mock_rw_token_value',
+    };
+    const rDirectUi = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/import', {
+      headers: { 'Cf-Access-Jwt-Assertion': 'eyJ.test.sig' },
+    }), rwEnv);
+    assert.equal(rDirectUi.status, 200);
+    const directUiHtml = await rDirectUi.text();
+    assert.ok(directUiHtml.includes('Save Directly to super-docs'), 'missing direct-commit button label');
+
+    const rDirect = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/standup/bundles', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bundle: validFencedBundle }),
+    }), rwEnv);
+    assert.equal(rDirect.status, 201);
+    const directJson = await rDirect.json();
+    assert.equal(directJson.ok, true);
+    assert.equal(directJson.mode, 'direct_commit');
+    assert.equal(directJson.commit.shortSha, '4444444');
+    assert.equal(directJson.commit.fileCount, 3);
+    assert.equal(directJson.bundle.status, 'imported');
+    assert.equal(ghCalls.filter((c) => c.path.endsWith('/git/blobs')).length, 3);
+    assert.equal(ghCalls.filter((c) => c.method === 'PATCH' && c.path.endsWith('/git/refs/heads/main')).length, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 } finally {
   srv.close();
   fs.rmSync(tmpRoot, { recursive: true, force: true });

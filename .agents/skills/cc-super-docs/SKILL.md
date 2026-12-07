@@ -62,7 +62,7 @@ Every skill follows `references/voice-grill-protocol.md` (1 sharp question per t
        source ./scripts/load-env.sh
 
 2. Determine whether the Operator is setting up/updating a **Project** (`<project>`) or a specific **Crew** (`<crew-slug>`, optionally under `--project <project>`). Run `./scripts/roster-discover.sh` if the slug is unclear.
-   - **Phone-first Gemini Live shortcut:** If the Operator already ran the **Super Stand-Up** Gemini Gem on their phone and staged the bundle at `https://cc-dispatch.<domain>/standup-import`, pull & commit it immediately via `./scripts/super-docs.sh pull-staged` (or pipe a pasted bundle into `./scripts/super-docs.sh import-bundle`), then run the consistency/membrane audit in §3.
+   - **Phone-first Gemini Live shortcut:** If the Operator already ran the **Super Stand-Up** Gemini Gem on their phone and pasted the bundle at `https://cc-dispatch.<domain>/import` (commits directly to `super-docs` when `SUPER_DOCS_RW_TOKEN` is set, or stages in D1), pull any staged bundles via `./scripts/super-docs.sh pull-staged` (or pipe a pasted bundle into `./scripts/super-docs.sh import-bundle`), then run the consistency/membrane audit in §3.
 3. Hydrate existing docs from disk:
    - **Project tier:** `./scripts/super-docs.sh project-hydrate "${PROJECT_SLUG}"` (scaffold with `project-scaffold` if missing)
    - **Crew tier:** `./scripts/super-docs.sh [--project "${PROJECT_SLUG}"] hydrate "${CREW_SLUG}"` (scaffold with `scaffold` if missing)
