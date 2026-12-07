@@ -466,6 +466,16 @@ export async function pruneExpiredRecords(db, retentionDays = RETENTION_DAYS, no
   } catch {
     deletedWaits = 0;
   }
+  let deletedBundles = 0;
+  try {
+    const bunDel = await db.prepare(
+      `DELETE FROM staged_doc_bundles
+       WHERE status IN ('imported', 'discarded') AND updated_at < ?`
+    ).bind(cutoffIso).run();
+    deletedBundles = Number(bunDel?.meta?.changes ?? bunDel?.changes ?? 0);
+  } catch {
+    deletedBundles = 0;
+  }
 
   return {
     retentionDays,
@@ -473,6 +483,7 @@ export async function pruneExpiredRecords(db, retentionDays = RETENTION_DAYS, no
     deletedProgress: Number(progDel?.meta?.changes ?? progDel?.changes ?? 0),
     deletedOrders: Number(ordDel?.meta?.changes ?? ordDel?.changes ?? 0),
     deletedWaits,
+    deletedBundles,
   };
 }
 
@@ -643,4 +654,293 @@ export async function getFleetExternalWaitsSummary(db) {
     totalOpen += 1;
   }
   return { byWorker, totalOpen };
+}
+
+// ============================================================================
+// Staged Voice Stand-Up Doc Bundles (Gemini Live -> Dispatch -> super-docs)
+// ============================================================================
+
+const BUNDLE_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const ALLOWED_BUNDLE_PATH_RES = [
+  /^projects\/([a-z0-9][a-z0-9-]{0,62})\/(northstar|manifesto|geometry)\.md$/,
+  /^projects\/([a-z0-9][a-z0-9-]{0,62})\/crews\/([a-z0-9][a-z0-9-]{0,62})\/(charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\.md$/,
+  /^projects\/([a-z0-9][a-z0-9-]{0,62})\/crews\/([a-z0-9][a-z0-9-]{0,62})\/notes\/([a-z0-9][a-z0-9._-]{0,62}\.md)$/,
+  /^crews\/([a-z0-9][a-z0-9-]{0,62})\/(northstar|manifesto|charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\.md$/,
+  /^crews\/([a-z0-9][a-z0-9-]{0,62})\/notes\/([a-z0-9][a-z0-9._-]{0,62}\.md)$/,
+];
+
+const BUNDLE_SECRET_PATTERNS = [
+  { name: 'GitHub token', re: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/ },
+  { name: 'GitHub fine-grained PAT', re: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/ },
+  { name: 'Anthropic API key', re: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/ },
+  { name: 'OpenRouter API key', re: /\bsk-or-v1-[A-Za-z0-9]{20,}\b/ },
+  { name: 'OpenAI API key', re: /\bsk-proj-[A-Za-z0-9_-]{20,}\b/ },
+  { name: 'Google API key', re: /\bAIza[0-9A-Za-z_-]{20,}\b/ },
+  { name: 'AWS access key', re: /\bAKIA[0-9A-Z]{16}\b/ },
+  { name: 'Slack token', re: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/ },
+  { name: 'PEM private key', re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
+];
+
+const CHARTER_MEMBRANE_TERMS = [
+  'northstar.md',
+  'manifesto.md',
+  'geometry.md',
+  'super-docs',
+  'PLAYBOOK_local.md',
+  'shared/PLAYBOOK.md',
+  'cc-dispatch',
+  'Superintendent',
+];
+
+function stripOuterCodeFence(raw = '') {
+  const trimmed = String(raw || '').replace(/\r\n/g, '\n').trim();
+  const m = trimmed.match(/^(`{3,4}|~{3,4})(?:[a-zA-Z0-9_-]+)?\n([\s\S]*?)\n\1$/);
+  return m ? m[2].trim() : trimmed;
+}
+
+export function validateBundleRelPath(relPath) {
+  const clean = String(relPath || '').trim().replace(/^\/+/, '');
+  if (!clean || clean.includes('..') || clean.includes('\\') || clean.includes('\0')) return null;
+  for (const re of ALLOWED_BUNDLE_PATH_RES) {
+    const m = clean.match(re);
+    if (m) {
+      if (clean.startsWith('projects/')) {
+        const project = m[1];
+        const crew = clean.includes('/crews/') ? m[2] : '';
+        return { path: clean, project, crew };
+      }
+      return { path: clean, project: '', crew: m[1] };
+    }
+  }
+  return null;
+}
+
+export function parseSuperDocsBundle(rawBundle, { fallbackProject = '', fallbackCrew = '' } = {}) {
+  const body = stripOuterCodeFence(rawBundle);
+  if (!body) {
+    throw new Error('Bundle is empty. Paste the output from Gemini ("generate bundle").');
+  }
+  if (body.length > 260_000) {
+    throw new Error('Bundle exceeds 260 KB limit.');
+  }
+
+  for (const pat of BUNDLE_SECRET_PATTERNS) {
+    if (pat.re.test(body)) {
+      throw new Error(`Refused: detected possible raw ${pat.name} in bundle. Remove secret values (use key names only).`);
+    }
+  }
+
+  const lines = body.split('\n');
+  let headerProject = '';
+  let headerCrew = '';
+  const headerLine = lines.find((l) => l.trim().startsWith('<!--') && l.includes('super-docs-bundle'));
+  if (headerLine) {
+    const pm = headerLine.match(/\bproject=([a-z0-9][a-z0-9-]{0,62})\b/i);
+    const cm = headerLine.match(/\bcrew=([a-z0-9][a-z0-9-]{0,62})\b/i);
+    if (pm) headerProject = pm[1].toLowerCase();
+    if (cm) headerCrew = cm[1].toLowerCase();
+  }
+
+  const cleanFallbackProject = String(fallbackProject || '').trim().toLowerCase();
+  const cleanFallbackCrew = String(fallbackCrew || '').trim().toLowerCase();
+  if (cleanFallbackProject && !BUNDLE_SLUG_RE.test(cleanFallbackProject)) {
+    throw new Error(`Invalid project slug "${cleanFallbackProject}" (use lowercase letters, numbers, and hyphens).`);
+  }
+  if (cleanFallbackCrew && !BUNDLE_SLUG_RE.test(cleanFallbackCrew)) {
+    throw new Error(`Invalid crew slug "${cleanFallbackCrew}" (use lowercase letters, numbers, and hyphens).`);
+  }
+
+  const files = [];
+  const seen = new Set();
+  let currentPath = null;
+  let currentBuf = [];
+
+  const flush = () => {
+    if (!currentPath) return;
+    const content = currentBuf.join('\n').replace(/^\n+/, '').replace(/\s+$/, '') + '\n';
+    if (content.trim().length === 0) {
+      throw new Error(`File "${currentPath}" is empty.`);
+    }
+    files.push({ path: currentPath, content });
+    currentPath = null;
+    currentBuf = [];
+  };
+
+  for (const line of lines) {
+    const fm = line.match(/^===\s*FILE:\s*(.+?)\s*===\s*$/);
+    if (fm) {
+      flush();
+      const rawRel = fm[1].trim();
+      const parsed = validateBundleRelPath(rawRel);
+      if (!parsed) {
+        throw new Error(`Disallowed file path "${rawRel}". Only projects/<project>/*.md, projects/<project>/crews/<crew>/*.md, or crews/<crew>/*.md are allowed.`);
+      }
+      if (seen.has(parsed.path)) {
+        throw new Error(`Duplicate file path "${parsed.path}" in bundle.`);
+      }
+      seen.add(parsed.path);
+      currentPath = parsed.path;
+      currentBuf = [];
+      continue;
+    }
+    if (currentPath) {
+      currentBuf.push(line);
+    }
+  }
+  flush();
+
+  if (files.length === 0) {
+    throw new Error('No "=== FILE: <path> ===" sections found. Ask Gemini to "generate bundle" first.');
+  }
+
+  const detectedProjects = new Set();
+  const detectedCrews = new Set();
+  for (const f of files) {
+    const info = validateBundleRelPath(f.path);
+    if (info?.project) detectedProjects.add(info.project);
+    if (info?.crew) detectedCrews.add(info.crew);
+  }
+  if (detectedProjects.size > 1) {
+    throw new Error(`Bundle mixes multiple projects (${[...detectedProjects].join(', ')}). Stage one project per bundle.`);
+  }
+
+  const projectSlug = cleanFallbackProject || headerProject || [...detectedProjects][0] || '';
+  const crewSlug = cleanFallbackCrew || headerCrew || (detectedCrews.size === 1 ? [...detectedCrews][0] : '');
+
+  if (projectSlug && detectedProjects.size === 1 && !detectedProjects.has(projectSlug)) {
+    throw new Error(`Project slug mismatch: override/header says "${projectSlug}", but files target "${[...detectedProjects][0]}".`);
+  }
+
+  const warnings = [];
+  for (const f of files) {
+    if (f.path.endsWith('/charter.md')) {
+      const hits = CHARTER_MEMBRANE_TERMS.filter((term) => f.content.toLowerCase().includes(term.toLowerCase()));
+      if (hits.length > 0) {
+        warnings.push(`${f.path} mentions Super-side terms (${hits.join(', ')}) — strip before seeding into Build System.`);
+      }
+    }
+  }
+
+  return {
+    projectSlug,
+    crewSlug,
+    files,
+    warnings,
+    normalizedBundle: body,
+  };
+}
+
+function formatStagedBundleRow(row, { includeContent = false } = {}) {
+  if (!row) return null;
+  let files = [];
+  try {
+    files = JSON.parse(row.files_json || '[]');
+  } catch {
+    files = [];
+  }
+  let warnings = [];
+  try {
+    warnings = JSON.parse(row.warnings_json || '[]');
+  } catch {
+    warnings = [];
+  }
+  return {
+    id: row.id,
+    project_slug: row.project_slug || '',
+    crew_slug: row.crew_slug || '',
+    title: row.title || '',
+    status: row.status,
+    source: row.source || 'gemini-live',
+    created_by: row.created_by || 'operator',
+    imported_by: row.imported_by || '',
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    imported_at: row.imported_at || '',
+    file_count: files.length,
+    file_paths: files.map((f) => f.path),
+    warnings,
+    ...(includeContent ? { files, raw_bundle: row.raw_bundle || '' } : {}),
+  };
+}
+
+export async function stageDocBundle(db, input = {}, { actor = 'operator' } = {}) {
+  const parsed = parseSuperDocsBundle(input.bundle || input.raw_bundle || '', {
+    fallbackProject: input.project_slug || input.projectSlug || '',
+    fallbackCrew: input.crew_slug || input.crewSlug || '',
+  });
+  const now = new Date().toISOString();
+  const id = `sdb_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const targetLabel = parsed.projectSlug
+    ? (parsed.crewSlug ? `${parsed.projectSlug} / ${parsed.crewSlug}` : parsed.projectSlug)
+    : (parsed.crewSlug || 'standup');
+  const title = String(input.title || '').trim() || `Stand-up bundle: ${targetLabel} (${parsed.files.length} file${parsed.files.length === 1 ? '' : 's'})`;
+  const source = String(input.source || 'gemini-live').trim().slice(0, 64) || 'gemini-live';
+
+  await db.prepare(
+    `INSERT INTO staged_doc_bundles (
+       id, project_slug, crew_slug, title, files_json, warnings_json, raw_bundle,
+       status, source, created_by, imported_by, created_at, updated_at, imported_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, '', ?, ?, '')`
+  ).bind(
+    id,
+    parsed.projectSlug,
+    parsed.crewSlug,
+    title.slice(0, 160),
+    JSON.stringify(parsed.files),
+    JSON.stringify(parsed.warnings),
+    parsed.normalizedBundle,
+    source,
+    String(actor || 'operator').slice(0, 80),
+    now,
+    now,
+  ).run();
+
+  const row = await db.prepare('SELECT * FROM staged_doc_bundles WHERE id = ?').bind(id).first();
+  return formatStagedBundleRow(row, { includeContent: true });
+}
+
+export async function listStagedDocBundles(db, { status = 'pending', projectSlug = '', crewSlug = '', limit = 30, includeContent = false } = {}) {
+  const clauses = [];
+  const binds = [];
+  if (status && status !== 'all') {
+    clauses.push('status = ?');
+    binds.push(status);
+  }
+  if (projectSlug) {
+    clauses.push('project_slug = ?');
+    binds.push(String(projectSlug).trim().toLowerCase());
+  }
+  if (crewSlug) {
+    clauses.push('crew_slug = ?');
+    binds.push(String(crewSlug).trim().toLowerCase());
+  }
+  const lim = Math.min(Math.max(Number.parseInt(String(limit || '30'), 10) || 30, 1), 100);
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const res = await db.prepare(
+    `SELECT * FROM staged_doc_bundles ${where} ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT ?`
+  ).bind(...binds, lim).all();
+  return (res.results || []).map((r) => formatStagedBundleRow(r, { includeContent }));
+}
+
+export async function getStagedDocBundle(db, id, { includeContent = true } = {}) {
+  const row = await db.prepare('SELECT * FROM staged_doc_bundles WHERE id = ?').bind(String(id || '').trim()).first();
+  return formatStagedBundleRow(row, { includeContent });
+}
+
+export async function updateStagedDocBundleStatus(db, id, status, { actor = 'super' } = {}) {
+  if (status !== 'imported' && status !== 'discarded') {
+    throw new Error('Invalid status (expected imported or discarded)');
+  }
+  const existing = await db.prepare('SELECT * FROM staged_doc_bundles WHERE id = ?').bind(String(id || '').trim()).first();
+  if (!existing) return null;
+  const now = new Date().toISOString();
+  const importedAt = status === 'imported' ? now : existing.imported_at || '';
+  const importedBy = status === 'imported' ? String(actor || 'super').slice(0, 80) : existing.imported_by || '';
+  await db.prepare(
+    `UPDATE staged_doc_bundles
+     SET status = ?, imported_by = ?, imported_at = ?, updated_at = ?
+     WHERE id = ?`
+  ).bind(status, importedBy, importedAt, now, existing.id).run();
+  const refreshed = await db.prepare('SELECT * FROM staged_doc_bundles WHERE id = ?').bind(existing.id).first();
+  return formatStagedBundleRow(refreshed, { includeContent: false });
 }

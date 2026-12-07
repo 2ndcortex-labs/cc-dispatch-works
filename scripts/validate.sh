@@ -3345,4 +3345,217 @@ assert.equal(listOpen.count, 0);
 NODE_EOF
 echo "Dispatch <-> Roadwork External-Wait Hooks tests passed!"
 
+echo "31. Testing Phone-First Gemini Live Stand-Up Gem, Dispatch /standup-import D1 Staging, & super-docs.sh pull-staged..."
+[ -f "templates/super-docs-skeleton/VOICE_STANDUP_GEM.md" ] || { echo "ERROR: missing VOICE_STANDUP_GEM.md" >&2; exit 1; }
+grep -Fq "generate bundle" templates/super-docs-skeleton/VOICE_STANDUP_GEM.md || { echo "ERROR: VOICE_STANDUP_GEM.md missing generate bundle trigger" >&2; exit 1; }
+grep -Fq "super-docs-bundle" templates/super-docs-skeleton/VOICE_STANDUP_GEM.md || { echo "ERROR: VOICE_STANDUP_GEM.md missing super-docs-bundle header" >&2; exit 1; }
+node --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import worker, { deriveWorkerToken } from './templates/fleet-dashboard/worker.mjs';
+
+const schemaSql = fs.readFileSync('./templates/fleet-dashboard/schema.sql', 'utf8');
+const rawDb = new DatabaseSync(':memory:');
+rawDb.exec(schemaSql);
+const db = {
+  prepare(sql) {
+    let args = [];
+    const stmt = rawDb.prepare(sql);
+    return {
+      bind(...b) { args = b; return this; },
+      async first() { return stmt.get(...args) ?? null; },
+      async all() { return { results: stmt.all(...args) }; },
+      async run() {
+        const info = stmt.run(...args);
+        return { success: true, meta: { changes: Number(info.changes || 0) } };
+      },
+    };
+  },
+};
+
+const baseSecret = 'standup-import-secret-777';
+const env = {
+  CF_ACCOUNT_ID: 'acc',
+  CF_DOMAIN: 'mytunnels.fyi',
+  CF_API_TOKEN: 'tok',
+  CF_ACCESS_CLIENT_ID: 'cid',
+  CF_ACCESS_CLIENT_SECRET: 'csec',
+  MCP_BASE_SECRET: baseSecret,
+  ORG_NAME: '2ndcortex-labs',
+  DB: db,
+};
+const adminTok = await deriveWorkerToken(baseSecret, 'orderbook-admin');
+
+// 1. Mobile UI rejects unauthenticated requests (403) and loads behind CF Access (200)
+const rUiAnon = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/standup-import'), env);
+assert.equal(rUiAnon.status, 403);
+const rUi = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/standup-import', {
+  headers: {
+    'Cf-Access-Jwt-Assertion': 'eyJ.test.sig',
+    'Cf-Access-Authenticated-User-Email': 'founder@example.com',
+  },
+}), env);
+assert.equal(rUi.status, 200);
+const uiHtml = await rUi.text();
+assert.ok(uiHtml.includes('Paste from Clipboard'), 'missing mobile paste button');
+assert.ok(uiHtml.includes('super-docs.sh pull-staged'), 'missing pull-staged hint');
+
+// 2. Reject path traversal & disallowed paths
+const rBadPath = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/standup/bundles', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ bundle: '=== FILE: shared/PLAYBOOK.md ===\n# hacked\n' }),
+}), env);
+assert.equal(rBadPath.status, 400);
+
+// 3. Reject raw secret leak
+const rSecret = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/standup/bundles', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    bundle: '<!-- super-docs-bundle project=acme -->\n=== FILE: projects/acme/northstar.md ===\nToken: ghp_1234567890abcdefghij1234567890\n',
+  }),
+}), env);
+assert.equal(rSecret.status, 400);
+
+// 4. Stage valid fenced Gemini bundle (with a charter membrane warning)
+const validFencedBundle = [
+  '```markdown',
+  '<!-- super-docs-bundle project=acme crew=api-core -->',
+  '=== FILE: projects/acme/northstar.md ===',
+  '# North Star — acme',
+  'Deliver sub-second billing ledger visibility.',
+  '',
+  '=== FILE: projects/acme/geometry.md ===',
+  '# Geometry — acme',
+  '### Plane: api-core',
+  '- **Crew Slug:** `api-core`',
+  '- **Crew Type:** `Roadwork`',
+  '- **Tech Stack:** TypeScript, Cloudflare Workers, D1.',
+  '',
+  '=== FILE: projects/acme/crews/api-core/charter.md ===',
+  '# Charter — api-core',
+  'Own the HTTP ledger API. (Accidental mention of northstar.md)',
+  '```',
+].join('\n');
+
+const rStage = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/standup/bundles', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ bundle: validFencedBundle }),
+}), env);
+assert.equal(rStage.status, 201);
+const staged = await rStage.json();
+assert.equal(staged.ok, true);
+assert.equal(staged.bundle.project_slug, 'acme');
+assert.equal(staged.bundle.crew_slug, 'api-core');
+assert.equal(staged.bundle.file_count, 3);
+assert.equal(staged.bundle.warnings.length, 1);
+const bundleId = staged.bundle.id;
+
+// 5. End-to-end super-docs.sh pull-staged against local HTTP Dispatch proxy + real bare git remote
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-standup-e2e-'));
+const remoteDir = path.join(tmpRoot, 'super-docs.git');
+const seedDir = path.join(tmpRoot, 'seed');
+const cacheDir = path.join(tmpRoot, 'cache');
+
+const gitRun = (args, cwd) => {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  assert.equal(r.status, 0, `git ${args.join(' ')} failed: ${r.stderr}`);
+};
+gitRun(['init', '--bare', '-b', 'main', remoteDir], tmpRoot);
+gitRun(['clone', remoteDir, seedDir], tmpRoot);
+gitRun(['config', 'user.email', 'test@example.com'], seedDir);
+gitRun(['config', 'user.name', 'Test'], seedDir);
+fs.mkdirSync(path.join(seedDir, 'shared'), { recursive: true });
+fs.writeFileSync(path.join(seedDir, 'shared', 'PLAYBOOK.md'), '# Playbook\n');
+gitRun(['add', '-A'], seedDir);
+gitRun(['commit', '-m', 'init'], seedDir);
+gitRun(['push', '-u', 'origin', 'main'], seedDir);
+
+const srv = http.createServer(async (req, res) => {
+  try {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const bodyBuf = Buffer.concat(chunks);
+    const reqUrl = `https://cc-dispatch.mytunnels.fyi${req.url}`;
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (typeof v === 'string') headers.set(k, v);
+    }
+    const wReq = new Request(reqUrl, {
+      method: req.method,
+      headers,
+      body: ['GET', 'HEAD'].includes(req.method) ? undefined : bodyBuf,
+    });
+    const wRes = await worker.fetch(wReq, env);
+    res.writeHead(wRes.status, Object.fromEntries(wRes.headers.entries()));
+    res.end(Buffer.from(await wRes.arrayBuffer()));
+  } catch (err) {
+    res.writeHead(500);
+    res.end(String(err));
+  }
+});
+
+await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+const { port } = srv.address();
+
+try {
+  const runPull = () => new Promise((resolve, reject) => {
+    const child = spawn('./scripts/super-docs.sh', ['pull-staged'], {
+      env: {
+        ...process.env,
+        SCL_SUPER_DOCS_REPO: remoteDir,
+        SCL_SUPER_DOCS_CACHE_DIR: cacheDir,
+        SCL_DISPATCH_URL: `http://127.0.0.1:${port}`,
+        SCL_ORDERBOOK_ADMIN_TOKEN: adminTok,
+        SCL_MCP_BASE_SECRET: baseSecret,
+        SCL_CF_DOMAIN: 'mytunnels.fyi',
+        SCL_ORG: 'testorg',
+        GIT_AUTHOR_NAME: 'Super Test',
+        GIT_AUTHOR_EMAIL: 'super@example.com',
+        GIT_COMMITTER_NAME: 'Super Test',
+        GIT_COMMITTER_EMAIL: 'super@example.com',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => { stdout += d.toString(); });
+    child.stderr.on('data', (d) => { stderr += d.toString(); });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+  });
+
+  const pulled = await runPull();
+  assert.equal(pulled.code, 0, `pull-staged failed: ${pulled.stderr}\n${pulled.stdout}`);
+  assert.ok(pulled.stdout.includes('projects/acme/northstar.md'), `stdout=${pulled.stdout}\nstderr=${pulled.stderr}`);
+  assert.ok(pulled.stdout.includes('projects/acme/crews/api-core/charter.md'), pulled.stdout);
+  assert.ok(pulled.stderr.includes('WARNING: projects/acme/crews/api-core/charter.md'), pulled.stderr);
+
+  // Verify remote bare git repo received all 3 files
+  const lsRemote = spawnSync('git', ['--git-dir', remoteDir, 'ls-tree', '-r', '--name-only', 'main'], { encoding: 'utf8' });
+  assert.equal(lsRemote.status, 0);
+  assert.ok(lsRemote.stdout.includes('projects/acme/northstar.md'));
+  assert.ok(lsRemote.stdout.includes('projects/acme/geometry.md'));
+  assert.ok(lsRemote.stdout.includes('projects/acme/crews/api-core/charter.md'));
+
+  // Verify bundle status is now marked imported on Dispatch
+  const rAfter = await worker.fetch(new Request(`https://cc-dispatch.mytunnels.fyi/api/standup/bundles/${bundleId}`, {
+    headers: { Authorization: `Bearer ${adminTok}` },
+  }), env);
+  const afterJson = await rAfter.json();
+  assert.equal(afterJson.bundle.status, 'imported');
+} finally {
+  srv.close();
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+}
+NODE_EOF
+echo "Phone-First Gemini Live Stand-Up Gem, Dispatch /standup-import, & pull-staged tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."

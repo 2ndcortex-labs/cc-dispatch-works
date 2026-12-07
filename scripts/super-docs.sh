@@ -23,6 +23,9 @@
 #   ./scripts/super-docs.sh [--roster <roster>] [--project <project>] hydrate <slug> [--no-live] [--autostash]
 #   ./scripts/super-docs.sh [--roster <roster>] [--project <project>] save <slug> "<commit-summary>"
 #   ./scripts/super-docs.sh [--roster <roster>] [--project <project>] scaffold <slug> [--no-push]
+#   # Phone-first Gemini Live stand-up bundle import (local paste or staged on CC Dispatch)
+#   ./scripts/super-docs.sh [--roster <roster>] import-bundle [--file <path>] [--project <project>] [--crew <crew>] [--no-push]
+#   ./scripts/super-docs.sh [--roster <roster>] pull-staged [--id <bundle-id>] [--list] [--no-push]
 set -euo pipefail
 
 PROJECT_SLUG="${SCL_PROJECT:-}"
@@ -43,11 +46,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-CMD="${1:?Usage: super-docs.sh [--roster <roster>] [--project <project>] <path|sync|hydrate|save|scaffold|project-path|project-sync|project-hydrate|project-save|project-scaffold> <slug> ...}"
+CMD="${1:?Usage: super-docs.sh [--roster <roster>] [--project <project>] <path|sync|hydrate|save|scaffold|project-path|project-sync|project-hydrate|project-save|project-scaffold|import-bundle|pull-staged> ...}"
 shift
 
 if [ "${CMD}" = "-h" ] || [ "${CMD}" = "--help" ]; then
-  echo "Usage: super-docs.sh [--roster <roster>] [--project <project>] <path|sync|hydrate|save|scaffold|project-path|project-sync|project-hydrate|project-save|project-scaffold> <slug> ..."
+  echo "Usage: super-docs.sh [--roster <roster>] [--project <project>] <path|sync|hydrate|save|scaffold|project-path|project-sync|project-hydrate|project-save|project-scaffold|import-bundle|pull-staged> ..."
   exit 0
 fi
 
@@ -64,9 +67,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-SLUG="${1:?Missing <slug> argument}"
-shift
-
 validate_slug() {
   local label="$1"
   local val="$2"
@@ -77,13 +77,26 @@ validate_slug() {
 }
 
 IS_PROJECT_CMD=0
+IS_BUNDLE_CMD=0
+SLUG=""
 case "${CMD}" in
+  import-bundle|pull-staged)
+    IS_BUNDLE_CMD=1
+    SLUG="bundle-import"
+    if [ -n "${PROJECT_SLUG}" ]; then
+      validate_slug "project slug" "${PROJECT_SLUG}"
+    fi
+    ;;
   project-path|project-sync|project-hydrate|project-save|project-scaffold)
+    SLUG="${1:?Missing <slug> argument}"
+    shift
     IS_PROJECT_CMD=1
     PROJECT_SLUG="${SLUG}"
     validate_slug "project slug" "${PROJECT_SLUG}"
     ;;
   *)
+    SLUG="${1:?Missing <slug> argument}"
+    shift
     validate_slug "crew slug" "${SLUG}"
     if [ -n "${PROJECT_SLUG}" ]; then
       validate_slug "project slug" "${PROJECT_SLUG}"
@@ -192,6 +205,10 @@ detect_project_for_crew() {
 }
 
 apply_sparse_set() {
+  if [ "${IS_BUNDLE_CMD}" = "1" ]; then
+    git -C "${WORK_DIR}" sparse-checkout set --cone shared >/dev/null 2>&1 || true
+    return 0
+  fi
   if [ "${IS_PROJECT_CMD}" = "1" ]; then
     git -C "${WORK_DIR}" sparse-checkout set --cone shared "projects/${PROJECT_SLUG}" >/dev/null 2>&1 || true
     return 0
@@ -784,8 +801,311 @@ NODE_EOF
     fi
     ;;
 
+  import-bundle)
+    BUNDLE_FILE=""
+    BUNDLE_CREW=""
+    NO_PUSH=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --file|-f) BUNDLE_FILE="${2:?Missing value for $1}"; shift 2 ;;
+        --project) PROJECT_SLUG="${2:?Missing value for --project}"; validate_slug "project slug" "${PROJECT_SLUG}"; shift 2 ;;
+        --crew) BUNDLE_CREW="${2:?Missing value for --crew}"; validate_slug "crew slug" "${BUNDLE_CREW}"; shift 2 ;;
+        --no-push) NO_PUSH=1; shift ;;
+        *) echo "ERROR: Unknown option: $1" >&2; exit 2 ;;
+      esac
+    done
+
+    TMP_BUNDLE="$(mktemp)"
+    trap 'rm -f "${TMP_BUNDLE}"' EXIT
+    if [ -n "${BUNDLE_FILE}" ]; then
+      cp "${BUNDLE_FILE}" "${TMP_BUNDLE}"
+    else
+      cat > "${TMP_BUNDLE}"
+    fi
+
+    ensure_clone
+    BRANCH="$(resolve_branch)"
+    git -C "${WORK_DIR}" fetch origin "${BRANCH}" >/dev/null 2>&1 || true
+    if git -C "${WORK_DIR}" rev-parse --verify "origin/${BRANCH}" >/dev/null 2>&1; then
+      git -C "${WORK_DIR}" reset --hard "origin/${BRANCH}" >/dev/null 2>&1 || true
+    fi
+
+    IFS= read -r -d '' PARSE_SCRIPT << 'NODE_EOF' || true
+const fs = require('node:fs');
+const path = require('node:path');
+
+const [bundlePath, workDir, fallbackProject, fallbackCrew] = process.argv.slice(1);
+const raw = fs.readFileSync(bundlePath, 'utf8').replace(/\r\n/g, '\n').trim();
+const fence = raw.match(/^(`{3,4}|~{3,4})(?:[a-zA-Z0-9_-]+)?\n([\s\S]*?)\n\1$/);
+const body = fence ? fence[2].trim() : raw;
+if (!body) {
+  console.error('ERROR: Bundle input is empty.');
+  process.exit(1);
+}
+
+const secretPatterns = [
+  ['GitHub token', /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/],
+  ['GitHub fine-grained PAT', /\bgithub_pat_[A-Za-z0-9_]{20,}\b/],
+  ['Anthropic API key', /\bsk-ant-[A-Za-z0-9_-]{20,}\b/],
+  ['OpenRouter API key', /\bsk-or-v1-[A-Za-z0-9]{20,}\b/],
+  ['OpenAI API key', /\bsk-proj-[A-Za-z0-9_-]{20,}\b/],
+  ['Google API key', /\bAIza[0-9A-Za-z_-]{20,}\b/],
+  ['AWS access key', /\bAKIA[0-9A-Z]{16}\b/],
+  ['Slack token', /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/],
+  ['PEM private key', /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/],
+];
+for (const [label, re] of secretPatterns) {
+  if (re.test(body)) {
+    console.error(`ERROR: Refused — detected possible raw ${label} in bundle.`);
+    process.exit(1);
+  }
+}
+
+const allowedRes = [
+  /^projects\/([a-z0-9][a-z0-9-]{0,62})\/(northstar|manifesto|geometry)\.md$/,
+  /^projects\/([a-z0-9][a-z0-9-]{0,62})\/crews\/([a-z0-9][a-z0-9-]{0,62})\/(charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\.md$/,
+  /^projects\/([a-z0-9][a-z0-9-]{0,62})\/crews\/([a-z0-9][a-z0-9-]{0,62})\/notes\/([a-z0-9][a-z0-9._-]{0,62}\.md)$/,
+  /^crews\/([a-z0-9][a-z0-9-]{0,62})\/(northstar|manifesto|charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\.md$/,
+  /^crews\/([a-z0-9][a-z0-9-]{0,62})\/notes\/([a-z0-9][a-z0-9._-]{0,62}\.md)$/,
+];
+
+const lines = body.split('\n');
+let hdrProject = '';
+let hdrCrew = '';
+const hdrLine = lines.find((l) => l.trim().startsWith('<!--') && l.includes('super-docs-bundle'));
+if (hdrLine) {
+  const pm = hdrLine.match(/\bproject=([a-z0-9][a-z0-9-]{0,62})\b/i);
+  const cm = hdrLine.match(/\bcrew=([a-z0-9][a-z0-9-]{0,62})\b/i);
+  if (pm) hdrProject = pm[1].toLowerCase();
+  if (cm) hdrCrew = cm[1].toLowerCase();
+}
+
+const files = [];
+const seen = new Set();
+let curPath = null;
+let buf = [];
+const flush = () => {
+  if (!curPath) return;
+  const content = buf.join('\n').replace(/^\n+/, '').replace(/\s+$/, '') + '\n';
+  if (!content.trim()) {
+    console.error(`ERROR: Empty file in bundle: ${curPath}`);
+    process.exit(1);
+  }
+  files.push({ path: curPath, content });
+  curPath = null;
+  buf = [];
+};
+
+for (const line of lines) {
+  const m = line.match(/^===\s*FILE:\s*(.+?)\s*===\s*$/);
+  if (m) {
+    flush();
+    const rel = m[1].trim().replace(/^\/+/, '');
+    if (!rel || rel.includes('..') || rel.includes('\\') || !allowedRes.some((r) => r.test(rel))) {
+      console.error(`ERROR: Disallowed bundle file path "${rel}".`);
+      process.exit(1);
+    }
+    if (seen.has(rel)) {
+      console.error(`ERROR: Duplicate bundle file path "${rel}".`);
+      process.exit(1);
+    }
+    seen.add(rel);
+    curPath = rel;
+    buf = [];
+    continue;
+  }
+  if (curPath) buf.push(line);
+}
+flush();
+
+if (!files.length) {
+  console.error('ERROR: No "=== FILE: <path> ===" sections found in bundle.');
+  process.exit(1);
+}
+
+const sparseDirs = new Set(['shared']);
+const projects = new Set();
+const crews = new Set();
+for (const f of files) {
+  const parts = f.path.split('/');
+  if (parts[0] === 'projects') {
+    projects.add(parts[1]);
+    sparseDirs.add(`projects/${parts[1]}`);
+    if (parts[2] === 'crews') crews.add(parts[3]);
+  } else if (parts[0] === 'crews') {
+    crews.add(parts[1]);
+    sparseDirs.add(`crews/${parts[1]}`);
+  }
+}
+
+const proj = (fallbackProject || hdrProject || [...projects][0] || '').trim();
+const crew = (fallbackCrew || hdrCrew || (crews.size === 1 ? [...crews][0] : '')).trim();
+if (projects.size > 1) {
+  console.error(`ERROR: Bundle mixes multiple projects (${[...projects].join(', ')}).`);
+  process.exit(1);
+}
+if (proj && projects.size === 1 && !projects.has(proj)) {
+  console.error(`ERROR: Project slug mismatch ("${proj}" vs "${[...projects][0]}").`);
+  process.exit(1);
+}
+
+const membraneTerms = ['northstar.md', 'manifesto.md', 'geometry.md', 'super-docs', 'PLAYBOOK_local.md', 'shared/PLAYBOOK.md', 'cc-dispatch', 'Superintendent'];
+const warnings = [];
+for (const f of files) {
+  if (f.path.endsWith('/charter.md')) {
+    const hits = membraneTerms.filter((t) => f.content.toLowerCase().includes(t.toLowerCase()));
+    if (hits.length) warnings.push(`${f.path} mentions Super-side terms (${hits.join(', ')})`);
+  }
+}
+
+console.log(JSON.stringify({
+  project: proj,
+  crew,
+  sparseDirs: [...sparseDirs],
+  files,
+  warnings,
+}));
+NODE_EOF
+
+    PARSED_JSON="$(node -e "${PARSE_SCRIPT}" -- "${TMP_BUNDLE}" "${WORK_DIR}" "${PROJECT_SLUG}" "${BUNDLE_CREW}")"
+    SPARSE_DIRS=()
+    while IFS= read -r sd; do
+      [ -n "${sd}" ] && SPARSE_DIRS+=("${sd}")
+    done < <(printf '%s' "${PARSED_JSON}" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); for (const s of d.sparseDirs) console.log(s);")
+
+    git -C "${WORK_DIR}" sparse-checkout set --cone "${SPARSE_DIRS[@]}" >/dev/null 2>&1 || true
+
+    IFS= read -r -d '' WRITE_SCRIPT << 'NODE_EOF' || true
+const fs = require('node:fs');
+const path = require('node:path');
+const workDir = process.argv[1];
+const data = JSON.parse(fs.readFileSync(0, 'utf8'));
+for (const f of data.files) {
+  const full = path.join(workDir, f.path);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, f.content, 'utf8');
+}
+for (const w of data.warnings || []) {
+  console.error(`[super-docs] WARNING: ${w}`);
+}
+for (const f of data.files) {
+  console.log(f.path);
+}
+NODE_EOF
+
+    WRITTEN_PATHS=()
+    while IFS= read -r wp; do
+      [ -n "${wp}" ] && WRITTEN_PATHS+=("${wp}")
+    done < <(printf '%s' "${PARSED_JSON}" | node -e "${WRITE_SCRIPT}" -- "${WORK_DIR}")
+
+    TARGET_LABEL="$(printf '%s' "${PARSED_JSON}" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.project ? (d.crew ? 'project/' + d.project + '/' + d.crew : 'project/' + d.project) : (d.crew || 'standup'));")"
+
+    git -C "${WORK_DIR}" add -- "${WRITTEN_PATHS[@]}"
+    if git -C "${WORK_DIR}" diff --cached --quiet -- "${WRITTEN_PATHS[@]}"; then
+      echo "[super-docs] Bundle files already match super-docs (${TARGET_LABEL})."
+      exit 0
+    fi
+    git -C "${WORK_DIR}" commit -m "super(${TARGET_LABEL}): import voice stand-up bundle (${#WRITTEN_PATHS[@]} files)" -- "${WRITTEN_PATHS[@]}" >/dev/null
+    if [ "${NO_PUSH}" != "1" ]; then
+      push_with_retry "${WRITTEN_PATHS[0]}"
+      echo "[super-docs] Imported and pushed ${#WRITTEN_PATHS[@]} file(s) for ${TARGET_LABEL}:"
+    else
+      echo "[super-docs] Imported ${#WRITTEN_PATHS[@]} file(s) locally (--no-push) for ${TARGET_LABEL}:"
+    fi
+    for wp in "${WRITTEN_PATHS[@]}"; do
+      echo "  - ${wp}"
+    done
+    ;;
+
+  pull-staged)
+    BUNDLE_ID=""
+    LIST_ONLY=0
+    NO_PUSH=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --id) BUNDLE_ID="${2:?Missing value for --id}"; shift 2 ;;
+        --list) LIST_ONLY=1; shift ;;
+        --no-push) NO_PUSH=1; shift ;;
+        *) echo "ERROR: Unknown option: $1" >&2; exit 2 ;;
+      esac
+    done
+
+    DISPATCH_BASE="${SCL_DISPATCH_URL:-}"
+    if [ -z "${DISPATCH_BASE}" ]; then
+      if [ -z "${SCL_CF_DOMAIN:-}" ]; then
+        echo "ERROR: SCL_CF_DOMAIN (or SCL_DISPATCH_URL) is required for pull-staged." >&2
+        exit 1
+      fi
+      DISPATCH_BASE="https://cc-dispatch.${SCL_CF_DOMAIN}"
+    fi
+    DISPATCH_BASE="${DISPATCH_BASE%/}"
+
+    AUTH_TOKEN="${SCL_ORDERBOOK_ADMIN_TOKEN:-}"
+    if [ -z "${AUTH_TOKEN}" ] && [ -x "${SCRIPT_DIR}/derive-token.sh" ]; then
+      AUTH_TOKEN="$("${SCRIPT_DIR}/derive-token.sh" orderbook-admin 2>/dev/null || true)"
+    fi
+    if [ -z "${AUTH_TOKEN}" ]; then
+      echo "ERROR: Could not derive orderbook-admin Bearer token (check SCL_MCP_BASE_SECRET / GSM)." >&2
+      exit 1
+    fi
+
+    CURL_HDRS=(-H "Authorization: Bearer ${AUTH_TOKEN}" -H "Accept: application/json")
+    if [ -n "${SCL_CF_ACCESS_CLIENT_ID:-}" ] && [ -n "${SCL_CF_ACCESS_CLIENT_SECRET:-}" ]; then
+      CURL_HDRS+=(-H "CF-Access-Client-Id: ${SCL_CF_ACCESS_CLIENT_ID}" -H "CF-Access-Client-Secret: ${SCL_CF_ACCESS_CLIENT_SECRET}")
+    fi
+
+    if [ -n "${BUNDLE_ID}" ]; then
+      RESP="$(curl -fsS "${CURL_HDRS[@]}" "${DISPATCH_BASE}/api/standup/bundles/${BUNDLE_ID}")"
+      BUNDLES_JSON="$(printf '%s' "${RESP}" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if (!d.ok || !d.bundle) process.exit(1); console.log(JSON.stringify([d.bundle]));")"
+    else
+      RESP="$(curl -fsS "${CURL_HDRS[@]}" "${DISPATCH_BASE}/api/standup/bundles?status=pending&include_content=1")"
+      BUNDLES_JSON="$(printf '%s' "${RESP}" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if (!d.ok) process.exit(1); console.log(JSON.stringify(d.bundles || []));")"
+    fi
+
+    COUNT="$(printf '%s' "${BUNDLES_JSON}" | node -e "const arr = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(arr.length);")"
+    if [ "${COUNT}" = "0" ]; then
+      echo "[super-docs] No pending staged stand-up bundles on CC Dispatch."
+      exit 0
+    fi
+
+    if [ "${LIST_ONLY}" = "1" ]; then
+      printf '%s' "${BUNDLES_JSON}" | node -e "
+        const arr = JSON.parse(require('fs').readFileSync(0,'utf8'));
+        for (const b of arr) {
+          console.log(b.id + ' | ' + b.status + ' | ' + b.title + ' | ' + (b.file_paths || []).join(', '));
+        }
+      "
+      exit 0
+    fi
+
+    TMP_PULL_DIR="$(mktemp -d)"
+    trap 'rm -rf "${TMP_PULL_DIR}"' EXIT
+    printf '%s' "${BUNDLES_JSON}" | node -e "
+      const fs = require('fs');
+      const path = require('path');
+      const outDir = process.argv[1];
+      const arr = JSON.parse(fs.readFileSync(0,'utf8'));
+      for (const b of arr) {
+        fs.writeFileSync(path.join(outDir, b.id + '.md'), b.raw_bundle || '', 'utf8');
+        console.log(b.id);
+      }
+    " -- "${TMP_PULL_DIR}" > "${TMP_PULL_DIR}/ids.txt"
+
+    while IFS= read -r bid; do
+      [ -z "${bid}" ] && continue
+      echo "[super-docs] Importing staged bundle ${bid}..."
+      if [ "${NO_PUSH}" = "1" ]; then
+        "${BASH_SOURCE[0]}" import-bundle --file "${TMP_PULL_DIR}/${bid}.md" --no-push
+      else
+        "${BASH_SOURCE[0]}" import-bundle --file "${TMP_PULL_DIR}/${bid}.md"
+      fi
+      curl -fsS -X POST "${CURL_HDRS[@]}" -H "Content-Type: application/json" -d '{}' "${DISPATCH_BASE}/api/standup/bundles/${bid}/imported" >/dev/null
+      echo "[super-docs] Marked ${bid} as imported on CC Dispatch."
+    done < "${TMP_PULL_DIR}/ids.txt"
+    ;;
+
   *)
-    echo "ERROR: Unknown command '${CMD}'. Expected: path, sync, hydrate, save, scaffold, project-path, project-sync, project-hydrate, project-save, project-scaffold" >&2
+    echo "ERROR: Unknown command '${CMD}'. Expected: path, sync, hydrate, save, scaffold, project-path, project-sync, project-hydrate, project-save, project-scaffold, import-bundle, pull-staged" >&2
     exit 2
     ;;
 esac

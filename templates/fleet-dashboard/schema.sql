@@ -75,3 +75,23 @@ CREATE INDEX IF NOT EXISTS idx_external_waits_worker_state
 
 CREATE INDEX IF NOT EXISTS idx_external_waits_item
   ON external_waits(worker_slug, item_ref);
+
+CREATE TABLE IF NOT EXISTS staged_doc_bundles (
+  id TEXT PRIMARY KEY,
+  project_slug TEXT NOT NULL DEFAULT '',
+  crew_slug TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  files_json TEXT NOT NULL,
+  warnings_json TEXT NOT NULL DEFAULT '[]',
+  raw_bundle TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'imported', 'discarded')),
+  source TEXT NOT NULL DEFAULT 'gemini-live',
+  created_by TEXT NOT NULL DEFAULT 'operator',
+  imported_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  imported_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_staged_doc_bundles_status_time
+  ON staged_doc_bundles(status, created_at DESC);

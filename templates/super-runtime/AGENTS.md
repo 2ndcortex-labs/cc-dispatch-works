@@ -15,6 +15,7 @@ On Turn 1, first refresh `cc-super` (`git status --short`; if clean, `git pull -
 
 ### Mode A — Brand-New Project Stand-Up (`projects/<project>/` does not exist yet)
 When the Operator wants to start a new multi-plane Project before spinning up Crews:
+0. **Check for phone-staged Gemini Live bundles first:** If the Operator ran a voice stand-up on their phone and staged it at `https://cc-dispatch.<domain>/standup-import` (or pasted a `<!-- super-docs-bundle ... -->` block directly), import it immediately with `./scripts/super-docs.sh pull-staged` (or `./scripts/super-docs.sh import-bundle`) — then review any membrane warnings and jump straight to any remaining stages.
 1. Run `./scripts/super-docs.sh project-scaffold <project>` (or `project-hydrate <project>` if already started).
 2. Run **Project Tier** via `.agents/skills/cc-super-docs/SKILL.md`:
    - **Stage 1a (`cc-super-manifesto`):** Grill & author `projects/<project>/northstar.md` + `manifesto.md`.

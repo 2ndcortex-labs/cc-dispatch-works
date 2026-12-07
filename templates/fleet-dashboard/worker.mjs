@@ -19,11 +19,15 @@ import {
   createWorkOrder,
   getFleetExternalWaitsSummary,
   getFleetOrderbookSummary,
+  getStagedDocBundle,
   listExternalWaits,
   listProgressUpdates,
+  listStagedDocBundles,
   listWorkOrders,
   pruneExpiredRecords,
   recordProgressUpdate,
+  stageDocBundle,
+  updateStagedDocBundleStatus,
   updateWorkOrder,
   upsertExternalWait,
 } from './orderbook.mjs';
@@ -465,10 +469,11 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
   }
 
   try {
-    const [tunnels, obSummary, waitsSummary, rwUsage, docsSummary] = await Promise.all([
+    const [tunnels, obSummary, waitsSummary, pendingBundles, rwUsage, docsSummary] = await Promise.all([
       listWorkerTunnels(env),
       env.DB ? getFleetOrderbookSummary(env.DB).catch(() => ({ byWorker: new Map(), totalQueued: 0, totalActive: 0 })) : Promise.resolve({ byWorker: new Map(), totalQueued: 0, totalActive: 0 }),
       env.DB ? getFleetExternalWaitsSummary(env.DB).catch(() => ({ byWorker: new Map(), totalOpen: 0 })) : Promise.resolve({ byWorker: new Map(), totalOpen: 0 }),
+      env.DB ? listStagedDocBundles(env.DB, { status: 'pending', limit: 20, includeContent: false }).catch(() => []) : Promise.resolve([]),
       env.RAILWAY_API_TOKEN
         ? getFleetRailwayUsage(env, { forceFresh }).catch((err) => ({ enabled: true, error: err instanceof Error ? err.message : String(err), bySlug: {} }))
         : Promise.resolve({ enabled: false, error: '', bySlug: {} }),
@@ -602,6 +607,10 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       provisioning: {
         enabled: Boolean(env.RAILWAY_API_TOKEN && env.CF_ZONE_ID && env.MCP_BASE_SECRET),
         defaultImage: defaultWorkerImage(env),
+      },
+      stagedBundles: {
+        pendingCount: Array.isArray(pendingBundles) ? pendingBundles.length : 0,
+        items: Array.isArray(pendingBundles) ? pendingBundles : [],
       },
       workers,
     });
@@ -798,6 +807,311 @@ export async function handleProvisionWorker(request, env) {
       error: err instanceof Error ? err.message : String(err),
     }, 502);
   }
+}
+
+function renderStandupImportHtml(env) {
+  const org = String(env.SCL_ORG || env.ORG_NAME || '').trim();
+  const domain = cleanDomain(env.CF_DOMAIN);
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Stand-Up Import — CC Dispatch${org ? ` (${escapeHtml(org)})` : ''}</title>
+  <style>
+    :root {
+      --bg: #0b1020; --panel: #121a30; --panel2: #0f162a; --border: #233055;
+      --text: #e6ecf8; --muted: #93a4c7; --accent: #38bdf8; --accent2: #0ea5e9;
+      --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
+      padding: max(14px, env(safe-area-inset-top)) 14px max(28px, env(safe-area-inset-bottom)) 14px;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .topbar h1 { margin: 0; font-size: 19px; display: flex; align-items: center; gap: 8px; }
+    .back { color: var(--accent); text-decoration: none; font-size: 14px; font-weight: 600; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+    .lead { margin: 0 0 12px 0; font-size: 14px; color: var(--muted); line-height: 1.45; }
+    .lead strong { color: var(--text); }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+    button, .btn-link {
+      appearance: none; border: 1px solid var(--border); border-radius: 12px;
+      background: #1a2544; color: var(--text); font-size: 15px; font-weight: 600;
+      padding: 13px 14px; cursor: pointer; min-height: 48px; text-align: center;
+      text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    button.primary { background: linear-gradient(180deg, var(--accent), var(--accent2)); color: #051320; border-color: transparent; width: 100%; font-size: 16px; min-height: 52px; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    button.danger { background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.4); color: #fca5a5; min-height: 36px; padding: 6px 11px; font-size: 13px; }
+    textarea {
+      width: 100%; min-height: 190px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--panel2); color: var(--text); padding: 12px; font-size: 13px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.45; resize: vertical;
+    }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+    @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    input[type="text"] {
+      width: 100%; border-radius: 10px; border: 1px solid var(--border); background: var(--panel2);
+      color: var(--text); padding: 11px 12px; font-size: 15px; min-height: 44px;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+    .chip { font-size: 12px; padding: 5px 9px; border-radius: 999px; background: rgba(34,197,94,.13); border: 1px solid rgba(34,197,94,.35); color: #86efac; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .chip.bad { background: rgba(239,68,68,.13); border-color: rgba(239,68,68,.4); color: #fca5a5; }
+    .chip.warn { background: rgba(245,158,11,.13); border-color: rgba(245,158,11,.4); color: #fcd34d; }
+    .status { display: none; border-radius: 10px; padding: 11px 12px; margin-top: 10px; font-size: 14px; line-height: 1.4; }
+    .status.show { display: block; }
+    .status.ok { background: rgba(34,197,94,.14); border: 1px solid rgba(34,197,94,.4); color: #bbf7d0; }
+    .status.err { background: rgba(239,68,68,.14); border: 1px solid rgba(239,68,68,.45); color: #fecaca; }
+    .status.warn { background: rgba(245,158,11,.14); border: 1px solid rgba(245,158,11,.45); color: #fde68a; }
+    .bundle-item { border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: var(--panel2); margin-bottom: 10px; }
+    .bundle-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .bundle-title { font-size: 14px; font-weight: 600; }
+    .bundle-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .cmd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #070b16; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; color: #7dd3fc; margin-top: 8px; overflow-x: auto; }
+    .badge { font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; }
+    .badge.pending { background: rgba(245,158,11,.18); color: #fcd34d; }
+    .badge.imported { background: rgba(34,197,94,.18); color: #86efac; }
+    .badge.discarded { background: rgba(148,163,184,.18); color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <h1>🎙️ Stand-Up Import</h1>
+      <a class="back" href="/">← Dispatch</a>
+    </div>
+
+    <div class="card">
+      <p class="lead">
+        Finished a <strong>Gemini Live</strong> stand-up on your phone? Type <strong><code>generate bundle</code></strong> in Gemini, tap <strong>Copy</strong>, then paste below to stage your docs for Super import.
+        ${org ? `<br/>Roster: <strong>${escapeHtml(org)}</strong>${domain ? ` · ${escapeHtml(domain)}` : ''}` : ''}
+      </p>
+
+      <div class="btn-row">
+        <button id="paste-btn" type="button">📋 Paste from Clipboard</button>
+        <button id="clear-btn" type="button">🧹 Clear</button>
+      </div>
+
+      <label for="bundle-input">Gemini Bundle</label>
+      <textarea id="bundle-input" placeholder="Paste the fenced bundle from Gemini here (starts with <!-- super-docs-bundle ... --> and === FILE: ... ===)"></textarea>
+
+      <div class="grid2">
+        <div>
+          <label for="project-slug">Project Slug (auto-detected)</label>
+          <input id="project-slug" type="text" placeholder="e.g. acme" autocapitalize="none" autocorrect="off" spellcheck="false" />
+        </div>
+        <div>
+          <label for="crew-slug">Crew Slug (optional / auto-detected)</label>
+          <input id="crew-slug" type="text" placeholder="e.g. api-core" autocapitalize="none" autocorrect="off" spellcheck="false" />
+        </div>
+      </div>
+
+      <div id="preview-chips" class="chips"></div>
+      <div id="preview-warn" class="status warn"></div>
+
+      <button id="stage-btn" class="primary" type="button">📥 Stage Bundle for Super</button>
+      <div id="submit-status" class="status"></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <strong style="font-size:15px">Staged Bundles</strong>
+        <button id="refresh-bundles-btn" type="button" style="min-height:36px;padding:6px 12px;font-size:13px">Refresh</button>
+      </div>
+      <div class="cmd">./scripts/super-docs.sh pull-staged</div>
+      <div id="bundles-list" style="margin-top:12px;color:var(--muted);font-size:13px">Loading staged bundles...</div>
+    </div>
+  </div>
+
+  <script>
+    const inputEl = document.getElementById('bundle-input');
+    const projEl = document.getElementById('project-slug');
+    const crewEl = document.getElementById('crew-slug');
+    const chipsEl = document.getElementById('preview-chips');
+    const warnEl = document.getElementById('preview-warn');
+    const statusEl = document.getElementById('submit-status');
+    const stageBtn = document.getElementById('stage-btn');
+    const bundlesEl = document.getElementById('bundles-list');
+
+    function esc(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function stripFence(raw) {
+      const t = String(raw || '').replace(/\\r\\n/g, '\\n').trim();
+      const m = t.match(/^(\`{3,4}|~{3,4})(?:[a-zA-Z0-9_-]+)?\\n([\\s\\S]*?)\\n\\1$/);
+      return m ? m[2].trim() : t;
+    }
+
+    function previewParse() {
+      const text = stripFence(inputEl.value);
+      chipsEl.innerHTML = '';
+      warnEl.className = 'status warn';
+      warnEl.textContent = '';
+      if (!text) return;
+
+      const lines = text.split('\\n');
+      const hdr = lines.find((l) => l.trim().startsWith('<!--') && l.includes('super-docs-bundle'));
+      if (hdr) {
+        const pm = hdr.match(/\\bproject=([a-z0-9][a-z0-9-]{0,62})\\b/i);
+        const cm = hdr.match(/\\bcrew=([a-z0-9][a-z0-9-]{0,62})\\b/i);
+        if (pm && !projEl.dataset.edited) projEl.value = pm[1].toLowerCase();
+        if (cm && !crewEl.dataset.edited) crewEl.value = cm[1].toLowerCase();
+      }
+
+      const files = [];
+      let cur = null;
+      let buf = [];
+      const pushCur = () => { if (cur) files.push({ path: cur, content: buf.join('\\n') }); };
+      for (const line of lines) {
+        const m = line.match(/^===\\s*FILE:\\s*(.+?)\\s*===\\s*$/);
+        if (m) { pushCur(); cur = m[1].trim(); buf = []; }
+        else if (cur) buf.push(line);
+      }
+      pushCur();
+
+      const warnings = [];
+      for (const f of files) {
+        const okPath = /^(projects\\/[a-z0-9][a-z0-9-]{0,62}\\/(northstar|manifesto|geometry)\\.md|projects\\/[a-z0-9][a-z0-9-]{0,62}\\/crews\\/[a-z0-9][a-z0-9-]{0,62}\\/(charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\\.md|projects\\/[a-z0-9][a-z0-9-]{0,62}\\/crews\\/[a-z0-9][a-z0-9-]{0,62}\\/notes\\/[a-z0-9][a-z0-9._-]{0,62}\\.md|crews\\/[a-z0-9][a-z0-9-]{0,62}\\/(northstar|manifesto|charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\\.md|crews\\/[a-z0-9][a-z0-9-]{0,62}\\/notes\\/[a-z0-9][a-z0-9._-]{0,62}\\.md)$/.test(f.path);
+        const span = document.createElement('span');
+        span.className = 'chip' + (okPath ? '' : ' bad');
+        span.textContent = (okPath ? '✓ ' : '✗ ') + f.path + ' (' + Math.max(1, Math.round(f.content.length / 102.4) / 10) + ' KB)';
+        chipsEl.appendChild(span);
+        if (!okPath) warnings.push('Disallowed path: ' + f.path);
+        if (f.path.endsWith('/charter.md')) {
+          const leaks = ['northstar.md','manifesto.md','geometry.md','super-docs','PLAYBOOK_local.md','cc-dispatch','Superintendent']
+            .filter((t) => f.content.toLowerCase().includes(t.toLowerCase()));
+          if (leaks.length) warnings.push('Membrane warning in ' + f.path + ': mentions ' + leaks.join(', '));
+        }
+      }
+      if (!files.length) {
+        warnings.push('No "=== FILE: <path> ===" markers found yet.');
+      }
+      if (warnings.length) {
+        warnEl.textContent = warnings.join(' · ');
+        warnEl.className = 'status warn show';
+      }
+    }
+
+    projEl.addEventListener('input', () => { projEl.dataset.edited = projEl.value ? '1' : ''; });
+    crewEl.addEventListener('input', () => { crewEl.dataset.edited = crewEl.value ? '1' : ''; });
+    inputEl.addEventListener('input', previewParse);
+
+    document.getElementById('paste-btn').addEventListener('click', async () => {
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (txt) {
+          inputEl.value = txt;
+          projEl.dataset.edited = '';
+          crewEl.dataset.edited = '';
+          previewParse();
+          statusEl.className = 'status ok show';
+          statusEl.textContent = 'Pasted from clipboard — review the file chips and tap Stage Bundle.';
+        }
+      } catch {
+        inputEl.focus();
+        statusEl.className = 'status warn show';
+        statusEl.textContent = 'Browser blocked auto-paste — tap inside the box above and use your phone Paste menu.';
+      }
+    });
+
+    document.getElementById('clear-btn').addEventListener('click', () => {
+      inputEl.value = '';
+      projEl.value = '';
+      crewEl.value = '';
+      projEl.dataset.edited = '';
+      crewEl.dataset.edited = '';
+      chipsEl.innerHTML = '';
+      warnEl.className = 'status warn';
+      statusEl.className = 'status';
+    });
+
+    stageBtn.addEventListener('click', async () => {
+      stageBtn.disabled = true;
+      statusEl.className = 'status';
+      try {
+        const res = await fetch('/api/standup/bundles', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          body: JSON.stringify({
+            bundle: inputEl.value,
+            project_slug: projEl.value.trim(),
+            crew_slug: crewEl.value.trim(),
+            source: 'gemini-live',
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || ('HTTP ' + res.status));
+        }
+        statusEl.className = 'status ok show';
+        statusEl.textContent = '✅ Staged ' + data.bundle.file_count + ' file(s) as ' + data.bundle.id + '. Run "./scripts/super-docs.sh pull-staged" in Antigravity or cc-super.';
+        inputEl.value = '';
+        chipsEl.innerHTML = '';
+        warnEl.className = 'status warn';
+        await loadBundles();
+      } catch (err) {
+        statusEl.className = 'status err show';
+        statusEl.textContent = '❌ ' + (err && err.message ? err.message : String(err));
+      } finally {
+        stageBtn.disabled = false;
+      }
+    });
+
+    async function loadBundles() {
+      try {
+        const res = await fetch('/api/standup/bundles?status=all&limit=15', { headers: { 'X-Requested-With': 'fetch' } });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        const items = data.bundles || [];
+        if (!items.length) {
+          bundlesEl.innerHTML = '<div style="color:var(--muted)">No staged stand-up bundles yet.</div>';
+          return;
+        }
+        bundlesEl.innerHTML = items.map((b) => {
+          const chips = (b.file_paths || []).map((p) => '<span class="chip">' + esc(p) + '</span>').join('');
+          const warnHtml = (b.warnings || []).length
+            ? '<div style="color:#fcd34d;font-size:12px;margin-top:6px">⚠️ ' + esc(b.warnings.join(' · ')) + '</div>'
+            : '';
+          const discardBtn = b.status === 'pending'
+            ? '<button type="button" class="danger" data-discard="' + esc(b.id) + '">Discard</button>'
+            : '';
+          return '<div class="bundle-item">' +
+            '<div class="bundle-head">' +
+              '<div><div class="bundle-title">' + esc(b.title) + '</div>' +
+              '<div class="bundle-meta">' + esc(b.id) + ' · ' + esc(b.created_at) + '</div></div>' +
+              '<div style="display:flex;gap:8px;align-items:center"><span class="badge ' + esc(b.status) + '">' + esc(b.status) + '</span>' + discardBtn + '</div>' +
+            '</div>' +
+            '<div class="chips" style="margin-top:8px;margin-bottom:0">' + chips + '</div>' +
+            warnHtml +
+          '</div>';
+        }).join('');
+        bundlesEl.querySelectorAll('[data-discard]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            await fetch('/api/standup/bundles/' + encodeURIComponent(btn.dataset.discard) + '/discard', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+              body: '{}',
+            });
+            await loadBundles();
+          });
+        });
+      } catch (err) {
+        bundlesEl.innerHTML = '<div style="color:#fca5a5">Failed to load bundles: ' + esc(err && err.message ? err.message : String(err)) + '</div>';
+      }
+    }
+
+    document.getElementById('refresh-bundles-btn').addEventListener('click', loadBundles);
+    loadBundles();
+  </script>
+</body>
+</html>`;
 }
 
 function renderDashboardHtml(env) {
@@ -1554,6 +1868,7 @@ function renderDashboardHtml(env) {
       </div>
       <div class="controls">
         <button id="open-new-worker-btn" class="primary" type="button" data-tip="Provision a new isolated Crew (Cloudflare Tunnel + Railway project + /workspace volume) directly from Dispatch.">+ New Crew</button>
+        <a id="standup-import-link" href="/standup-import" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Paste a Gemini Live stand-up bundle from your phone to stage docs for Super import.">🎙️ Stand-Up</a>
         <button id="open-new-order-btn" type="button">+ New Order</button>
         <button id="open-orderbook-btn" type="button">📋 Orderbook &amp; Progress</button>
         <button id="alerts-toggle-btn" class="alert-btn" type="button" title="Desktop notifications & subtle chime for Operator Feedback or Stale Orders">🔕 Alerts</button>
@@ -2237,6 +2552,13 @@ function renderDashboardHtml(env) {
       if (fob.enabled) {
         fleetOrdersEl.style.display = 'inline-flex';
         fleetOrdersEl.textContent = 'Orders: ' + (fob.totalActive || 0) + ' active · ' + (fob.totalQueued || 0) + ' queued';
+      }
+      const standupLinkEl = document.getElementById('standup-import-link');
+      if (standupLinkEl) {
+        const pendingCnt = Number(data.stagedBundles?.pendingCount || 0);
+        standupLinkEl.textContent = pendingCnt > 0 ? ('🎙️ Stand-Up (' + pendingCnt + ')') : '🎙️ Stand-Up';
+        standupLinkEl.style.borderColor = pendingCnt > 0 ? 'rgba(245,158,11,0.65)' : '';
+        standupLinkEl.style.color = pendingCnt > 0 ? '#fcd34d' : '';
       }
       const prevFilter = obFilterSlugEl.value;
       slugsListEl.innerHTML = workers.map((w) => '<option value="' + esc(w.slug) + '"></option>').join('');
@@ -3487,6 +3809,68 @@ export default {
           ...SECURITY_HEADERS,
         },
       });
+    }
+
+    if (request.method === 'GET' && url.pathname === '/standup-import') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      return new Response(renderStandupImportHtml(env), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
+
+    if (url.pathname === '/api/standup/bundles' && request.method === 'POST') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const bundle = await stageDocBundle(env.DB, body, { actor: auth.actor || 'operator' });
+        return jsonResponse({ ok: true, bundle }, 201);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    }
+
+    if (url.pathname === '/api/standup/bundles' && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const bundles = await listStagedDocBundles(env.DB, {
+        status: url.searchParams.get('status') || 'pending',
+        projectSlug: url.searchParams.get('project') || '',
+        crewSlug: url.searchParams.get('crew') || '',
+        limit: url.searchParams.get('limit') || '30',
+        includeContent: url.searchParams.get('include_content') === '1',
+      });
+      return jsonResponse({ ok: true, count: bundles.length, bundles }, 200);
+    }
+
+    const standupGetMatch = url.pathname.match(/^\/api\/standup\/bundles\/([A-Za-z0-9_-]{4,64})$/);
+    if (standupGetMatch && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const bundle = await getStagedDocBundle(env.DB, standupGetMatch[1], { includeContent: true });
+      if (!bundle) return jsonResponse({ ok: false, error: 'Staged bundle not found' }, 404);
+      return jsonResponse({ ok: true, bundle }, 200);
+    }
+
+    const standupActionMatch = url.pathname.match(/^\/api\/standup\/bundles\/([A-Za-z0-9_-]{4,64})\/(imported|discard)$/);
+    if (standupActionMatch && request.method === 'POST') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const nextStatus = standupActionMatch[2] === 'imported' ? 'imported' : 'discarded';
+      const updated = await updateStagedDocBundleStatus(env.DB, standupActionMatch[1], nextStatus, {
+        actor: auth.actor || 'super',
+      });
+      if (!updated) return jsonResponse({ ok: false, error: 'Staged bundle not found' }, 404);
+      return jsonResponse({ ok: true, bundle: updated }, 200);
     }
 
     if (request.method === 'GET' && url.pathname === '/api/fleet') {
