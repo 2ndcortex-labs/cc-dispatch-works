@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Inspect or switch the billing/auth mode of an isolated Railway Claude Code crew (cc-<slug> or legacy rw-<slug>).
-# Admin-only script (lives in labs-cc-dispatch; NOT synced to cc-super).
+# Admin-only script (lives in cc-dispatch-works; NOT synced to cc-super).
 #
 # Supported modes:
 #   interactive    Persistent claude.ai OAuth (Remote Control enabled; restores parked .credentials.json)

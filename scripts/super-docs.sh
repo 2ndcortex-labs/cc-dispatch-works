@@ -23,7 +23,7 @@
 #   ./scripts/super-docs.sh [--works <works>] [--project <project>] hydrate <slug> [--no-live] [--autostash]
 #   ./scripts/super-docs.sh [--works <works>] [--project <project>] save <slug> "<commit-summary>"
 #   ./scripts/super-docs.sh [--works <works>] [--project <project>] scaffold <slug> [--no-push]
-#   # Phone-first Gemini Live stand-up bundle import (local paste or staged on CC Dispatch)
+#   # Phone-first Voice Stand-Up bundle import (local paste or staged on CC Dispatch Works)
 #   ./scripts/super-docs.sh [--works <works>] import-bundle [--file <path>] [--project <project>] [--crew <crew>] [--no-push]
 #   ./scripts/super-docs.sh [--works <works>] pull-staged [--id <bundle-id>] [--list] [--no-push]
 set -euo pipefail
@@ -1064,7 +1064,7 @@ NODE_EOF
 
     COUNT="$(printf '%s' "${BUNDLES_JSON}" | node -e "const arr = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(arr.length);")"
     if [ "${COUNT}" = "0" ]; then
-      echo "[super-docs] No pending staged stand-up bundles on CC Dispatch."
+      echo "[super-docs] No pending staged stand-up bundles on CC Dispatch Works."
       exit 0
     fi
 
@@ -1100,7 +1100,7 @@ NODE_EOF
         "${BASH_SOURCE[0]}" import-bundle --file "${TMP_PULL_DIR}/${bid}.md"
       fi
       curl -fsS -X POST "${CURL_HDRS[@]}" -H "Content-Type: application/json" -d '{}' "${DISPATCH_BASE}/api/standup/bundles/${bid}/imported" >/dev/null
-      echo "[super-docs] Marked ${bid} as imported on CC Dispatch."
+      echo "[super-docs] Marked ${bid} as imported on CC Dispatch Works."
     done < "${TMP_PULL_DIR}/ids.txt"
     ;;
 

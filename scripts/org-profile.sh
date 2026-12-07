@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Manage non-secret multi-organization routing profiles for labs-cc-dispatch.
+# Manage non-secret multi-organization routing profiles for cc-dispatch-works.
 # Profiles live at ${SCL_ORGS_DIR:-~/.config/cc-dispatch/orgs}/<org>.env and store
 # ONLY routing metadata (provider, GCP project, gcloud named config, secret names) — NEVER tokens.
 #

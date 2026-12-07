@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runtime role guard for Superintendent crew-driving scripts.
 # Blocks crew driving (tmux / send-and-wait / wait-for-claude) from a Works Admin
-# session or an unflagged call inside the labs-cc-dispatch admin repository.
+# session or an unflagged call inside the cc-dispatch-works admin repository.
 #
 # Exit code 44: blocked by Works Admin / Superintendent session boundary.
 
@@ -14,7 +14,7 @@ cc_require_super_session() {
     exit 44
   fi
 
-  # Inside the labs-cc-dispatch admin checkout (deploy-dispatch.sh present),
+  # Inside the cc-dispatch-works admin checkout (deploy-dispatch.sh present),
   # callers must explicitly declare CC_SESSION_ROLE=super (set only by Superintendent sessions).
   # Inside the lightweight cc-super runtime repo (no deploy-dispatch.sh), all calls are Super by default.
   if [ -f "${script_dir}/deploy-dispatch.sh" ] && [ "${role}" != "super" ]; then

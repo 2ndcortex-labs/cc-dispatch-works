@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Project Crew Factory: reads <works>/super-docs/projects/<project>/geometry.md and
 # plans, scaffolds, or batch-provisions every Plane (= Crew) with its exact Crew Type
-# (Roadwork vs Utility) via CC Dispatch's POST /api/workers/provision.
+# (Roadwork vs Utility) via CC Dispatch Works' POST /api/workers/provision.
 #
-# Admin/Operator script (lives in labs-cc-dispatch; NOT synced to cc-super).
+# Admin/Operator script (lives in cc-dispatch-works; NOT synced to cc-super).
 #
 # Usage:
 #   ./scripts/project-factory.sh [--works <works>] plan <project> [--json] [--geometry <file>] [--no-live]

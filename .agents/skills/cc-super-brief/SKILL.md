@@ -60,7 +60,7 @@ Walk the decision tree in dependency order, skipping anything already establishe
 #### Branch C — Current Horizon, Constraints & Supporting Notes
 - **Current Phase & Immediate Horizon:** Where things stand today (greenfield, MVP build, launch prep, steady-state maintenance) and the immediate concrete milestone or focus area.
 - **Hard External Constraints:** Deadlines, budget/cost bounds, regulatory/security/brand limits, target browsers/devices, or fixed client commitments.
-- **Optional Deep Specs (`notes/*.md`):** Ask if there are existing API specs, data models, wireframes, or domain glossaries worth capturing as focused `notes/<topic>.md` files (every `.md` file under `crews/<slug>/` appears as a hover-preview chip on CC Dispatch).
+- **Optional Deep Specs (`notes/*.md`):** Ask if there are existing API specs, data models, wireframes, or domain glossaries worth capturing as focused `notes/<topic>.md` files (every `.md` file under `crews/<slug>/` appears as a hover-preview chip on CC Dispatch Works).
 
 *(If the Operator mentions Super escalation rules, test gates, or work-order auto-claim rules during this interview, capture them mentally for Stage 3 `PLAYBOOK_local.md` — keep them out of `BRIEF.md`.)*
 
@@ -94,5 +94,5 @@ If invoked standalone, offer to proceed next to **`cc-super-playbook`** (`PLAYBO
 
 ## Gotchas
 - **Stuffing escalation rules into `BRIEF.md`:** *"Always ask before pushing to main"* is a Super operating rule (`PLAYBOOK_local.md`), not a project brief fact. Keep `BRIEF.md` factual and crisp.
-- **Stale micro-tasks in `BRIEF.md`:** Individual tasks belong in the **CC Dispatch Orderbook** (`+ Work`), and shift-by-shift state belongs in `HANDOFF.md`. Keep `BRIEF.md` at the phase/milestone level so it doesn't rot every afternoon.
+- **Stale micro-tasks in `BRIEF.md`:** Individual tasks belong in the **CC Dispatch Works Orderbook** (`+ Work`), and shift-by-shift state belongs in `HANDOFF.md`. Keep `BRIEF.md` at the phase/milestone level so it doesn't rot every afternoon.
 - **Forgetting Crew Type differences:** A **Roadwork** crew has `nexus-<slug>` (Claude-owned, Super never edits directly) plus Target/Reference repos; a **Utility** crew works directly in `/workspace`. Make the topology explicit.

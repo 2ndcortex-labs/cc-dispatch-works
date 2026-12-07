@@ -1,6 +1,8 @@
-# Superintendent (`cc-super`)
+# CC Dispatch Works — Superintendent (`cc-super`)
 
-> System-managed mirror. Do not edit this repository directly.
+Lightweight, runtime-only workspace for running **Superintendent** sessions in **CC Dispatch Works** (skills, bootloader, and crew-driving scripts — no backend infrastructure or admin credentials).
+
+> System-managed mirror auto-synced from `cc-dispatch-works`. Do not edit this repository directly.
 
 ## Same Machine (`CC Dispatch Works` Already Exists)
 
@@ -23,3 +25,7 @@ Set up this workspace as a Superintendent: clone https://github.com/2ndcortex-la
 ```
 
 Run one Superintendent session per Project inside **CC Dispatch Works** — that session orchestrates all of the Project's Crews.
+
+## Voice Stand-Up
+
+To stand up a new Project or Crew by phone-first voice in Gemini, ChatGPT, or Claude before opening a Superintendent session, see the [Voice Stand-Up README](./voice-standup/README.md).

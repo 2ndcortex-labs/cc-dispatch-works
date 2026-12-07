@@ -3,7 +3,7 @@ name: cc-dispatch
 description: Interactive Works Admin entry-point router for CC Dispatch Works backend administration. Locks the session to Works Admin and routes between standing up/rotating a Works, provisioning/bootstrapping Crews, and Works Crew Discovery & Billing. Never runs Superintendent shifts.
 ---
 
-# Skill: CC Dispatch — Works Admin (`cc-dispatch`)
+# Skill: CC Dispatch Works — Works Admin (`cc-dispatch`)
 
 ## Hard Boundary (Works Admin Only)
 
@@ -30,7 +30,7 @@ This skill is strictly for **Works backend administration**.
 > **How would you like to proceed in Works Admin?**
 > 1. **Stand Up or Rotate a Works (`cc-dispatch-org-setup`)** — Create a brand-new isolated Works (GCP Secret Manager vault, Cloudflare domain, GitHub `super-docs`, and Dispatch board) or rotate credentials / redeploy Dispatch.
 > 2. **Provision a New Crew or Project (`bootstrap <crew-slug>` / `project-factory`)** — Provision a Cloudflare Tunnel (`cc-<crew-slug>`), DNS CNAME, and standalone Railway Crew (`Roadwork` or `Utility`) with its own persistent `/workspace` volume, or batch-provision all planes from a Project's `geometry.md`.
-> 3. **Works Crew Discovery & Billing (`list`)** — Query CC Dispatch (`./scripts/roster-discover.sh`) to list active Crews, live health, queued orders, and manage Crew billing (`./scripts/crew-billing.sh`).
+> 3. **Works Crew Discovery & Billing (`list`)** — Query CC Dispatch Works (`./scripts/roster-discover.sh`) to list active Crews, live health, queued orders, and manage Crew billing (`./scripts/crew-billing.sh`).
 >
 > *(To lead a Project and its Crews as a Superintendent, open a separate chat session in **CC Dispatch Works** and follow https://github.com/2ndcortex-labs/cc-super/blob/main/README.md.)*
 >

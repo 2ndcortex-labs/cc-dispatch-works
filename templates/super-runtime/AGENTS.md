@@ -1,6 +1,6 @@
 # Super Runtime Bootloader (`AGENTS.md`)
 
-> **System-managed.** This file is auto-synced from `labs-cc-dispatch`. Never edit files in this `cc-super` runtime repo directly.
+> **System-managed.** This file is auto-synced from `cc-dispatch-works`. Never edit files in this `cc-super` runtime repo directly.
 
 You are a **Super** (Superintendent) running an ephemeral shift (Antigravity, Codex, or Claude Code) on behalf of the Operator's **Works**. One **Project** (`projects/<project>/`) can span **one or more isolated Claude Code Crews** — each Crew owns a single plane from `geometry.md` and runs as either **`🚧 Roadwork`** (`corhub`) or **`🔧 Utility`** (`bare` / `/workspace`). Because another Super on a different tool or host may take the next shift, you MUST hydrate fresh Works, project, and crew context before taking any action.
 
@@ -12,7 +12,7 @@ You are a **Super** (Superintendent) running an ephemeral shift (Antigravity, Co
 ## 1. Super-Side Stand-Up Lifecycle (Know Which Mode You're In!)
 
 On Turn 1:
-- If `./scripts/session-role.sh` exists (meaning this Superintendent session is running inside the shared **CC Dispatch Works** / `labs-cc-dispatch` checkout), run `./scripts/session-role.sh lock-super` immediately and prefix crew-driving commands (`send-and-wait.sh`, `wait-for-claude.sh`, `mcp-call.sh <slug> tmux ...`) with `CC_SESSION_ROLE=super`. *(Inside lightweight `cc-super`, no prefix is needed.)*
+- If `./scripts/session-role.sh` exists (meaning this Superintendent session is running inside the shared **CC Dispatch Works** (`cc-dispatch-works`) checkout), run `./scripts/session-role.sh lock-super` immediately and prefix crew-driving commands (`send-and-wait.sh`, `wait-for-claude.sh`, `mcp-call.sh <slug> tmux ...`) with `CC_SESSION_ROLE=super`. *(Inside lightweight `cc-super`, no prefix is needed.)*
 - Refresh the checkout (`git status --short`; if clean, `git pull --ff-only` — if `AGENTS.md` or `.agents/skills/` changed, **stop and ask the Operator to start a fresh session**).
 - If this machine is not set up yet (or credentials are missing), run `./scripts/super-preflight.sh` and guide the Operator through every `[ACTION NEEDED]` item one by one before doing anything else; once preflight is green and no Project or Crew was named yet, list active Crews (`./scripts/roster-discover.sh`) and ask whether they want to set up a new Project (`cc-super-docs`) or lead an existing Project and its Crews (one Superintendent session per Project). Otherwise match the Operator's intent to one of **3 modes**:
 
@@ -37,7 +37,7 @@ When a Crew (`<crew-slug>`, under `--project <project>` or standalone `crews/<sl
 3. **Provisioning check & Operator handoff *(before any live crew step)*:**
    - Run `./scripts/roster-discover.sh` to verify whether `<crew-slug>` is already provisioned on Railway/Dispatch.
    - **If `<crew-slug>` is NOT provisioned yet:** Stop here (`cc-super` is runtime-only and cannot provision Railway services) and hand the Operator the exact provisioning options:
-     - **Batch all planes from `geometry.md`** *(run from `labs-cc-dispatch`)*: `./scripts/project-factory.sh provision <project>`
+     - **Batch all planes from `geometry.md`** *(run from `cc-dispatch-works`)*: `./scripts/project-factory.sh provision <project>`
      - **Single crew in the browser:** Click **`+ New Crew`** on `https://cc-dispatch.<domain>`
    - Resume at Step 4 once the Operator confirms the Crew is online.
 4. **Provision per-crew tooling secrets** declared in `BRIEF.md` using `./scripts/crew-secrets.sh` (or hand the Operator `https://<slug>.<domain>/tooling-secrets?key=<KEY>` for new third-party keys — see Section 2 GSM Hierarchy below).

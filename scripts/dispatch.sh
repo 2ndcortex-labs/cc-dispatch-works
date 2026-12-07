@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CLI helper for CC Dispatch (D1 Orderbook & Progress Feed)
+# CLI helper for CC Dispatch Works (D1 Orderbook & Progress Feed)
 # hosted at https://cc-dispatch.<SCL_CF_DOMAIN>.
 #
 # Usage:

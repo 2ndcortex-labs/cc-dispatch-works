@@ -3,7 +3,7 @@ name: cc-dispatch-org-setup
 description: >-
   Guides a user step-by-step through onboarding a new organization (or rotating an existing
   organization's secrets) onto its own isolated Google Cloud Secret Manager and gcloud config
-  for labs-cc-dispatch. Use when the user asks to set up a new organization,
+  for cc-dispatch-works. Use when the user asks to set up a new organization,
   onboard an org, configure Secret Manager for an org, or invokes /cc-dispatch-org-setup.
 ---
 
@@ -27,6 +27,8 @@ Locate the repository root (`REPO_ROOT`) and check local tool readiness and any 
 export PATH="/workspace/.onboarding/bin:${HOME}/.local/bin:${PATH}"
 if [ -x "./scripts/org-setup-gsm.sh" ]; then
   REPO_ROOT="$(pwd)"
+elif [ -x "./cc-dispatch-works/scripts/org-setup-gsm.sh" ]; then
+  REPO_ROOT="$(pwd)/cc-dispatch-works"
 elif [ -x "./labs-cc-dispatch/scripts/org-setup-gsm.sh" ]; then
   REPO_ROOT="$(pwd)/labs-cc-dispatch"
 else
@@ -135,8 +137,8 @@ Once the user confirms the wizard completed:
    - `Secret Source: org:<org-name>/gcp-secret-manager:<gcp-project>`
    - `Shared Operator Environment Variables: READY` and `Admin Bootstrap Secrets: READY`
    - `railway whoami` succeeded
-4. **Deploy CC Dispatch & Set Up Phone-First Gemini Live Stand-Up Gem (Recommended Final Step):**
-   - Deploy (or refresh) the Works' CC Dispatch Worker + D1 database + encrypted secrets (including `SUPER_DOCS_RW_TOKEN` / `SUPER_DOCS_RO_TOKEN`):
+4. **Deploy CC Dispatch Works & Set Up Phone-First Voice Stand-Up Skill (Recommended Final Step):**
+   - Deploy (or refresh) the Works' CC Dispatch Works Worker + D1 database + encrypted secrets (including `SUPER_DOCS_RW_TOKEN` / `SUPER_DOCS_RO_TOKEN`):
      ```bash
      "${REPO_ROOT}/scripts/deploy-dispatch.sh" --works "${SCL_ORG}"
      ```

@@ -189,7 +189,7 @@ NODE_EOF
   )"
   upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "cce-orchestrator-admin" "${MERGED_ADMIN}"
   unset NEW_VAL EXISTING_ADMIN MERGED_ADMIN
-  echo "Done! Re-run './scripts/deploy-dispatch.sh --works ${ORG}' if this secret should be synced to CC Dispatch."
+  echo "Done! Re-run './scripts/deploy-dispatch.sh --works ${ORG}' if this secret should be synced to CC Dispatch Works."
   exit 0
 fi
 

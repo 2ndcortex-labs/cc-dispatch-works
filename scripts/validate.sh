@@ -1143,7 +1143,7 @@ const htmlRes = await worker.fetch(
 assert.equal(htmlRes.status, 200);
 assert.equal(htmlRes.headers.get('X-Frame-Options'), 'DENY');
 const html = await htmlRes.text();
-assert.ok(html.includes('CC Dispatch'));
+assert.ok(html.includes('CC Dispatch Works'));
 assert.ok(html.includes('2ndcortex-labs'));
 assert.ok(!html.includes(baseSecret), 'must never leak MCP_BASE_SECRET in HTML');
 
@@ -1968,7 +1968,7 @@ try {
     headers: { 'cf-access-jwt-assertion': 'test-jwt' },
   }), env);
   const html = await htmlRes.text();
-  assert.ok(html.includes('CC Dispatch'));
+  assert.ok(html.includes('CC Dispatch Works'));
   assert.ok(html.includes('alerts-toggle-btn'));
   assert.ok(html.includes('data-copy-pickup'));
   assert.ok(html.includes('data-open-ob-slug'));
@@ -3653,7 +3653,7 @@ assert.ok(agHooks['cc-session-boundary']?.PreToolUse?.length > 0, '.agents/hooks
 const claudeSettings = JSON.parse(fs.readFileSync('.claude/settings.json', 'utf8'));
 assert.ok(claudeSettings.hooks?.PreToolUse?.length > 0, '.claude/settings.json missing PreToolUse hook');
 
-// 2. Runtime script guard: crew-driving scripts in labs-cc-dispatch must exit 44 without CC_SESSION_ROLE=super
+// 2. Runtime script guard: crew-driving scripts in cc-dispatch-works must exit 44 without CC_SESSION_ROLE=super
 const cleanEnv = { ...process.env };
 delete cleanEnv.CC_SESSION_ROLE;
 for (const [script, args] of [
@@ -3686,7 +3686,7 @@ try {
     runHook({
       conversationId: agAdminId,
       hookEventName: 'PreToolUse',
-      lastUserInput: 'Set up this workspace as Works Admin: clone labs-cc-dispatch...',
+      lastUserInput: 'Set up this workspace as Works Admin: clone cc-dispatch-works...',
       toolCall: { name: 'run_command', args: { CommandLine: './scripts/roster-discover.sh' } },
     }).decision,
     'allow'

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared multi-organization environment loader for labs-cc-dispatch.
+# Shared multi-organization environment loader for cc-dispatch-works.
 # Supports (in precedence order):
 #   1. Existing shell environment variables (Codex Cloud, CI, manual exports)
 #   2. Optional org profile (${SCL_ORGS_DIR:-~/.config/cc-dispatch/orgs}/<SCL_ORG>.env)

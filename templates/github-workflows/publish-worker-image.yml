@@ -1,7 +1,7 @@
 # Publish Pre-Built CC Railway Worker Image to GitHub Container Registry (GHCR)
 #
 # Copy this file into `.github/workflows/publish-worker-image.yml` in your
-# `labs-cc-dispatch` GitHub repository (via the GitHub web UI or a token with
+# `cc-dispatch-works` GitHub repository (via the GitHub web UI or a token with
 # `workflow` scope), then click "Actions -> Publish Railway Worker Image -> Run workflow".
 #
 # Published image:

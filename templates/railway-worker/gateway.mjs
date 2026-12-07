@@ -2062,7 +2062,7 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       <button id="toggle-super-btn" class="btn pause" type="button" data-paused="0" data-tip="Pause Super automation so you can steer manually (same as /cc-super-pause). Click '⏸ Super Paused' on the left to resume; use 'Get On Road' if crew init is not complete.">⏸ Pause</button>
       <button id="preview-btn" class="btn subtle" type="button" data-tip="Private operator previews (/workspace/preview/ files &amp; auto-detected live dev servers). Click to open or copy links.">🌐 Preview ▾</button>
       <a class="btn subtle" href="/control" target="_blank" rel="noopener noreferrer" data-tip="Open this crew's /control page.">Control</a>
-      <a id="dispatch-link" class="btn subtle" href="#" target="_blank" rel="noopener noreferrer" data-tip="Open the roster-wide CC Dispatch dashboard.">Dispatch</a>
+      <a id="dispatch-link" class="btn subtle" href="#" target="_blank" rel="noopener noreferrer" data-tip="Open the Works-wide CC Dispatch Works dashboard.">Dispatch</a>
       <a class="btn subtle" href="/terminal/?raw=1" data-tip="Escape hatch (/terminal/?raw=1): opens plain ttyd with no status bar and no auto-launch.">Raw</a>
       <button id="collapse-btn" class="btn subtle" type="button" data-tip="Collapse status bar into a corner pill for full-screen terminal space.">▴</button>
       <button id="help-btn" class="btn subtle" type="button" data-tip="Live crew guide, bar legend, and full New-Machine Assign Super prompt." aria-label="Terminal bar help">?</button>

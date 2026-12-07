@@ -4,7 +4,7 @@
  * and Claude Code (.claude/settings.json).
  *
  * Enforces an irreversible per-chat-session role latch inside the shared
- * CC Dispatch Works (labs-cc-dispatch) workspace:
+ * CC Dispatch Works (cc-dispatch-works) workspace:
  *   - Works Admin sessions cannot read Superintendent skills/bootloaders or
  *     run crew-driving commands (send-and-wait, wait-for-claude, tmux MCP, CC_SESSION_ROLE=super).
  *   - Superintendent sessions cannot run Works backend admin mutations

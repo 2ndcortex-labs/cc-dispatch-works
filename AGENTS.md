@@ -1,6 +1,6 @@
 # CC Dispatch Works — Agent Operating Directives (`AGENTS.md`)
 
-This repository (`labs-cc-dispatch`) is the **Works Backend / Admin** control plane. Inside the shared **CC Dispatch Works** workspace, two strictly separated session roles can run in **separate chat sessions**:
+This repository (`cc-dispatch-works`) is the **Works Backend / Admin** control plane. Inside the shared **CC Dispatch Works** workspace, two strictly separated session roles can run in **separate chat sessions**:
 
 1. **Works Admin Session** *(default when opened via `README.md`, `cc-dispatch`, `cc-dispatch-org-setup`, or `cc-dispatch-bootstrap`)*
 2. **Superintendent Session** *(only when explicitly started in a separate chat session via `templates/super-runtime/AGENTS.md` / https://github.com/2ndcortex-labs/cc-super/blob/main/README.md)*
@@ -28,4 +28,4 @@ This repository (`labs-cc-dispatch`) is the **Works Backend / Admin** control pl
 - **Provision a New Crew:** `.agents/skills/cc-dispatch-bootstrap/SKILL.md` (or batch-provision all planes from `geometry.md` with `./scripts/project-factory.sh provision <project>`).
 - **Local Verification:** `./scripts/validate.sh`.
 
-**Strict Non-Mutation Rule:** Never clone user application code or write application project files into `labs-cc-dispatch`. Always stage Railway deployments in `mktemp -d` and never run `railway domain` (all Crew ingress flows exclusively through Cloudflare Tunnels).
+**Strict Non-Mutation Rule:** Never clone user application code or write application project files into `cc-dispatch-works`. Always stage Railway deployments in `mktemp -d` and never run `railway domain` (all Crew ingress flows exclusively through Cloudflare Tunnels).

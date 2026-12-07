@@ -220,4 +220,4 @@ NODE_EOF
 printf '%s' "${SECRETS_JSON}" | (cd "${STAGE_DIR}" && npx -y wrangler secret bulk --config "${STAGE_DIR}/wrangler.jsonc")
 unset SECRETS_JSON CLEAN_CF_API_TOKEN SUPER_DOCS_RO_TOKEN_VAL SUPER_DOCS_RW_TOKEN_VAL
 
-echo "[deploy-dispatch] Done! CC Dispatch + D1 Orderbook live at: https://${HOSTNAME}"
+echo "[deploy-dispatch] Done! CC Dispatch Works + D1 Orderbook live at: https://${HOSTNAME}"

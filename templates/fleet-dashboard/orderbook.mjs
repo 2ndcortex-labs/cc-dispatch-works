@@ -617,11 +617,11 @@ export async function listExternalWaits(db, { workerSlug = '', itemRef = '', sta
   return (res.results || []).map(formatExternalWaitRow);
 }
 
-export async function clearExternalWaitById(db, waitId, { clearedWords = 'Marked cleared via CC Dispatch', actor = 'operator' } = {}) {
+export async function clearExternalWaitById(db, waitId, { clearedWords = 'Marked cleared via CC Dispatch Works', actor = 'operator' } = {}) {
   const existing = await db.prepare('SELECT * FROM external_waits WHERE id = ?').bind(String(waitId || '').trim()).first();
   if (!existing) return null;
   const now = new Date().toISOString();
-  const cleanWords = redactText(String(clearedWords || 'Marked cleared via CC Dispatch').trim(), 500);
+  const cleanWords = redactText(String(clearedWords || 'Marked cleared via CC Dispatch Works').trim(), 500);
   await db.prepare(
     `UPDATE external_waits
      SET state = 'cleared', cleared_date = ?, cleared_words = ?, updated_at = ?

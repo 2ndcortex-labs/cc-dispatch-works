@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Discover all provisioned CC Railway crews, their live status, and Dispatch orderbook counts
-# via the CC Dispatch API (https://cc-dispatch.<SCL_CF_DOMAIN>/api/fleet).
+# via the CC Dispatch Works API (https://cc-dispatch.<SCL_CF_DOMAIN>/api/fleet).
 #
 # Usage:
 #   ./scripts/roster-discover.sh [--works <works>] [--json]

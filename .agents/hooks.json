@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "PATH=\"/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH\"; if command -v node >/dev/null 2>&1 && [ -f ../scripts/session-boundary-hook.mjs ]; then exec node ../scripts/session-boundary-hook.mjs; elif command -v node >/dev/null 2>&1 && [ -f ../labs-cc-dispatch/scripts/session-boundary-hook.mjs ]; then exec node ../labs-cc-dispatch/scripts/session-boundary-hook.mjs; else printf '{\"decision\":\"allow\"}\\n'; fi",
+            "command": "PATH=\"/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH\"; if command -v node >/dev/null 2>&1 && [ -f ../scripts/session-boundary-hook.mjs ]; then exec node ../scripts/session-boundary-hook.mjs; elif command -v node >/dev/null 2>&1 && [ -f ../cc-dispatch-works/scripts/session-boundary-hook.mjs ]; then exec node ../cc-dispatch-works/scripts/session-boundary-hook.mjs; elif command -v node >/dev/null 2>&1 && [ -f ../labs-cc-dispatch/scripts/session-boundary-hook.mjs ]; then exec node ../labs-cc-dispatch/scripts/session-boundary-hook.mjs; else printf '{\"decision\":\"allow\"}\\n'; fi",
             "timeout": 10
           }
         ]

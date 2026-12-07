@@ -1,6 +1,6 @@
 /**
  * Direct Railway GraphQL API + Cloudflare Tunnel Provisioning & Live Cost Tracking
- * for CC Dispatch (zero-secret, Workers-compatible pure fetch).
+ * for CC Dispatch Works (zero-secret, Workers-compatible pure fetch).
  *
  * Capabilities:
  *  1. getFleetRailwayUsage(env)     — Queries Railway GraphQL `usage` + `estimatedUsage`
@@ -511,7 +511,7 @@ export async function provisionRailwayWorker(env, {
 }) {
   const railwayToken = cleanToken(env.RAILWAY_API_TOKEN);
   if (!railwayToken) {
-    throw new Error('RAILWAY_API_TOKEN secret is not configured on CC Dispatch.');
+    throw new Error('RAILWAY_API_TOKEN secret is not configured on CC Dispatch Works.');
   }
 
   const targetName = `cc-${slug}`;

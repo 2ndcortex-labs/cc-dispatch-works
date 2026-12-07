@@ -827,7 +827,7 @@ function renderStandupImportHtml(env) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Stand-Up Import — CC Dispatch${org ? ` (${escapeHtml(org)})` : ''}</title>
+  <title>Stand-Up Import — CC Dispatch Works${org ? ` (${escapeHtml(org)})` : ''}</title>
   <style>
     :root {
       --bg: #0b1020; --panel: #121a30; --panel2: #0f162a; --border: #233055;
@@ -1147,7 +1147,7 @@ function renderDashboardHtml(env) {
     superRuntimeRepo: cleanRuntimeRepo,
     superRuntimeRepoUrl,
   };
-  const baseTitle = org ? `CC Dispatch — ${org}` : 'CC Dispatch';
+  const baseTitle = org ? `CC Dispatch Works — ${org}` : 'CC Dispatch Works';
 
   return `<!doctype html>
 <html lang="en">
@@ -1871,7 +1871,7 @@ function renderDashboardHtml(env) {
   <div class="wrap">
     <header>
       <div>
-        <h1>CC Dispatch <span id="attention-badge" class="badge warn" style="display:none"></span></h1>
+        <h1>CC Dispatch Works <span id="attention-badge" class="badge warn" style="display:none"></span></h1>
         <div class="sub">
           ${org ? `<span class="pill">Works: ${escapeHtml(org)}</span>` : ''}
           <span class="pill">Domain: ${escapeHtml(domain)}</span>
@@ -2267,7 +2267,7 @@ function renderDashboardHtml(env) {
       playAlertChime();
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         try {
-          new Notification('CC Dispatch', { body: newMessages.join(' | ') });
+          new Notification('CC Dispatch Works', { body: newMessages.join(' | ') });
         } catch {}
       }
     }
@@ -3099,7 +3099,7 @@ function renderDashboardHtml(env) {
           const res = await fetch('/api/roadwork/waits/' + encodeURIComponent(waitId) + '/clear', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-            body: JSON.stringify({ cleared_words: 'Marked cleared via CC Dispatch' }),
+            body: JSON.stringify({ cleared_words: 'Marked cleared via CC Dispatch Works' }),
           });
           const data = await res.json().catch(() => null);
           if (!res.ok || !data?.ok) {
@@ -4139,7 +4139,7 @@ export default {
         body = {};
       }
       const cleared = await clearExternalWaitById(env.DB, rwClearMatch[1], {
-        clearedWords: body.cleared_words || body.clearedWords || 'Marked cleared via CC Dispatch',
+        clearedWords: body.cleared_words || body.clearedWords || 'Marked cleared via CC Dispatch Works',
         actor: auth.actor || 'operator',
       });
       if (!cleared) return jsonResponse({ ok: false, error: 'External wait not found' }, 404);

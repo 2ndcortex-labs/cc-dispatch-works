@@ -5,7 +5,7 @@ description: Lead an existing isolated Railway Claude Code crew (<project-slug>)
 
 # Skill: Lead Claude Crew (`cc-super-drive` · `<project-slug>`)
 
-> **Shared Workspace Role Guard:** When running from the shared `CC Dispatch Works` (`labs-cc-dispatch`) checkout (where `./scripts/deploy-dispatch.sh` exists), `send-and-wait.sh`, `wait-for-claude.sh`, and `mcp-call.sh <slug> tmux ...` require `CC_SESSION_ROLE=super` (otherwise they exit `44`). Run `./scripts/session-role.sh lock-super` once at shift start if present, and prefix those commands with `CC_SESSION_ROLE=super`. Inside lightweight `cc-super`, no prefix is required.
+> **Shared Workspace Role Guard:** When running from the shared **CC Dispatch Works** (`cc-dispatch-works`) checkout (where `./scripts/deploy-dispatch.sh` exists), `send-and-wait.sh`, `wait-for-claude.sh`, and `mcp-call.sh <slug> tmux ...` require `CC_SESSION_ROLE=super` (otherwise they exit `44`). Run `./scripts/session-role.sh lock-super` once at shift start if present, and prefix those commands with `CC_SESSION_ROLE=super`. Inside lightweight `cc-super`, no prefix is required.
 
 ## 1. Bind Chat Session to `<project-slug>`
 Verify operator credentials and save the session parameters to `/tmp/cc-session-${SCL_ORG:-default}-${PROJECT_SLUG}.env`:
@@ -192,7 +192,7 @@ Every worker container installs non-blocking Claude Code lifecycle hooks in `/wo
    - **When exit code is `43` (`RATION_COOLDOWN`):** The crew's priority/quota governor throttled the automated send (e.g., Conservation mode on P2/P3 or hourly turn/token cap). Report the `reason` and `retryAfterSec` to the user — they can wait, change priority (`P0`–`P3`), or click **⚡ Boost 30m** on `https://cc-dispatch.${SCL_CF_DOMAIN}`. *(Short cooldowns <= 120s are auto-waited by `send-and-wait.sh` unless `--no-ration-wait` is passed.)*
    - **If exit code is `124` (timeout):** The prompt **was already sent**—do **not** re-run `send-and-wait.sh` (that would double-send). Instead, capture the tmux pane or resume waiting with `./scripts/wait-for-claude.sh "${PROJECT_SLUG}" --after-seq <seq>`.
 
-*(Fine-grained control: `./scripts/wait-for-claude.sh "${PROJECT_SLUG}" --state`, `--after-seq <N>`, and `--wait-for-resume` remain available whenever you send input manually or pause for operator intervention. To explicitly pause a crew and ask the Operator a question on CC Dispatch with an inline reply box, run `./scripts/request-feedback.sh "${PROJECT_SLUG}" "<question>" --wait --max-wait 600`.)*
+*(Fine-grained control: `./scripts/wait-for-claude.sh "${PROJECT_SLUG}" --state`, `--after-seq <N>`, and `--wait-for-resume` remain available whenever you send input manually or pause for operator intervention. To explicitly pause a crew and ask the Operator a question on CC Dispatch Works with an inline reply box, run `./scripts/request-feedback.sh "${PROJECT_SLUG}" "<question>" --wait --max-wait 600`.)*
 
 ### Model Efficiency & Cache-Aware Switching
 Be actively mindful of Claude 5h/7d plan quota and metered API/OpenRouter spend on every shift:

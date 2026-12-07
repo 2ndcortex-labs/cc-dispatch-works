@@ -7,7 +7,7 @@ description: Formalized 2-tier voice-interactive router for creating, auditing, 
 
 Use this skill inside a **Super session** (Antigravity, Codex, or Claude Code running in `cc-super`) whenever:
 - A new **Project** (1 Super → N Crews) needs its constitutional documents (`northstar.md`, `manifesto.md`, `geometry.md`) authored before splitting into Crews.
-- A **Crew** (`Roadwork` or `Utility`) was provisioned via **`+ New Crew`** on CC Dispatch and needs its compiled `charter.md`, Super-side `BRIEF.md`, and `PLAYBOOK_local.md` created before assigning a Super.
+- A **Crew** (`Roadwork` or `Utility`) was provisioned via **`+ New Crew`** on CC Dispatch Works and needs its compiled `charter.md`, Super-side `BRIEF.md`, and `PLAYBOOK_local.md` created before assigning a Super.
 - The Operator asks to *"set up super-docs"*, *"scope `<project>` or `<crew>`"*, *"grill me on `<project>`"*, or *"update the docs for `<crew>`"*.
 - `super-docs.sh hydrate <slug>` reveals empty or placeholder stubs — **never start leading a crew until its core docs are completed.**
 
@@ -95,7 +95,7 @@ Once the requested stages are written:
    - **Membrane purity:** `charter.md` is 100% self-contained and contains **zero** mentions of `northstar.md`, `manifesto.md`, `geometry.md`, `super-docs`, `PLAYBOOK_local.md`, `Super`, or `cc-dispatch`.
    - **Playbook delta purity:** `PLAYBOOK_local.md` contains only Super-side overrides to `shared/PLAYBOOK.md` (zero duplicated boilerplate).
    - **Zero secrets** anywhere in `super-docs` (names only; values live in per-crew tooling secret stores).
-2. Confirm all changes are saved via `project-save` / `save` and visible on CC Dispatch.
+2. Confirm all changes are saved via `project-save` / `save` and visible on CC Dispatch Works.
 3. Check `./scripts/roster-discover.sh` and summarize the exact next step briefly:
-   - **If the Crew(s) are not provisioned yet:** Give the Operator the exact admin provisioning handoff — batch all planes from `geometry.md` via `./scripts/project-factory.sh provision <project>` (run from `labs-cc-dispatch`), or spin up a single crew via **`+ New Crew`** on `https://cc-dispatch.<domain>`.
+   - **If the Crew(s) are not provisioned yet:** Give the Operator the exact admin provisioning handoff — batch all planes from `geometry.md` via `./scripts/project-factory.sh provision <project>` (run from `cc-dispatch-works`), or spin up a single crew via **`+ New Crew`** on `https://cc-dispatch.<domain>`.
    - **Once provisioned:** Point to per-crew tooling secrets (`crew-secrets.sh` / `/tooling-secrets`), Charter seeding (`/roadwork-charter folder` or `/workspace/charter.md`), and starting a shift (*"Super, take the lead on `<crew-slug>`."*).

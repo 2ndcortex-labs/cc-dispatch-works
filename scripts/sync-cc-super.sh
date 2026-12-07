@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mirror the lightweight runtime-only subset of labs-cc-dispatch
+# Mirror the lightweight runtime-only subset of cc-dispatch-works
 # into the companion cc-super repo (used by both local CLI and GitHub Actions).
 #
 # Usage:
@@ -114,6 +114,6 @@ if [ -n "${GITHUB_ACTIONS:-}" ]; then
   git -C "${WORK_DIR}/target" config user.email "cc-super-sync[bot]@users.noreply.github.com"
 fi
 
-git -C "${WORK_DIR}/target" commit -m "Sync cc-super runtime from labs-cc-dispatch@${SOURCE_SHA}" >/dev/null
+git -C "${WORK_DIR}/target" commit -m "Sync cc-super runtime from cc-dispatch-works@${SOURCE_SHA}" >/dev/null
 git -C "${WORK_DIR}/target" push -u origin main
 echo "[sync-cc-super] Synced ${TARGET_REPO} from ${SOURCE_SHA}."

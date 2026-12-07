@@ -1,5 +1,5 @@
 /**
- * Read-only GitHub `super-docs` Markdown Indexer & Content Fetcher for CC Dispatch.
+ * Read-only GitHub `super-docs` Markdown Indexer & Content Fetcher for CC Dispatch Works.
  *
  * Capabilities:
  *  1. listFleetWorkerDocs(env)           — Lists all `.md` files across:
@@ -393,12 +393,12 @@ export async function commitFilesToSuperDocs(env = {}, files = [], { message = '
   const token = resolveDocsWriteToken(env);
   const candidates = resolveDocsRepoCandidates(env);
   if (!token) {
-    const err = new Error('SUPER_DOCS_RW_TOKEN is not configured on CC Dispatch.');
+    const err = new Error('SUPER_DOCS_RW_TOKEN is not configured on CC Dispatch Works.');
     err.status = 503;
     throw err;
   }
   if (!candidates.length) {
-    const err = new Error('SUPER_DOCS_REPO is not configured on CC Dispatch.');
+    const err = new Error('SUPER_DOCS_REPO is not configured on CC Dispatch Works.');
     err.status = 503;
     throw err;
   }
