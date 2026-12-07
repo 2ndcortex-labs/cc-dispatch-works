@@ -1,12 +1,12 @@
 # cc-super
 
-Lightweight, read-only runtime workspace for **Super** (Superintendent) sessions (Antigravity & Codex) that stand up **Projects** (`northstar.md`, `manifesto.md`, `geometry.md`), configure per-Crew **Charters**, **Super-side context**, and **tooling secret stores**, and lead isolated Railway Claude Code **Crews** (`🚧 Roadwork` or `🔧 Utility`) across a **Roster**.
+Lightweight, read-only runtime workspace for **Super** (Superintendent) sessions (Antigravity, Codex, & Claude Code) that stand up **Projects** (`northstar.md`, `manifesto.md`, `geometry.md`), configure per-Crew **Charters**, **Super-side context**, and **tooling secret stores**, and lead isolated Railway Claude Code **Crews** (`🚧 Roadwork` or `🔧 Utility`) across a **Roster**.
 
 > **Do not edit this repository directly.** It is automatically synced from `2ndcortex-labs/labs-cc-dispatch`.
 
 ## Quick Start
 
-1. Clone this repo once on your machine (or open it in Codex / Antigravity).
+1. Clone this repo once on your machine (or open it in Antigravity, Codex, or Claude Code — `CLAUDE.md` imports `AGENTS.md` and `.claude/skills` links to `.agents/skills`).
 2. Run preflight once on a fresh machine:
    ```bash
    ./scripts/super-preflight.sh --roster <roster> --gcp-project <gcp-project-id> --slug <crew-slug>
