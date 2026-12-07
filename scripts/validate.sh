@@ -2880,6 +2880,8 @@ printf '%s' "${SYNC_DRY_OUT}" | grep -Fq "roadwork-engagement.md" || { echo "ERR
 printf '%s' "${SYNC_DRY_OUT}" | grep -Fq "scripts/crew-secrets.sh" || { echo "ERROR: sync-cc-super.sh did not stage crew-secrets.sh" >&2; exit 1; }
 printf '%s' "${SYNC_DRY_OUT}" | grep -Fq "CLAUDE.md" || { echo "ERROR: sync-cc-super.sh did not stage CLAUDE.md shim" >&2; exit 1; }
 printf '%s' "${SYNC_DRY_OUT}" | grep -Fq ".claude/skills" || { echo "ERROR: sync-cc-super.sh did not stage .claude/skills symlink" >&2; exit 1; }
+printf '%s' "${SYNC_DRY_OUT}" | grep -Fq "voice-standup/README.md" || { echo "ERROR: sync-cc-super.sh did not stage voice-standup/README.md" >&2; exit 1; }
+printf '%s' "${SYNC_DRY_OUT}" | grep -Fq "voice-standup/SKILL.md" || { echo "ERROR: sync-cc-super.sh did not stage voice-standup/SKILL.md" >&2; exit 1; }
 echo "Super doc-creation skills & sync-cc-super.sh dry-run passed!"
 
 echo "27. Testing Per-Crew Tooling Secret Stores (crew-secrets.sh, gateway /secrets/sync, 0600 env, reserved-key guard & Railway sync)..."

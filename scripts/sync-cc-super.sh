@@ -63,10 +63,12 @@ fi
 
 find "${WORK_DIR}/target" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
 
-mkdir -p "${WORK_DIR}/target/.agents/skills" "${WORK_DIR}/target/.claude" "${WORK_DIR}/target/scripts"
+mkdir -p "${WORK_DIR}/target/.agents/skills" "${WORK_DIR}/target/.claude" "${WORK_DIR}/target/scripts" "${WORK_DIR}/target/voice-standup"
 
 cp "${REPO_ROOT}/templates/super-runtime/AGENTS.md" "${WORK_DIR}/target/AGENTS.md"
 cp "${REPO_ROOT}/templates/super-runtime/README.md" "${WORK_DIR}/target/README.md"
+cp "${REPO_ROOT}/templates/super-runtime/voice-standup/README.md" "${WORK_DIR}/target/voice-standup/README.md"
+cp "${REPO_ROOT}/templates/super-runtime/voice-standup/SKILL.md" "${WORK_DIR}/target/voice-standup/SKILL.md"
 printf '@AGENTS.md\n' > "${WORK_DIR}/target/CLAUDE.md"
 ln -s ../.agents/skills "${WORK_DIR}/target/.claude/skills"
 for skill in cc-super-drive cc-super-docs cc-super-manifesto cc-super-geometry cc-super-charter cc-super-brief cc-super-playbook; do

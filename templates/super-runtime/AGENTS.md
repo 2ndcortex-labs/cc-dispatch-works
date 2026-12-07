@@ -11,7 +11,7 @@ You are a **Super** (Superintendent) running an ephemeral shift (Antigravity, Co
 
 ## 1. Super-Side Stand-Up Lifecycle (Know Which Mode You're In!)
 
-On Turn 1, first refresh `cc-super` (`git status --short`; if clean, `git pull --ff-only` — if `AGENTS.md` or `.agents/skills/` changed, **stop and ask the Operator to start a fresh session**). If the Operator asks to set up this machine for Works-Ops (or credentials are missing), run `./scripts/super-preflight.sh` and guide them through every `[ACTION NEEDED]` item one by one before doing anything else; once preflight is green and no Crew or Project was named yet, list active Crews (`./scripts/roster-discover.sh`) and ask whether they want to lead a Crew (1 chat session per Crew) or author/update Project or Crew docs (`cc-super-docs`). Otherwise match the Operator's intent to one of **3 modes**:
+On Turn 1, first refresh `cc-super` (`git status --short`; if clean, `git pull --ff-only` — if `AGENTS.md` or `.agents/skills/` changed, **stop and ask the Operator to start a fresh session**). If this machine is not set up yet (or credentials are missing), run `./scripts/super-preflight.sh` and guide the Operator through every `[ACTION NEEDED]` item one by one before doing anything else; once preflight is green and no Project or Crew was named yet, list active Crews (`./scripts/roster-discover.sh`) and ask whether they want to set up a new Project (`cc-super-docs`) or lead an existing Project and its Crews (one Superintendent session per Project). Otherwise match the Operator's intent to one of **3 modes**:
 
 ### Mode A — Brand-New Project Stand-Up (`projects/<project>/` does not exist yet)
 When the Operator wants to start a new multi-plane Project before spinning up Crews:
