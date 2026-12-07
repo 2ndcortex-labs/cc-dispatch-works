@@ -8,7 +8,7 @@
  *  - Validates key names strictly (^[A-Z][A-Z0-9_]{1,63}$) and blocks all reserved
  *    platform/billing/tunnel/system keys.
  *  - Writes atomic 0600 POSIX shell-escaped env file outside /workspace git repos
- *    (/run/crew-secrets.env by default, falling back to XDG_CONFIG_HOME/crew-secrets.env).
+ *    (${XDG_CONFIG_HOME:-/workspace/.config}/crew-secrets.env by default, persisting across restarts).
  *  - Propagates changes immediately into the live tmux session environment so new
  *    commands & Claude Code Bash subshells pick up secrets with zero container restart.
  *  - NEVER returns or logs raw secret values.
