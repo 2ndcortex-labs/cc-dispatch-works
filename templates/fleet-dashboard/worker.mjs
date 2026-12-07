@@ -16,18 +16,23 @@ import {
   RETENTION_DAYS,
   claimNextWorkOrder,
   clearExternalWaitById,
+  createSpark,
   createWorkOrder,
   getFleetExternalWaitsSummary,
   getFleetOrderbookSummary,
+  getSparksInboxCount,
   getStagedDocBundle,
   listExternalWaits,
   listProgressUpdates,
+  listSparks,
   listStagedDocBundles,
   listWorkOrders,
   parseSuperDocsBundle,
   pruneExpiredRecords,
   recordProgressUpdate,
+  routeSparkToWorkOrder,
   stageDocBundle,
+  updateSpark,
   updateStagedDocBundleStatus,
   updateWorkOrder,
   upsertExternalWait,
@@ -154,6 +159,14 @@ function extractBearerToken(request) {
 
 async function isValidIngestBearer(request, env) {
   const expected = String(env.ORDERBOOK_INGEST_TOKEN || '').trim();
+  if (!expected) return false;
+  const token = extractBearerToken(request);
+  if (!token) return false;
+  return timingSafeEqualStr(token, expected);
+}
+
+async function isValidSparksIngestBearer(request, env) {
+  const expected = String(env.SPARKS_INGEST_TOKEN || env.ORDERBOOK_INGEST_TOKEN || '').trim();
   if (!expected) return false;
   const token = extractBearerToken(request);
   if (!token) return false;
@@ -479,11 +492,12 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
   }
 
   try {
-    const [tunnels, obSummary, waitsSummary, pendingBundles, rwUsage, docsSummary] = await Promise.all([
+    const [tunnels, obSummary, waitsSummary, pendingBundles, sparksInboxCount, rwUsage, docsSummary] = await Promise.all([
       listWorkerTunnels(env),
       env.DB ? getFleetOrderbookSummary(env.DB).catch(() => ({ byWorker: new Map(), totalQueued: 0, totalActive: 0 })) : Promise.resolve({ byWorker: new Map(), totalQueued: 0, totalActive: 0 }),
       env.DB ? getFleetExternalWaitsSummary(env.DB).catch(() => ({ byWorker: new Map(), totalOpen: 0 })) : Promise.resolve({ byWorker: new Map(), totalOpen: 0 }),
       env.DB ? listStagedDocBundles(env.DB, { status: 'pending', limit: 20, includeContent: false }).catch(() => []) : Promise.resolve([]),
+      env.DB ? getSparksInboxCount(env.DB).catch(() => 0) : Promise.resolve(0),
       env.RAILWAY_API_TOKEN
         ? getFleetRailwayUsage(env, { forceFresh }).catch((err) => ({ enabled: true, error: err instanceof Error ? err.message : String(err), bySlug: {} }))
         : Promise.resolve({ enabled: false, error: '', bySlug: {} }),
@@ -594,6 +608,10 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
         totalQueued: obSummary.totalQueued,
         totalActive: obSummary.totalActive,
         retentionDays: RETENTION_DAYS,
+      },
+      sparks: {
+        enabled: Boolean(env.DB),
+        inboxCount: sparksInboxCount,
       },
       fleetPlan: {
         claude: fleetClaudePlan,
@@ -1132,6 +1150,429 @@ function renderStandupImportHtml(env) {
 
     document.getElementById('refresh-bundles-btn').addEventListener('click', loadBundles);
     loadBundles();
+  </script>
+</body>
+</html>`;
+}
+
+function renderSparksHtml(env) {
+  const domain = cleanDomain(env.CF_DOMAIN) || 'mytunnels.fyi';
+  const org = String(env.ROSTER_NAME || env.ORG_NAME || '').trim();
+  const hasIngestToken = Boolean(String(env.SPARKS_INGEST_TOKEN || env.ORDERBOOK_INGEST_TOKEN || '').trim());
+  const ingestUrl = `https://cc-dispatch-works.${domain}/api/sparks/ingest`;
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sparks — CC Dispatch Works${org ? ` (${escapeHtml(org)})` : ''}</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #121722;
+      --panel-2: #181f2e;
+      --border: #253047;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --blue: #3b82f6;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 16px;
+      line-height: 1.45;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 8px; }
+    .sub { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 4px; color: var(--muted); font-size: 12px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--panel-2);
+      font-size: 12px; color: var(--text);
+    }
+    a.btn, button {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 12px; font-size: 13px; font-weight: 600;
+      cursor: pointer; text-decoration: none;
+    }
+    button:hover, a.btn:hover { border-color: #3b4b6b; }
+    button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    button.primary:hover { background: #1d4ed8; }
+    button.subtle { background: transparent; color: var(--muted); font-weight: 500; padding: 6px 9px; font-size: 12px; }
+    button.subtle:hover { color: var(--text); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px; margin-bottom: 14px;
+    }
+    .add-grid {
+      display: grid; grid-template-columns: 1fr auto; gap: 8px;
+    }
+    .add-extra {
+      display: grid; grid-template-columns: 1fr 220px; gap: 8px; margin-top: 8px;
+    }
+    input, select, textarea {
+      background: #090c12; color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 10px; font-size: 13px; font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--blue); }
+    .tabs {
+      display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+      justify-content: space-between; margin-bottom: 10px;
+    }
+    .tab-group { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab.active { background: #1e3a8a; border-color: #3b82f6; color: #fff; }
+    .banner {
+      display: none; padding: 9px 12px; border-radius: 9px;
+      margin-bottom: 12px; font-size: 13px; border: 1px solid var(--border);
+    }
+    .banner.show { display: block; }
+    .banner.ok { background: #052e16; border-color: #16a34a; color: #bbf7d0; }
+    .banner.err { background: #450a0a; border-color: #dc2626; color: #fecaca; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td {
+      text-align: left; padding: 11px 10px;
+      border-bottom: 1px solid var(--border); vertical-align: top;
+    }
+    th {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--muted); font-weight: 600;
+    }
+    tr:last-child td { border-bottom: none; }
+    .spark-title { font-weight: 600; font-size: 14px; color: var(--text); }
+    .spark-notes { color: #b7c2d0; font-size: 13px; margin-top: 4px; white-space: pre-wrap; }
+    .spark-meta {
+      display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+      margin-top: 6px; font-size: 11px; color: var(--muted);
+    }
+    .tag {
+      padding: 1px 7px; border-radius: 999px;
+      background: #1e293b; border: 1px solid #334155; color: #cbd5e1; font-size: 11px;
+    }
+    .route-col { width: 340px; min-width: 260px; }
+    .route-box { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .route-box select.crew-select { flex: 1; min-width: 145px; }
+    .route-box select.prio-select { width: 66px; padding: 8px 6px; }
+    .routed-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px;
+      background: #052e16; border: 1px solid #16a34a; color: #86efac;
+      font-size: 12px; font-weight: 600;
+    }
+    .empty { text-align: center; padding: 28px 12px; color: var(--muted); font-size: 13px; }
+    .webhook-box {
+      font-size: 12px; color: var(--muted);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .webhook-box code {
+      display: block; background: #090c12; border: 1px solid var(--border);
+      border-radius: 8px; padding: 9px 11px; color: #cbd5e1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; overflow-x: auto; white-space: pre;
+    }
+    @media (max-width: 720px) {
+      .add-grid, .add-extra { grid-template-columns: 1fr; }
+      .route-col { width: auto; min-width: 220px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>⚡ Sparks</h1>
+        <div class="sub">
+          ${org ? `<span class="pill">Works: ${escapeHtml(org)}</span>` : ''}
+          <span class="pill" id="sparks-counts-pill">Loading...</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <a class="btn" href="/">← Dashboard</a>
+        <button id="refresh-sparks-btn" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <div id="banner" class="banner" role="status"></div>
+
+    <section class="card">
+      <form id="add-spark-form">
+        <div class="add-grid">
+          <input id="spark-title" type="text" required placeholder="Capture a spark / idea..." autocomplete="off" />
+          <button type="submit" class="primary">+ Add Spark</button>
+        </div>
+        <div class="add-extra">
+          <input id="spark-notes" type="text" placeholder="Optional notes or link..." autocomplete="off" />
+          <input id="spark-tags" type="text" placeholder="Optional tags (comma-separated)" autocomplete="off" />
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="tabs">
+        <div class="tab-group">
+          <button type="button" class="tab active" data-tab="inbox">Inbox <span id="cnt-inbox"></span></button>
+          <button type="button" class="tab" data-tab="routed">Routed <span id="cnt-routed"></span></button>
+          <button type="button" class="tab" data-tab="archived">Archived <span id="cnt-archived"></span></button>
+          <button type="button" class="tab" data-tab="all">All</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Spark</th>
+              <th class="route-col">Route to Project / Crew</th>
+            </tr>
+          </thead>
+          <tbody id="sparks-tbody">
+            <tr><td colspan="2" class="empty">Loading sparks...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card webhook-box">
+      <div><strong>Ingest Webhook</strong> (${hasIngestToken ? 'Bearer token active' : 'Set <code>SCL_ORDERBOOK_INGEST_TOKEN</code> + path-scoped CF Access Bypass on <code>/api/sparks/ingest</code>'})</div>
+      <code>curl -X POST ${escapeHtml(ingestUrl)} \\
+  -H "Authorization: Bearer &lt;INGEST_TOKEN&gt;" \\
+  -H "Content-Type: application/json" \\
+  -d '{"title":"Add keyboard shortcuts","notes":"j/k navigation","source":"shortcut"}'</code>
+    </section>
+  </div>
+
+  <script>
+    const tbody = document.getElementById('sparks-tbody');
+    const bannerEl = document.getElementById('banner');
+    const countsPill = document.getElementById('sparks-counts-pill');
+    const addForm = document.getElementById('add-spark-form');
+    let activeTab = 'inbox';
+    let crewOptions = [];
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function showBanner(cls, msg) {
+      bannerEl.className = 'banner show ' + cls;
+      bannerEl.textContent = msg;
+      clearTimeout(showBanner._t);
+      showBanner._t = setTimeout(() => { bannerEl.classList.remove('show'); }, 4500);
+    }
+    function fmtAgo(iso) {
+      if (!iso) return '';
+      const sec = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
+      if (sec < 60) return sec + 's ago';
+      if (sec < 3600) return Math.floor(sec / 60) + 'm ago';
+      if (sec < 86400) return Math.floor(sec / 3600) + 'h ago';
+      return Math.floor(sec / 86400) + 'd ago';
+    }
+
+    async function loadCrews() {
+      try {
+        const res = await fetch('/api/fleet', { headers: { 'X-Requested-With': 'fetch' } });
+        const data = await res.json();
+        const workers = Array.isArray(data.workers) ? data.workers : [];
+        crewOptions = workers.map((w) => ({
+          slug: w.slug,
+          label: (w.project ? (w.project + ' / ' + w.slug) : w.slug) + (w.online ? '' : ' (offline)'),
+        }));
+      } catch {
+        crewOptions = [];
+      }
+    }
+
+    function renderCrewSelect(sparkId) {
+      if (!crewOptions.length) {
+        return '<input type="text" class="crew-select" data-spark-crew="' + esc(sparkId) + '" placeholder="crew-slug" style="flex:1;min-width:130px" />';
+      }
+      const opts = '<option value="">Select project / crew...</option>' +
+        crewOptions.map((c) => '<option value="' + esc(c.slug) + '">' + esc(c.label) + '</option>').join('');
+      return '<select class="crew-select" data-spark-crew="' + esc(sparkId) + '">' + opts + '</select>';
+    }
+
+    async function loadSparks() {
+      tbody.innerHTML = '<tr><td colspan="2" class="empty">Loading...</td></tr>';
+      try {
+        const res = await fetch('/api/sparks?status=' + encodeURIComponent(activeTab) + '&limit=150', {
+          headers: { 'X-Requested-With': 'fetch' },
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to load sparks');
+        const c = data.counts || { inbox: 0, routed: 0, archived: 0, total: 0 };
+        countsPill.textContent = c.inbox + ' inbox · ' + c.routed + ' routed · ' + c.archived + ' archived';
+        document.getElementById('cnt-inbox').textContent = c.inbox ? '(' + c.inbox + ')' : '';
+        document.getElementById('cnt-routed').textContent = c.routed ? '(' + c.routed + ')' : '';
+        document.getElementById('cnt-archived').textContent = c.archived ? '(' + c.archived + ')' : '';
+
+        const items = data.sparks || [];
+        if (!items.length) {
+          tbody.innerHTML = '<tr><td colspan="2" class="empty">No sparks in ' + esc(activeTab) + '.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = items.map((s) => {
+          const tagsHtml = (s.tags || '').split(',').map((t) => t.trim()).filter(Boolean)
+            .map((t) => '<span class="tag">' + esc(t) + '</span>').join('');
+          let actionHtml = '';
+          if (s.status === 'routed') {
+            actionHtml =
+              '<div class="route-box">' +
+                '<span class="routed-pill">✓ ' + esc(s.routed_worker_slug) + ' · ' + esc(s.routed_order_id) + '</span>' +
+              '</div>';
+          } else if (s.status === 'archived') {
+            actionHtml =
+              '<div class="route-box">' +
+                '<button type="button" class="subtle" data-spark-status="inbox" data-spark-id="' + esc(s.id) + '">Restore to Inbox</button>' +
+              '</div>';
+          } else {
+            actionHtml =
+              '<div class="route-box">' +
+                renderCrewSelect(s.id) +
+                '<select class="prio-select" data-spark-prio="' + esc(s.id) + '" title="Priority">' +
+                  '<option value="0">P0</option>' +
+                  '<option value="1">P1</option>' +
+                  '<option value="2" selected>P2</option>' +
+                  '<option value="3">P3</option>' +
+                '</select>' +
+                '<button type="button" class="primary" data-route-spark="' + esc(s.id) + '">Route</button>' +
+                '<button type="button" class="subtle" data-spark-status="archived" data-spark-id="' + esc(s.id) + '" title="Archive">✕</button>' +
+              '</div>';
+          }
+          return '<tr>' +
+            '<td>' +
+              '<div class="spark-title">' + esc(s.title) + '</div>' +
+              (s.notes ? '<div class="spark-notes">' + esc(s.notes) + '</div>' : '') +
+              '<div class="spark-meta">' +
+                '<code>' + esc(s.id) + '</code>' +
+                '<span class="tag">' + esc(s.source || 'manual') + '</span>' +
+                tagsHtml +
+                '<span>' + fmtAgo(s.created_at) + '</span>' +
+              '</div>' +
+            '</td>' +
+            '<td class="route-col">' + actionHtml + '</td>' +
+          '</tr>';
+        }).join('');
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="2" class="empty">Error: ' + esc(err.message || err) + '</td></tr>';
+      }
+    }
+
+    document.querySelectorAll('.tab[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeTab = btn.dataset.tab;
+        document.querySelectorAll('.tab[data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+        loadSparks();
+      });
+    });
+
+    addForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = document.getElementById('spark-title').value.trim();
+      const notes = document.getElementById('spark-notes').value.trim();
+      const tags = document.getElementById('spark-tags').value.trim();
+      if (!title) return;
+      const res = await fetch('/api/sparks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+        body: JSON.stringify({ title, notes, tags, source: 'dashboard' }),
+      });
+      const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
+      if (!res.ok || !data.ok) {
+        showBanner('err', data.error || 'Failed to add spark');
+        return;
+      }
+      addForm.reset();
+      showBanner('ok', 'Captured spark ' + data.spark.id);
+      if (activeTab !== 'inbox' && activeTab !== 'all') {
+        activeTab = 'inbox';
+        document.querySelectorAll('.tab[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'inbox'));
+      }
+      await loadSparks();
+    });
+
+    tbody.addEventListener('click', async (e) => {
+      const routeBtn = e.target.closest('button[data-route-spark]');
+      if (routeBtn) {
+        const id = routeBtn.dataset.routeSpark;
+        const crewEl = tbody.querySelector('[data-spark-crew="' + id + '"]');
+        const prioEl = tbody.querySelector('[data-spark-prio="' + id + '"]');
+        const worker_slug = (crewEl ? crewEl.value : '').trim().toLowerCase();
+        const priority = prioEl ? Number(prioEl.value) : 2;
+        if (!worker_slug) {
+          showBanner('err', 'Pick a target project / crew from the dropdown first.');
+          if (crewEl) crewEl.focus();
+          return;
+        }
+        routeBtn.disabled = true;
+        try {
+          const res = await fetch('/api/sparks/' + encodeURIComponent(id) + '/route', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({ worker_slug, priority }),
+          });
+          const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
+          if (!res.ok || !data.ok) {
+            showBanner('err', data.error || 'Failed to route spark');
+            return;
+          }
+          showBanner('ok', 'Routed ' + id + ' → ' + data.order.worker_slug + ' (' + data.order.id + ')');
+          await loadSparks();
+        } finally {
+          routeBtn.disabled = false;
+        }
+        return;
+      }
+      const statusBtn = e.target.closest('button[data-spark-status]');
+      if (statusBtn) {
+        statusBtn.disabled = true;
+        try {
+          const res = await fetch('/api/sparks/' + encodeURIComponent(statusBtn.dataset.sparkId), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({ status: statusBtn.dataset.sparkStatus }),
+          });
+          const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
+          if (!res.ok || !data.ok) {
+            showBanner('err', data.error || 'Failed to update spark');
+            return;
+          }
+          await loadSparks();
+        } finally {
+          statusBtn.disabled = false;
+        }
+      }
+    });
+
+    document.getElementById('refresh-sparks-btn').addEventListener('click', async () => {
+      await loadCrews();
+      await loadSparks();
+    });
+
+    (async () => {
+      await loadCrews();
+      await loadSparks();
+    })();
   </script>
 </body>
 </html>`;
@@ -1891,7 +2332,8 @@ function renderDashboardHtml(env) {
       </div>
       <div class="controls">
         <button id="open-new-worker-btn" class="primary" type="button" data-tip="Provision a new isolated Crew (Cloudflare Tunnel + Railway project + /workspace volume) directly from Dispatch.">+ New Crew</button>
-        <a id="standup-import-link" href="/import" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Paste a Gemini Live stand-up bundle from your phone to save or stage docs for Super.">🎙️ Stand-Up</a>
+        <a id="sparks-link" href="/sparks" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Capture and triage Sparks (ideas) and route them as Work Orders to any Crew.">⚡ Sparks</a>
+        <a id="standup-import-link" href="/import" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Paste a Voice Stand-Up bundle from your phone to save or stage docs for Super.">🎙️ Stand-Up</a>
         <button id="open-new-order-btn" type="button">+ New Order</button>
         <button id="open-orderbook-btn" type="button">📋 Orderbook &amp; Progress</button>
         <button id="alerts-toggle-btn" class="alert-btn" type="button" title="Desktop notifications & subtle chime for Operator Feedback or Stale Orders">🔕 Alerts</button>
@@ -2575,6 +3017,13 @@ function renderDashboardHtml(env) {
       if (fob.enabled) {
         fleetOrdersEl.style.display = 'inline-flex';
         fleetOrdersEl.textContent = 'Orders: ' + (fob.totalActive || 0) + ' active · ' + (fob.totalQueued || 0) + ' queued';
+      }
+      const sparksLinkEl = document.getElementById('sparks-link');
+      if (sparksLinkEl) {
+        const sparkCnt = Number(data.sparks?.inboxCount || 0);
+        sparksLinkEl.textContent = sparkCnt > 0 ? ('⚡ Sparks (' + sparkCnt + ')') : '⚡ Sparks';
+        sparksLinkEl.style.borderColor = sparkCnt > 0 ? 'rgba(59,130,246,0.7)' : '';
+        sparksLinkEl.style.color = sparkCnt > 0 ? '#93c5fd' : '';
       }
       const standupLinkEl = document.getElementById('standup-import-link');
       if (standupLinkEl) {
@@ -3919,6 +4368,99 @@ export default {
           ...SECURITY_HEADERS,
         },
       });
+    }
+
+    if (request.method === 'GET' && url.pathname === '/sparks') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      return new Response(renderSparksHtml(env), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
+
+    // Public-internet write-only Sparks webhook (safe for a path-scoped Cloudflare Access Bypass —
+    // ignores CF Access headers and strictly requires SPARKS_INGEST_TOKEN or ORDERBOOK_INGEST_TOKEN).
+    if (url.pathname === '/api/sparks/ingest' && request.method === 'POST') {
+      if (!String(env.SPARKS_INGEST_TOKEN || env.ORDERBOOK_INGEST_TOKEN || '').trim()) {
+        return jsonResponse({ ok: false, error: 'ORDERBOOK_INGEST_TOKEN (or SPARKS_INGEST_TOKEN) is not configured' }, 503);
+      }
+      if (!(await isValidSparksIngestBearer(request, env))) {
+        return jsonResponse({ ok: false, error: 'Forbidden: Valid ingest Bearer token required.' }, 403);
+      }
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const res = await createSpark(env.DB, { ...body, source: body.source || 'webhook' });
+        return jsonResponse({ ok: true, ...res }, res.created ? 201 : 200);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    }
+
+    if (url.pathname === '/api/sparks' && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const res = await listSparks(env.DB, {
+        status: url.searchParams.get('status') || 'inbox',
+        limit: url.searchParams.get('limit') || '100',
+      });
+      return jsonResponse({ ok: true, ...res });
+    }
+
+    if (url.pathname === '/api/sparks' && request.method === 'POST') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const res = await createSpark(env.DB, { ...body, source: body.source || auth.actor });
+        return jsonResponse({ ok: true, ...res }, res.created ? 201 : 200);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    }
+
+    const sparkRouteMatch = url.pathname.match(/^\/api\/sparks\/([a-zA-Z0-9_-]{4,64})\/route$/);
+    if (sparkRouteMatch && request.method === 'POST') {
+      const sparkId = sparkRouteMatch[1];
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const res = await routeSparkToWorkOrder(env.DB, sparkId, {
+          workerSlug: body.worker_slug || body.workerSlug || '',
+          priority: body.priority,
+          title: body.title,
+          notes: body.notes,
+          author: body.author || auth.actor,
+        });
+        if (!res) return jsonResponse({ ok: false, error: 'Spark not found' }, 404);
+        return jsonResponse({ ok: true, ...res }, 201);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    }
+
+    const sparkItemMatch = url.pathname.match(/^\/api\/sparks\/([a-zA-Z0-9_-]{4,64})$/);
+    if (sparkItemMatch && request.method === 'PATCH') {
+      const sparkId = sparkItemMatch[1];
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const spark = await updateSpark(env.DB, sparkId, body);
+        if (!spark) return jsonResponse({ ok: false, error: 'Spark not found' }, 404);
+        return jsonResponse({ ok: true, spark });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
     }
 
     if (url.pathname === '/api/standup/bundles' && request.method === 'POST') {

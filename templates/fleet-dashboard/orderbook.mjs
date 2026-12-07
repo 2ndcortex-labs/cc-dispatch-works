@@ -978,3 +978,200 @@ export async function updateStagedDocBundleStatus(db, id, status, { actor = 'sup
   const refreshed = await db.prepare('SELECT * FROM staged_doc_bundles WHERE id = ?').bind(existing.id).first();
   return formatStagedBundleRow(refreshed, { includeContent: false });
 }
+
+// =============================================================================
+// Sparks (Quick-Capture Ideas Inbox -> Route to Crew Work Orders)
+// =============================================================================
+
+export const VALID_SPARK_STATUSES = new Set(['inbox', 'routed', 'archived']);
+
+function generateSparkId() {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `spk_${hex}`;
+}
+
+function formatSparkRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    notes: row.notes || '',
+    source: row.source || 'manual',
+    tags: row.tags || '',
+    external_ref: row.external_ref || null,
+    status: row.status,
+    routed_worker_slug: row.routed_worker_slug || '',
+    routed_order_id: row.routed_order_id || '',
+    routed_at: row.routed_at || '',
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+export async function createSpark(db, input = {}) {
+  let rawTitle = String(input.title || input.idea || '').trim();
+  let rawNotes = String(input.notes || input.body || input.details || '').trim();
+  // Forgiving shorthand: {"text": "First line title\nOptional extra notes"}
+  if (!rawTitle && typeof input.text === 'string' && input.text.trim()) {
+    const lines = input.text.replace(/\r\n/g, '\n').trim().split('\n');
+    rawTitle = lines[0].trim();
+    const rest = lines.slice(1).join('\n').trim();
+    if (rest && !rawNotes) rawNotes = rest;
+  }
+  const title = redactText(rawTitle, 240);
+  if (!title) {
+    throw new Error('title (or idea/text) is required');
+  }
+  const notes = redactText(rawNotes, 4000);
+  const source = redactText(String(input.source || 'manual').trim(), 80) || 'manual';
+  const rawTags = Array.isArray(input.tags) ? input.tags.join(', ') : String(input.tags || '');
+  const tags = redactText(rawTags.trim(), 200);
+  const externalRef = String(input.external_ref || input.externalRef || '').trim().slice(0, 160);
+  const now = new Date().toISOString();
+
+  if (externalRef) {
+    const existing = await db.prepare(
+      'SELECT * FROM sparks WHERE external_ref = ? LIMIT 1'
+    ).bind(externalRef).first();
+    if (existing) {
+      return { created: false, deduplicated: true, spark: formatSparkRow(existing) };
+    }
+  }
+
+  const id = generateSparkId();
+  await db.prepare(
+    `INSERT INTO sparks (
+      id, title, notes, source, tags, external_ref, status, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, 'inbox', ?, ?)`
+  ).bind(id, title, notes, source, tags, externalRef || null, now, now).run();
+
+  const created = await db.prepare('SELECT * FROM sparks WHERE id = ?').bind(id).first();
+  return { created: true, deduplicated: false, spark: formatSparkRow(created) };
+}
+
+export async function listSparks(db, { status = 'inbox', limit = 100 } = {}) {
+  const lim = Math.min(Math.max(Number.parseInt(String(limit || '100'), 10) || 100, 1), 200);
+  const where = [];
+  const binds = [];
+  if (status && status !== 'all') {
+    const parts = String(status).split(',').map((s) => s.trim()).filter((s) => VALID_SPARK_STATUSES.has(s));
+    if (parts.length === 1) {
+      where.push('status = ?');
+      binds.push(parts[0]);
+    } else if (parts.length > 1) {
+      where.push(`status IN (${parts.map(() => '?').join(', ')})`);
+      binds.push(...parts);
+    }
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const [rowsRes, countsRes] = await Promise.all([
+    db.prepare(
+      `SELECT * FROM sparks ${whereSql} ORDER BY CASE WHEN status = 'inbox' THEN 0 WHEN status = 'routed' THEN 1 ELSE 2 END, created_at DESC LIMIT ?`
+    ).bind(...binds, lim).all(),
+    db.prepare('SELECT status, COUNT(*) AS cnt FROM sparks GROUP BY status').all(),
+  ]);
+  const counts = { inbox: 0, routed: 0, archived: 0, total: 0 };
+  for (const r of (countsRes.results || [])) {
+    const c = Number(r.cnt || 0);
+    if (r.status in counts) counts[r.status] = c;
+    counts.total += c;
+  }
+  return {
+    sparks: (rowsRes.results || []).map(formatSparkRow),
+    counts,
+  };
+}
+
+export async function getSparksInboxCount(db) {
+  const row = await db.prepare("SELECT COUNT(*) AS cnt FROM sparks WHERE status = 'inbox'").first();
+  return Number(row?.cnt || 0);
+}
+
+export async function routeSparkToWorkOrder(db, sparkId, { workerSlug = '', priority = 2, title = '', notes = '', author = 'operator' } = {}) {
+  const existing = await db.prepare('SELECT * FROM sparks WHERE id = ? LIMIT 1').bind(String(sparkId || '').trim()).first();
+  if (!existing) return null;
+
+  const targetSlug = String(workerSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(targetSlug)) {
+    throw new Error('Invalid worker_slug (must be lowercase alphanumeric with hyphens)');
+  }
+
+  const finalTitle = redactText(String(title || '').trim() || existing.title, 240);
+  const finalNotes = notes !== undefined && String(notes).trim() !== ''
+    ? redactText(String(notes).trim(), 4000)
+    : (existing.notes || '');
+
+  const payload = {
+    spark_id: existing.id,
+    source: existing.source || 'manual',
+  };
+  if (existing.tags) payload.tags = existing.tags;
+  if (finalNotes) payload.notes = finalNotes;
+
+  const orderRes = await createWorkOrder(db, {
+    worker_slug: targetSlug,
+    title: finalTitle,
+    priority,
+    external_ref: `spark:${existing.id}`,
+    payload,
+  });
+
+  if (orderRes.created && orderRes.order) {
+    await recordProgressUpdate(db, targetSlug, {
+      order_id: orderRes.order.id,
+      phase: 'queued',
+      summary: `Routed spark ${existing.id}: ${finalTitle}`,
+      author: String(author || 'operator').slice(0, 80),
+    });
+  }
+
+  const now = new Date().toISOString();
+  await db.prepare(
+    `UPDATE sparks
+     SET status = 'routed', title = ?, notes = ?, routed_worker_slug = ?, routed_order_id = ?, routed_at = ?, updated_at = ?
+     WHERE id = ?`
+  ).bind(finalTitle, finalNotes, targetSlug, orderRes.order.id, now, now, existing.id).run();
+
+  const refreshed = await db.prepare('SELECT * FROM sparks WHERE id = ?').bind(existing.id).first();
+  return {
+    spark: formatSparkRow(refreshed),
+    order: orderRes.order,
+    deduplicated: orderRes.deduplicated,
+  };
+}
+
+export async function updateSpark(db, sparkId, updates = {}) {
+  const existing = await db.prepare('SELECT * FROM sparks WHERE id = ? LIMIT 1').bind(String(sparkId || '').trim()).first();
+  if (!existing) return null;
+
+  let nextStatus = existing.status;
+  if (typeof updates.status === 'string' && updates.status.trim()) {
+    const s = updates.status.trim();
+    if (!VALID_SPARK_STATUSES.has(s)) {
+      throw new Error(`Invalid spark status '${s}'`);
+    }
+    nextStatus = s;
+  }
+  const nextTitle = updates.title !== undefined
+    ? redactText(String(updates.title || '').trim(), 240)
+    : existing.title;
+  if (!nextTitle) throw new Error('Spark title cannot be empty');
+  const nextNotes = updates.notes !== undefined
+    ? redactText(String(updates.notes || '').trim(), 4000)
+    : existing.notes;
+  const nextTags = updates.tags !== undefined
+    ? redactText(Array.isArray(updates.tags) ? updates.tags.join(', ') : String(updates.tags || '').trim(), 200)
+    : existing.tags;
+
+  const now = new Date().toISOString();
+  await db.prepare(
+    `UPDATE sparks
+     SET title = ?, notes = ?, tags = ?, status = ?, updated_at = ?
+     WHERE id = ?`
+  ).bind(nextTitle, nextNotes, nextTags, nextStatus, now, existing.id).run();
+
+  const refreshed = await db.prepare('SELECT * FROM sparks WHERE id = ?').bind(existing.id).first();
+  return formatSparkRow(refreshed);
+}
