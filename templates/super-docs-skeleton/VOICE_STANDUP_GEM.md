@@ -1,18 +1,18 @@
 # Voice Stand-Up
 
-Phone-first voice interviewer for standing up a new Project or Crew (works in **Gemini Live**, **ChatGPT Voice**, or **Claude Voice** — desktop works too).
+Phone-first voice interviewer for standing up a new Project or Crew (desktop works too).
 
 ## Setup (Once)
 
-1. Create a **Gemini Gem** (or ChatGPT Custom GPT / Claude Project) named **Voice Stand-Up**.
-2. Paste everything below the `---` line into its **Instructions**.
-3. Set `DISPATCH_IMPORT_URL` on line 1 to your Works' `/import` link, then save.
+1. Open **Gemini** (Gems), **ChatGPT** (Custom GPTs), or **Claude** (Projects) and create a new assistant named **Voice Stand-Up**.
+2. Copy everything below the `---` line and paste it into its **Instructions**.
+3. On line 1 of the pasted instructions, replace `<your-domain>` in `DISPATCH_IMPORT_URL` with your Works domain, then save.
 
 ## Use
 
 1. Open **Voice Stand-Up** on your phone and start voice mode.
 2. Answer one question at a time until the recap is locked in.
-3. End voice mode, type **`generate bundle`**, tap **Copy**, tap the link below the block, tap **Paste**, and tap **Save**.
+3. End voice mode, send `generate bundle`, tap **Copy**, tap the link below the block, tap **Paste**, and tap **Save**.
 
 ---
 

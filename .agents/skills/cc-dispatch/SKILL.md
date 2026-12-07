@@ -12,22 +12,27 @@ First check if multiple Works profiles are configured (`./scripts/org-profile.sh
 - If **multiple Works profiles** exist and `SCL_ORG` is not already set (or named in the user's message), ask the user **which Works** they are working in alongside the 3 workflow options below (and `export SCL_ORG="<works>"` once chosen).
 - If **1 Works profile** exists, `scripts/load-env.sh` auto-selects it automatically.
 
-When this skill is invoked (or when a session starts without an explicit `<project-slug>` command), **immediately ask the user which of the 3 operational workflows they want to run**:
+When this skill is invoked (or when a session starts without an explicit `<project-slug>` command), **immediately ask the user which operational workflow they want to run**:
 
 > **How would you like to proceed in this session?**
-> 1. **Lead an Existing Crew (`lead <crew-slug>`)** — Assign this Super shift to an existing isolated Railway Claude Code crew (`cc-<crew-slug>` / `rw-<crew-slug>`) and interactively lead Claude Code, shell, or file tasks over its Cloudflare Tunnel. *(Use 1 separate chat thread per crew.)*
-> 2. **Bootstrap a New Isolated Crew (`bootstrap <crew-slug>`)** — Provision a new Cloudflare Tunnel (`cc-<crew-slug>`), DNS CNAMEs, and standalone Railway crew (`Roadwork` or `Utility`) with its own persistent `/workspace` volume, then assign this shift to it. *(Roadwork crews require a `nexus-<crew-slug>` GitHub repository for first-run initialization.)*
+> 1. **Stand Up or Rotate a Works (`cc-dispatch-org-setup`)** — Create a brand-new isolated Works (GCP Secret Manager vault, Cloudflare domain, GitHub `super-docs`, and Dispatch board) or rotate credentials for an existing Works.
+> 2. **Bootstrap a New Isolated Crew (`bootstrap <crew-slug>`)** — Provision a new Cloudflare Tunnel (`cc-<crew-slug>`), DNS CNAMEs, and standalone Railway crew (`Roadwork` or `Utility`) with its own persistent `/workspace` volume. *(Roadwork crews require a `nexus-<crew-slug>` GitHub repository for first-run initialization.)*
 > 3. **Works Crew Discovery (`list`)** — *(Dispatch view)* Query CC Dispatch (`./scripts/roster-discover.sh`) to list all active `cc-<crew-slug>` / `rw-<crew-slug>` crews in this Works and check their live status and queued orders.
+> 4. **Lead an Existing Crew (`lead <crew-slug>`)** — Attach to an existing isolated Railway Claude Code crew (`cc-<crew-slug>` / `rw-<crew-slug>`) and interactively lead Claude Code, shell, or file tasks over its Cloudflare Tunnel. *(Use 1 separate chat thread per crew.)*
 >
-> *(Need to set up or rotate a Works' Dispatch environment & Secret Manager? Run **`cc-dispatch-org-setup`**.)*
->
-> *Reply with **1**, **2**, or **3** (plus `<crew-slug>` if choosing **1** or **2**).*
+> *Reply with **1**, **2**, **3**, or **4** (plus `<crew-slug>` if choosing **2** or **4**).*
 
-*(If the user already provided their choice or `<project-slug>` in the same message that triggered this skill, skip the prompt and proceed directly to the matching option below.)*
+*(If the user already provided their choice or `<project-slug>` in the same message that triggered this skill, skip the prompt and proceed directly to the matching option below. For Option 1, read and follow `.agents/skills/cc-dispatch-org-setup/SKILL.md`.)*
 
 ---
 
-## Pre-Check (Run Before Executing Options 1, 2, or 3)
+## Option 1: Stand Up or Rotate a Works (`cc-dispatch-org-setup`)
+
+Read and follow **`.agents/skills/cc-dispatch-org-setup/SKILL.md`** step by step.
+
+---
+
+## Pre-Check (Run Before Executing Options 2, 3, or 4)
 
 Ensure the Railway CLI path and secrets (`SCL_*` from Google Secret Manager or shell env) are loaded in the current shell without running full validation:
 
@@ -37,18 +42,7 @@ Ensure the Railway CLI path and secrets (`SCL_*` from Google Secret Manager or s
 
 ---
 
-## Option 1: Operate an Existing Project (`operate <project-slug>`)
-
-1. If the user selected **Option 1** without naming `<project-slug>`, ask: *"Which `<project-slug>` would you like to lead?"* (or run **Option 3: Works Crew Discovery** first so they can pick from active crews).
-2. Once `<project-slug>` is known, read and follow **`.agents/skills/cc-super-drive/SKILL.md`**:
-   - Run `./scripts/cc-init.sh --mode operate --skip-cli --skip-validate`.
-   - Derive the project token via `./scripts/derive-token.sh <project-slug>` and save session state to `/tmp/cc-session-${SCL_ORG:-default}-${PROJECT_SLUG}.env`.
-   - Verify `https://<project-slug>.${SCL_CF_DOMAIN}/health`.
-   - Execute all tasks remotely via `./scripts/mcp-call.sh <project-slug> tmux ...` and `./scripts/mcp-call.sh <project-slug> files ...`.
-
----
-
-## Option 2: Bootstrap a New Isolated Project (`bootstrap <project-slug>`)
+## Option 2: Bootstrap a New Isolated Crew (`bootstrap <project-slug>`)
 
 1. **Ask for `<project-slug>` first** (if not already provided):
    *"What `<project-slug>` (lowercase letters, numbers, and hyphens) should we use for the new isolated Railway worker?"*
@@ -63,7 +57,7 @@ Ensure the Railway CLI path and secrets (`SCL_*` from Google Secret Manager or s
    - Run `./scripts/cc-init.sh --mode bootstrap --skip-validate`.
    - Derive the bearer token (`./scripts/derive-token.sh <project-slug>`) and provision the Cloudflare Tunnel + DNS (`./scripts/provision-cf-tunnel.sh <project-slug>`).
    - Stage `templates/railway-worker/` in `mktemp -d`, create standalone Railway project `cc-<project-slug>`, attach `/workspace` volume, set variables, and deploy with `railway up --detach`.
-   - Poll `https://<project-slug>.${SCL_CF_DOMAIN}/health` until `{"ok":true}`, complete **Step 5 Pre-Launch Credentials Stand-Up** (primary `nexus-<project-slug>` Fine-Grained Token via `/github-auth` verified with `GET /github-auth/status`, plus one-time persistent `claude auth login` in `/terminal`), and then transition into **Option 1 (`cc-super-drive`)** to launch Claude Code with zero credential halt during `corhub` init.
+   - Poll `https://<project-slug>.${SCL_CF_DOMAIN}/health` until `{"ok":true}`, complete **Step 5 Pre-Launch Credentials Stand-Up** (primary `nexus-<project-slug>` Fine-Grained Token via `/github-auth` verified with `GET /github-auth/status`, plus one-time persistent `claude auth login` in `/terminal`), and then transition into **Option 4 (`cc-super-drive`)** to launch Claude Code with zero credential halt during `corhub` init.
 
 ---
 
@@ -78,4 +72,15 @@ Ensure the Railway CLI path and secrets (`SCL_*` from Google Secret Manager or s
          RAILWAY_API_TOKEN="${SCL_RAILWAY_API_TOKEN}" railway list || true
        fi
 
-2. Present the table of discovered `<project-slug>` crews to the user and ask whether they want to **Lead (1)** one of them or **Bootstrap (2)** a new `<project-slug>`.
+2. Present the table of discovered `<project-slug>` crews to the user and ask whether they want to **Bootstrap (2)** a new `<project-slug>` or **Lead (4)** one of them.
+
+---
+
+## Option 4: Lead an Existing Crew (`lead <project-slug>`)
+
+1. If the user selected **Option 4** without naming `<project-slug>`, ask: *"Which `<project-slug>` would you like to lead?"* (or run **Option 3: Works Crew Discovery** first so they can pick from active crews).
+2. Once `<project-slug>` is known, read and follow **`.agents/skills/cc-super-drive/SKILL.md`**:
+   - Run `./scripts/cc-init.sh --mode operate --skip-cli --skip-validate`.
+   - Derive the project token via `./scripts/derive-token.sh <project-slug>` and save session state to `/tmp/cc-session-${SCL_ORG:-default}-${PROJECT_SLUG}.env`.
+   - Verify `https://<project-slug>.${SCL_CF_DOMAIN}/health`.
+   - Execute all tasks remotely via `./scripts/mcp-call.sh <project-slug> tmux ...` and `./scripts/mcp-call.sh <project-slug> files ...`.
