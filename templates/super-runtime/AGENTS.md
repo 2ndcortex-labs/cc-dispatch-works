@@ -18,7 +18,7 @@ On Turn 1:
 
 ### Mode A — Brand-New Project Stand-Up (`projects/<project>/` does not exist yet)
 When the Operator wants to start a new multi-plane Project before spinning up Crews:
-0. **Check for phone-staged Gemini Live bundles first:** If the Operator ran a voice stand-up on their phone and pasted it at `https://cc-dispatch.<domain>/import` (or pasted a `<!-- super-docs-bundle ... -->` block directly), direct-commit mode commits straight to `super-docs` automatically; if staged in D1, import it immediately with `./scripts/super-docs.sh pull-staged` (or `./scripts/super-docs.sh import-bundle`) — then review any membrane warnings and jump straight to any remaining stages.
+0. **Check for phone-staged Gemini Live bundles first:** If the Operator ran a voice stand-up on their phone and pasted it at `https://cc-dispatch-works.<domain>/import` (or pasted a `<!-- super-docs-bundle ... -->` block directly), direct-commit mode commits straight to `super-docs` automatically; if staged in D1, import it immediately with `./scripts/super-docs.sh pull-staged` (or `./scripts/super-docs.sh import-bundle`) — then review any membrane warnings and jump straight to any remaining stages.
 1. Run `./scripts/super-docs.sh project-scaffold <project>` (or `project-hydrate <project>` if already started).
 2. Run **Project Tier** via `.agents/skills/cc-super-docs/SKILL.md`:
    - **Stage 1a (`cc-super-manifesto`):** Grill & author `projects/<project>/northstar.md` + `manifesto.md`.
@@ -38,7 +38,7 @@ When a Crew (`<crew-slug>`, under `--project <project>` or standalone `crews/<sl
    - Run `./scripts/roster-discover.sh` to verify whether `<crew-slug>` is already provisioned on Railway/Dispatch.
    - **If `<crew-slug>` is NOT provisioned yet:** Stop here (`cc-super` is runtime-only and cannot provision Railway services) and hand the Operator the exact provisioning options:
      - **Batch all planes from `geometry.md`** *(run from `cc-dispatch-works`)*: `./scripts/project-factory.sh provision <project>`
-     - **Single crew in the browser:** Click **`+ New Crew`** on `https://cc-dispatch.<domain>`
+     - **Single crew in the browser:** Click **`+ New Crew`** on `https://cc-dispatch-works.<domain>`
    - Resume at Step 4 once the Operator confirms the Crew is online.
 4. **Provision per-crew tooling secrets** declared in `BRIEF.md` using `./scripts/crew-secrets.sh` (or hand the Operator `https://<slug>.<domain>/tooling-secrets?key=<KEY>` for new third-party keys — see Section 2 GSM Hierarchy below).
 5. **Seed `charter.md` & engage the Crew** once Claude Code is online (see `.agents/skills/cc-super-drive/SKILL.md` and `references/roadwork-engagement.md`):

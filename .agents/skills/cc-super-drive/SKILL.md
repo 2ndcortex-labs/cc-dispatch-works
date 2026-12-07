@@ -48,7 +48,7 @@ Check that the worker container and Cloudflare Tunnel are online:
       -H "CF-Access-Client-Id: ${SCL_CF_ACCESS_CLIENT_ID}" \
       -H "CF-Access-Client-Secret: ${SCL_CF_ACCESS_CLIENT_SECRET}"
 
-If `/health` is unreachable (`530` / `404`), stop and hand off provisioning to the Operator's **Works Admin** session (or the **`+ New Crew`** button on `https://cc-dispatch.<domain>`). Never provision Railway services or run `cc-dispatch-bootstrap` inside a Superintendent session.
+If `/health` is unreachable (`530` / `404`), stop and hand off provisioning to the Operator's **Works Admin** session (or the **`+ New Crew`** button on `https://cc-dispatch-works.<domain>`). Never provision Railway services or run `cc-dispatch-bootstrap` inside a Superintendent session.
 
 ## 3. Crew Runtime Layout (`Roadwork` vs. `Utility`) & Launching Claude Code
 
@@ -189,7 +189,7 @@ Every worker container installs non-blocking Claude Code lifecycle hooks in `/wo
      - **Never call `POST /orchestration/resume` on your own** or try to bypass the lock.
      - Report concisely to the user: *"⏸ Super on `<project-slug>` is paused (operator control active). Standing by — send `/cc-super-resume` in Claude, click Resume on `https://${WORKER_HOST}/control` or Dispatch, or let me know when to continue."*
      - Read-only inspection (`capture-pane`, `/files`, `GET /claude-state`) remains allowed while paused. If the user asks you to wait automatically for them to finish, run `./scripts/wait-for-claude.sh "${PROJECT_SLUG}" --wait-for-resume --max-wait 300`.
-   - **When exit code is `43` (`RATION_COOLDOWN`):** The crew's priority/quota governor throttled the automated send (e.g., Conservation mode on P2/P3 or hourly turn/token cap). Report the `reason` and `retryAfterSec` to the user — they can wait, change priority (`P0`–`P3`), or click **⚡ Boost 30m** on `https://cc-dispatch.${SCL_CF_DOMAIN}`. *(Short cooldowns <= 120s are auto-waited by `send-and-wait.sh` unless `--no-ration-wait` is passed.)*
+   - **When exit code is `43` (`RATION_COOLDOWN`):** The crew's priority/quota governor throttled the automated send (e.g., Conservation mode on P2/P3 or hourly turn/token cap). Report the `reason` and `retryAfterSec` to the user — they can wait, change priority (`P0`–`P3`), or click **⚡ Boost 30m** on `https://cc-dispatch-works.${SCL_CF_DOMAIN}`. *(Short cooldowns <= 120s are auto-waited by `send-and-wait.sh` unless `--no-ration-wait` is passed.)*
    - **If exit code is `124` (timeout):** The prompt **was already sent**—do **not** re-run `send-and-wait.sh` (that would double-send). Instead, capture the tmux pane or resume waiting with `./scripts/wait-for-claude.sh "${PROJECT_SLUG}" --after-seq <seq>`.
 
 *(Fine-grained control: `./scripts/wait-for-claude.sh "${PROJECT_SLUG}" --state`, `--after-seq <N>`, and `--wait-for-resume` remain available whenever you send input manually or pause for operator intervention. To explicitly pause a crew and ask the Operator a question on CC Dispatch Works with an inline reply box, run `./scripts/request-feedback.sh "${PROJECT_SLUG}" "<question>" --wait --max-wait 600`.)*
@@ -205,7 +205,7 @@ Be actively mindful of Claude 5h/7d plan quota and metered API/OpenRouter spend 
 - Share **`https://${WORKER_HOST}/control`** when the user wants a one-tap mobile/browser toggle to pause or resume Super writes (even while Claude is mid-turn). Direct prompts sent from Claude Remote Control or `/terminal` also trigger **Auto-Pause** automatically (announcing `⏸ Super paused` in chat), and the user can send `/cc-super-pause` or `/cc-super-resume` directly in Claude chat.
 
 ## 7. Dispatch Orderbook & Periodic Progress Protocol (`scripts/dispatch.sh`)
-Every Works has a persistent Cloudflare D1 (SQLite, 60-day retention) Dispatch Orderbook & Progress Hub at **`https://cc-dispatch.${SCL_CF_DOMAIN}`** keyed strictly by `<project-slug>`:
+Every Works has a persistent Cloudflare D1 (SQLite, 60-day retention) Dispatch Orderbook & Progress Hub at **`https://cc-dispatch-works.${SCL_CF_DOMAIN}`** keyed strictly by `<project-slug>`:
 - **Pulling Work (In Due Course):** When ready for the next task, atomically claim the highest-priority queued order for this crew:
 
       ./scripts/dispatch.sh claim "${PROJECT_SLUG}"

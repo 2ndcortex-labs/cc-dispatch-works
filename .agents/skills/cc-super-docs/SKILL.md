@@ -62,7 +62,7 @@ Every skill follows `references/voice-grill-protocol.md` (1 sharp question per t
        source ./scripts/load-env.sh
 
 2. Determine whether the Operator is setting up/updating a **Project** (`<project>`) or a specific **Crew** (`<crew-slug>`, optionally under `--project <project>`). Run `./scripts/roster-discover.sh` if the slug is unclear.
-   - **Phone-first Gemini Live shortcut:** If the Operator already ran the **Super Stand-Up** Gemini Gem on their phone and pasted the bundle at `https://cc-dispatch.<domain>/import` (commits directly to `super-docs` when `SUPER_DOCS_RW_TOKEN` is set, or stages in D1), pull any staged bundles via `./scripts/super-docs.sh pull-staged` (or pipe a pasted bundle into `./scripts/super-docs.sh import-bundle`), then run the consistency/membrane audit in §3.
+   - **Phone-first Gemini Live shortcut:** If the Operator already ran the **Super Stand-Up** Gemini Gem on their phone and pasted the bundle at `https://cc-dispatch-works.<domain>/import` (commits directly to `super-docs` when `SUPER_DOCS_RW_TOKEN` is set, or stages in D1), pull any staged bundles via `./scripts/super-docs.sh pull-staged` (or pipe a pasted bundle into `./scripts/super-docs.sh import-bundle`), then run the consistency/membrane audit in §3.
 3. Hydrate existing docs from disk:
    - **Project tier:** `./scripts/super-docs.sh project-hydrate "${PROJECT_SLUG}"` (scaffold with `project-scaffold` if missing)
    - **Crew tier:** `./scripts/super-docs.sh [--project "${PROJECT_SLUG}"] hydrate "${CREW_SLUG}"` (scaffold with `scaffold` if missing)
@@ -97,5 +97,5 @@ Once the requested stages are written:
    - **Zero secrets** anywhere in `super-docs` (names only; values live in per-crew tooling secret stores).
 2. Confirm all changes are saved via `project-save` / `save` and visible on CC Dispatch Works.
 3. Check `./scripts/roster-discover.sh` and summarize the exact next step briefly:
-   - **If the Crew(s) are not provisioned yet:** Give the Operator the exact admin provisioning handoff — batch all planes from `geometry.md` via `./scripts/project-factory.sh provision <project>` (run from `cc-dispatch-works`), or spin up a single crew via **`+ New Crew`** on `https://cc-dispatch.<domain>`.
+   - **If the Crew(s) are not provisioned yet:** Give the Operator the exact admin provisioning handoff — batch all planes from `geometry.md` via `./scripts/project-factory.sh provision <project>` (run from `cc-dispatch-works`), or spin up a single crew via **`+ New Crew`** on `https://cc-dispatch-works.<domain>`.
    - **Once provisioned:** Point to per-crew tooling secrets (`crew-secrets.sh` / `/tooling-secrets`), Charter seeding (`/roadwork-charter folder` or `/workspace/charter.md`), and starting a shift (*"Super, take the lead on `<crew-slug>`."*).

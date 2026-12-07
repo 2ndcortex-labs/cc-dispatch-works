@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CLI helper for CC Dispatch Works (D1 Orderbook & Progress Feed)
-# hosted at https://cc-dispatch.<SCL_CF_DOMAIN>.
+# hosted at https://cc-dispatch-works.<SCL_CF_DOMAIN>.
 #
 # Usage:
 #   dispatch.sh [--org <org>] create <worker-slug> "<title>" [--priority 0..3] [--payload '<json>'] [--ref <external-ref>]
@@ -27,7 +27,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/load-env.sh"
 
 CLEAN_DOMAIN="$(printf '%s' "${SCL_CF_DOMAIN:?SCL_CF_DOMAIN required}" | tr -d '\r\n ' | sed -E 's/^\*\.//')"
-HUB_URL="${SCL_DISPATCH_URL:-${SCL_ORDERBOOK_URL:-https://cc-dispatch.${CLEAN_DOMAIN}}}"
+HUB_URL="${SCL_DISPATCH_URL:-${SCL_ORDERBOOK_URL:-https://cc-dispatch-works.${CLEAN_DOMAIN}}}"
 
 derive_token() {
   local key="$1"

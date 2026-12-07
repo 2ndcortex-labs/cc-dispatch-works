@@ -2342,7 +2342,7 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       const host = window.location.hostname || '';
       const dotIdx = host.indexOf('.');
       if (dotIdx > 0 && host.indexOf('.', dotIdx + 1) > 0) {
-        dispatchLinkEl.href = window.location.protocol + '//cc-dispatch.' + host.slice(dotIdx + 1);
+        dispatchLinkEl.href = window.location.protocol + '//cc-dispatch-works.' + host.slice(dotIdx + 1);
         previewOrigin = window.location.protocol + '//' + host.slice(0, dotIdx) + '-preview.' + host.slice(dotIdx + 1);
       } else {
         dispatchLinkEl.classList.add('hidden');

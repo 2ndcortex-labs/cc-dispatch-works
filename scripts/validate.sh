@@ -1951,7 +1951,7 @@ const env = {
 };
 
 try {
-  const fleetRes = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/fleet', {
+  const fleetRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/fleet', {
     headers: { 'cf-access-jwt-assertion': 'test-jwt' },
   }), env);
   assert.equal(fleetRes.status, 200);
@@ -1964,7 +1964,7 @@ try {
   assert.ok(w.staleOrder && w.staleOrder.orderId === 'ord_stale1' && w.staleOrder.silentMinutes >= 24);
   assert.equal(fleet.attentionCount, 1, 'stale order must increment attentionCount');
 
-  const htmlRes = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/', {
+  const htmlRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
     headers: { 'cf-access-jwt-assertion': 'test-jwt' },
   }), env);
   const html = await htmlRes.text();
@@ -2647,14 +2647,14 @@ try {
   assert.ok(calls.length > callsAfterFirst, 'forceFresh should bypass cache');
 
   // B. POST /api/workers/provision requires admin auth + blocks reserved slugs
-  const unauthRes = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/workers/provision', {
+  const unauthRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/workers/provision', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ slug: 'alpha-site' }),
   }), env);
   assert.equal(unauthRes.status, 403);
 
-  const reservedRes = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/workers/provision', {
+  const reservedRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/workers/provision', {
     method: 'POST',
     headers: { 'Cf-Access-Jwt-Assertion': 'fake', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
     body: JSON.stringify({ slug: 'cc-dispatch' }),
@@ -2662,7 +2662,7 @@ try {
   assert.equal(reservedRes.status, 400);
 
   // C. Full 1-click provision: CF Tunnel + DNS + Railway project/service/volume/vars/image/deploy + D1 initial work order
-  const provRes = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/workers/provision', {
+  const provRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/workers/provision', {
     method: 'POST',
     headers: { 'Cf-Access-Jwt-Assertion': 'fake', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -2707,14 +2707,14 @@ try {
     docsIdx.bySlug['test-worker'].map((d) => d.relPath),
     ['HANDOFF.md', 'northstar.md', 'BRIEF.md', 'notes/spec.md']
   );
-  const docContentRes = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/workers/test-worker/docs/content?path=notes/spec.md', {
+  const docContentRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/workers/test-worker/docs/content?path=notes/spec.md', {
     headers: { 'Cf-Access-Jwt-Assertion': 'fake' },
   }), env);
   assert.equal(docContentRes.status, 200);
   const docContentData = await docContentRes.json();
   assert.equal(docContentData.ok, true);
   assert.ok(docContentData.content.includes('# Spec'));
-  const badDocRes = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/workers/test-worker/docs/content?path=../etc/passwd.md', {
+  const badDocRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/workers/test-worker/docs/content?path=../etc/passwd.md', {
     headers: { 'Cf-Access-Jwt-Assertion': 'fake' },
   }), env);
   assert.equal(badDocRes.status, 400);
@@ -3293,7 +3293,7 @@ const otherCrewTok = await deriveWorkerToken(baseSecret, 'web-ui');
 const adminTok = await deriveWorkerToken(baseSecret, 'orderbook-admin');
 
 // 1. Cross-crew token rejected (403)
-const rForbidden = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/roadwork/notify/api-core', {
+const rForbidden = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/roadwork/notify/api-core', {
   method: 'POST',
   headers: { Authorization: `Bearer ${otherCrewTok}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ item: 'feature/oauth', what: 'Vendor OAuth client ID', state: 'open' }),
@@ -3301,7 +3301,7 @@ const rForbidden = await worker.fetch(new Request('https://cc-dispatch.mytunnels
 assert.equal(rForbidden.status, 403);
 
 // 2. Crew-scoped notify opens an external wait (exact externality.mjs payload)
-const rNotify = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/roadwork/notify/api-core', {
+const rNotify = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/roadwork/notify/api-core', {
   method: 'POST',
   headers: { Authorization: `Bearer ${apiCoreTok}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -3322,7 +3322,7 @@ assert.equal(notifyJson.ok, true);
 const waitId = notifyJson.wait.id;
 
 // 3. status-url returns exact top-level JSON array expected by externality.mjs
-const rStatus1 = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/roadwork/status/api-core?item=feature%2Foauth', {
+const rStatus1 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/roadwork/status/api-core?item=feature%2Foauth', {
   headers: { Authorization: `Bearer ${apiCoreTok}` },
 }), env);
 assert.equal(rStatus1.status, 200);
@@ -3330,7 +3330,7 @@ const statusArr1 = await rStatus1.json();
 assert.deepEqual(statusArr1, [{ what: 'Vendor OAuth client ID issued', state: 'open' }]);
 
 // 4. Operator clears wait via Dispatch admin endpoint
-const rClear = await worker.fetch(new Request(`https://cc-dispatch.mytunnels.fyi/api/roadwork/waits/${waitId}/clear`, {
+const rClear = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/roadwork/waits/${waitId}/clear`, {
   method: 'POST',
   headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ cleared_words: 'Partner issued credentials' }),
@@ -3338,7 +3338,7 @@ const rClear = await worker.fetch(new Request(`https://cc-dispatch.mytunnels.fyi
 assert.equal(rClear.status, 200);
 
 // 5. status-url immediately reports cleared to Roadwork!
-const rStatus2 = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/roadwork/status/api-core?item=feature%2Foauth', {
+const rStatus2 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/roadwork/status/api-core?item=feature%2Foauth', {
   headers: { Authorization: `Bearer ${apiCoreTok}` },
 }), env);
 assert.equal(rStatus2.status, 200);
@@ -3346,7 +3346,7 @@ const statusArr2 = await rStatus2.json();
 assert.deepEqual(statusArr2, [{ what: 'Vendor OAuth client ID issued', state: 'cleared' }]);
 
 // 6. Admin fleet waits listing filters cleanly by state
-const rListOpen = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/roadwork/waits?state=open', {
+const rListOpen = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/roadwork/waits?state=open', {
   headers: { Authorization: `Bearer ${adminTok}` },
 }), env);
 const listOpen = await rListOpen.json();
@@ -3402,9 +3402,9 @@ const env = {
 const adminTok = await deriveWorkerToken(baseSecret, 'orderbook-admin');
 
 // 1. Mobile UI rejects unauthenticated requests (403) and loads behind CF Access (200)
-const rUiAnon = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/standup-import'), env);
+const rUiAnon = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/standup-import'), env);
 assert.equal(rUiAnon.status, 403);
-const rUi = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/import', {
+const rUi = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/import', {
   headers: {
     'Cf-Access-Jwt-Assertion': 'eyJ.test.sig',
     'Cf-Access-Authenticated-User-Email': 'founder@example.com',
@@ -3414,13 +3414,13 @@ assert.equal(rUi.status, 200);
 const uiHtml = await rUi.text();
 assert.ok(uiHtml.includes('Paste from Clipboard'), 'missing mobile paste button');
 assert.ok(uiHtml.includes('super-docs.sh pull-staged'), 'missing pull-staged hint');
-const rUiAlias = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/standup-import', {
+const rUiAlias = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/standup-import', {
   headers: { 'Cf-Access-Jwt-Assertion': 'eyJ.test.sig' },
 }), env);
 assert.equal(rUiAlias.status, 200);
 
 // 2. Reject path traversal & disallowed paths
-const rBadPath = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/standup/bundles', {
+const rBadPath = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/bundles', {
   method: 'POST',
   headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ bundle: '=== FILE: shared/PLAYBOOK.md ===\n# hacked\n' }),
@@ -3428,7 +3428,7 @@ const rBadPath = await worker.fetch(new Request('https://cc-dispatch.mytunnels.f
 assert.equal(rBadPath.status, 400);
 
 // 3. Reject raw secret leak
-const rSecret = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/standup/bundles', {
+const rSecret = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/bundles', {
   method: 'POST',
   headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -3458,7 +3458,7 @@ const validFencedBundle = [
   '```',
 ].join('\n');
 
-const rStage = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/standup/bundles', {
+const rStage = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/bundles', {
   method: 'POST',
   headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ bundle: validFencedBundle }),
@@ -3497,7 +3497,7 @@ const srv = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const bodyBuf = Buffer.concat(chunks);
-    const reqUrl = `https://cc-dispatch.mytunnels.fyi${req.url}`;
+    const reqUrl = `https://cc-dispatch-works.mytunnels.fyi${req.url}`;
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) {
       if (typeof v === 'string') headers.set(k, v);
@@ -3560,7 +3560,7 @@ try {
   assert.ok(lsRemote.stdout.includes('projects/acme/crews/api-core/charter.md'));
 
   // Verify bundle status is now marked imported on Dispatch
-  const rAfter = await worker.fetch(new Request(`https://cc-dispatch.mytunnels.fyi/api/standup/bundles/${bundleId}`, {
+  const rAfter = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/standup/bundles/${bundleId}`, {
     headers: { Authorization: `Bearer ${adminTok}` },
   }), env);
   const afterJson = await rAfter.json();
@@ -3608,14 +3608,14 @@ try {
       SUPER_DOCS_REPO: '2ndcortex-labs/super-docs',
       SUPER_DOCS_RW_TOKEN: 'github_pat_mock_rw_token_value',
     };
-    const rDirectUi = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/import', {
+    const rDirectUi = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/import', {
       headers: { 'Cf-Access-Jwt-Assertion': 'eyJ.test.sig' },
     }), rwEnv);
     assert.equal(rDirectUi.status, 200);
     const directUiHtml = await rDirectUi.text();
     assert.ok(directUiHtml.includes('Save Directly to super-docs'), 'missing direct-commit button label');
 
-    const rDirect = await worker.fetch(new Request('https://cc-dispatch.mytunnels.fyi/api/standup/bundles', {
+    const rDirect = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/bundles', {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ bundle: validFencedBundle }),

@@ -6,12 +6,12 @@
 #   ./scripts/deploy-dispatch.sh [--works <works>] [--subdomain <name>] [--d1-name <db>] [--lite]
 #
 # Defaults:
-#   --subdomain cc-dispatch         -> https://cc-dispatch.<SCL_CF_DOMAIN>
+#   --subdomain cc-dispatch-works   -> https://cc-dispatch-works.<SCL_CF_DOMAIN>
 #   --d1-name   cc-orchestrations-db (auto-discovered or created, schema.sql applied)
 #   Daily Cron Trigger (03:00 UTC) prunes progress updates & terminal orders > 60 days old.
 set -euo pipefail
 
-SUBDOMAIN="cc-dispatch"
+SUBDOMAIN="cc-dispatch-works"
 D1_NAME="cc-orchestrations-db"
 D1_ID=""
 LITE_MODE=0

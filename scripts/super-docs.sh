@@ -1036,7 +1036,7 @@ NODE_EOF
         echo "ERROR: SCL_CF_DOMAIN (or SCL_DISPATCH_URL) is required for pull-staged." >&2
         exit 1
       fi
-      DISPATCH_BASE="https://cc-dispatch.${SCL_CF_DOMAIN}"
+      DISPATCH_BASE="https://cc-dispatch-works.${SCL_CF_DOMAIN}"
     fi
     DISPATCH_BASE="${DISPATCH_BASE%/}"
 

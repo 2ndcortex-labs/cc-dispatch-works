@@ -46,7 +46,7 @@ source "${SCRIPT_DIR}/load-env.sh"
 DISPATCH_URL="${SCL_DISPATCH_URL:-}"
 if [ -z "${DISPATCH_URL}" ] && [ -n "${SCL_CF_DOMAIN:-}" ]; then
   CLEAN_DOMAIN="$(printf '%s' "${SCL_CF_DOMAIN}" | tr -d '\r\n ' | sed -E 's/^\*\.//')"
-  DISPATCH_URL="https://cc-dispatch.${CLEAN_DOMAIN}"
+  DISPATCH_URL="https://cc-dispatch-works.${CLEAN_DOMAIN}"
 fi
 
 export PF_CMD="${CMD}"

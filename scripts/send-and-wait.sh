@@ -615,7 +615,7 @@ async function main() {
       // Best-effort automatic heartbeat progress update when working an active work order
       const activeOrderId = (process.env.SCL_ACTIVE_ORDER_ID || '').trim();
       const cfDomain = (process.env.SCL_CF_DOMAIN || '').trim().replace(/^\*\./, '');
-      const hubUrl = process.env.SCL_DISPATCH_URL || process.env.SCL_ORDERBOOK_URL || (cfDomain ? `https://cc-dispatch.${cfDomain}` : '');
+      const hubUrl = process.env.SCL_DISPATCH_URL || process.env.SCL_ORDERBOOK_URL || (cfDomain ? `https://cc-dispatch-works.${cfDomain}` : '');
       if (activeOrderId && hubUrl && process.env.PROJECT_SLUG && res.state === 'idle') {
         const snippet = String(res.lastMessage || 'Completed Claude turn').replace(/\s+/g, ' ').trim().slice(0, 180);
         await fetch(`${hubUrl}/api/workers/${encodeURIComponent(process.env.PROJECT_SLUG)}/progress`, {

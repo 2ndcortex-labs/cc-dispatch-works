@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Discover all provisioned CC Railway crews, their live status, and Dispatch orderbook counts
-# via the CC Dispatch Works API (https://cc-dispatch.<SCL_CF_DOMAIN>/api/fleet).
+# via the CC Dispatch Works API (https://cc-dispatch-works.<SCL_CF_DOMAIN>/api/fleet).
 #
 # Usage:
 #   ./scripts/roster-discover.sh [--works <works>] [--json]
@@ -33,7 +33,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/load-env.sh"
 
 CLEAN_DOMAIN="$(printf '%s' "${SCL_CF_DOMAIN:?SCL_CF_DOMAIN required}" | tr -d '\r\n ' | sed -E 's/^\*\.//')"
-HUB_URL="${SCL_DISPATCH_URL:-${SCL_ORDERBOOK_URL:-https://cc-dispatch.${CLEAN_DOMAIN}}}"
+HUB_URL="${SCL_DISPATCH_URL:-${SCL_ORDERBOOK_URL:-https://cc-dispatch-works.${CLEAN_DOMAIN}}}"
 
 ADMIN_BEARER=""
 if [ -n "${SCL_ORDERBOOK_INGEST_TOKEN:-}" ]; then

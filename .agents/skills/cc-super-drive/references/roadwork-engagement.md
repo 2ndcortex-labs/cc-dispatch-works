@@ -37,8 +37,8 @@ No setting in `nexus/roadwork/config.json` is required. Only run `/roadwork-conf
   - **Always inspect cited files before accepting:** When Fore returns a `review-mode: file` hand-back (path + 1-line summary after `/roadwork-specplan`, `/roadwork-atlas`, `/roadwork-destination`, `/roadwork-map`, `/roadwork-guidebook`, or a deferring chain), read the written `nexus/roadwork/...` file(s) via `/files` MCP before replying `spec accepted` / `O1` — never rubber-stamp from the 1-line summary.
   - Every Crew's private preview origin renders **all Roadwork Markdown docs read-only** directly from `nexus/roadwork/` at **`https://<slug>-preview.<domain>/__roadwork/<relPath>`** (and index sorted newest-first at `/__roadwork/`, with `config.json` hard-blocked). Attach those links in `request-feedback.sh` checkpoints so the human Operator reviews cleanly rendered docs in the browser instead of chat walls.
 - **External-wait webhooks to CC Dispatch Works (`notify-url` / `status-url`):** To surface Roadwork `external` waits directly on CC Dispatch Works (with 1-click Operator clearing), configure:
-  - `/roadwork-config notify-url https://cc-dispatch.<domain>/api/roadwork/notify/<slug>`
-  - `/roadwork-config status-url https://cc-dispatch.<domain>/api/roadwork/status/<slug>`
+  - `/roadwork-config notify-url https://cc-dispatch-works.<domain>/api/roadwork/notify/<slug>`
+  - `/roadwork-config status-url https://cc-dispatch-works.<domain>/api/roadwork/status/<slug>`
 - **Secret settings (`notify-token`, `status-token`) — NEVER type in chat:** Roadwork refuses both in conversation. Set them out-of-band in `/workspace/corhub/nexus/` (using the crew's derived worker token so zero shared admin secrets ever touch the crew!) via:
   `CONFIG_KEY=<key> CONFIG_VALUE="$V" node /workspace/corhub/.claude/skills/roadwork-config/scripts/config.mjs set-from-env` (or `set-from-file`), keeping `nexus-<slug>` strictly private.
 

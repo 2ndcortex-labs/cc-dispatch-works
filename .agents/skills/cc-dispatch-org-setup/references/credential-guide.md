@@ -98,7 +98,7 @@ Use this reference whenever an operator asks **"what is `<setting>`?"** or **"wh
 
 ## 9. Works `super-docs` GitHub PAT (`SCL_SUPER_DOCS_RW_TOKEN` or `SCL_SUPER_DOCS_RO_TOKEN`) — *Recommended (Admin)*
 - **What it is:** A single-repo Fine-Grained GitHub PAT scoped **strictly** to your Works' private `<works>/super-docs` repository (created from `2ndcortex-labs/super-docs-skeleton`).
-  - **`SCL_SUPER_DOCS_RW_TOKEN` (`Contents: Read and write`) — Recommended:** Powers **both** Dispatch `.md` doc previews **and** 1-tap direct GitHub commits from the phone stand-up importer (`https://cc-dispatch.<domain>/import`). You do not need to set `RO` if you set `RW`.
+  - **`SCL_SUPER_DOCS_RW_TOKEN` (`Contents: Read and write`) — Recommended:** Powers **both** Dispatch `.md` doc previews **and** 1-tap direct GitHub commits from the phone stand-up importer (`https://cc-dispatch-works.<domain>/import`). You do not need to set `RO` if you set `RW`.
   - **`SCL_SUPER_DOCS_RO_TOKEN` (`Contents: Read-only`) — Minimal fallback:** Powers Dispatch `.md` doc previews only; phone `/import` stages bundles in D1 until you run `./scripts/super-docs.sh pull-staged`.
 - **How to create it:**
   1. Open https://github.com/settings/personal-access-tokens/new.
@@ -117,5 +117,5 @@ Use this reference whenever an operator asks **"what is `<setting>`?"** or **"wh
   2. Open https://gemini.google.com → **Gems → New Gem** → name it **Super Stand-Up** (or **Super Stand-Up (<works>)** if you run multiple Works).
   3. Paste everything below the `---` line into **Instructions**.
   4. Edit the top line `DISPATCH_IMPORT_URL` to your Works' short import URL:
-     `DISPATCH_IMPORT_URL: https://cc-dispatch.<SCL_CF_DOMAIN>/import`
+     `DISPATCH_IMPORT_URL: https://cc-dispatch-works.<SCL_CF_DOMAIN>/import`
   5. Save — no tokens or secrets are ever stored in Gemini.
