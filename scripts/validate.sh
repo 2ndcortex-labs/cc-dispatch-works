@@ -6361,4 +6361,53 @@ try {
 NODE_EOF
 echo "mcp-call.sh fail-fast & super-docs.sh crew status error surfacing tests passed!"
 
+# 43. Worker entrypoint persistent GIT_CONFIG_GLOBAL identity seeding (preserves credentials & custom overrides)
+echo "43. Testing worker entrypoint persistent git identity seeding..."
+node --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const entrypoint = fs.readFileSync('./templates/railway-worker/entrypoint.sh', 'utf8');
+assert.ok(entrypoint.includes('git config --global user.name'));
+assert.ok(entrypoint.includes('git config --global user.email'));
+
+// Extract the git identity seeding block and exercise it against an isolated GIT_CONFIG_GLOBAL
+const match = entrypoint.match(/\[ -f "\$\{GIT_CONFIG_GLOBAL\}" \][\s\S]*?git config --global user\.email[^\n]*\nfi/);
+assert.ok(match, 'git identity seeding snippet missing from entrypoint.sh');
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'git-id-seed-'));
+try {
+  const gitCfg = path.join(tmpDir, 'config');
+  fs.writeFileSync(gitCfg, '[credential "https://github.com"]\n\thelper = /workspace/.config/corhub/corhub-git-credential\n');
+  const seedScript = `set -euo pipefail\n${match[0]}\n`;
+
+  const r1 = spawnSync('bash', ['-c', seedScript], {
+    env: { ...process.env, GIT_CONFIG_GLOBAL: gitCfg, PROJECT_SLUG: 'test-worker' },
+    encoding: 'utf8',
+  });
+  assert.equal(r1.status, 0, r1.stderr);
+  const seeded = fs.readFileSync(gitCfg, 'utf8');
+  assert.ok(seeded.includes('corhub-git-credential'), 'existing credential section must be preserved');
+  assert.equal(spawnSync('git', ['config', '--global', '--get', 'user.name'], { env: { ...process.env, GIT_CONFIG_GLOBAL: gitCfg }, encoding: 'utf8' }).stdout.trim(), 'test-worker');
+  assert.equal(spawnSync('git', ['config', '--global', '--get', 'user.email'], { env: { ...process.env, GIT_CONFIG_GLOBAL: gitCfg }, encoding: 'utf8' }).stdout.trim(), 'test-worker@users.noreply.github.com');
+
+  // Re-running with custom operator identity must never overwrite custom values
+  spawnSync('git', ['config', '--global', 'user.name', 'Custom Operator'], { env: { ...process.env, GIT_CONFIG_GLOBAL: gitCfg } });
+  spawnSync('git', ['config', '--global', 'user.email', 'op@example.com'], { env: { ...process.env, GIT_CONFIG_GLOBAL: gitCfg } });
+  const r2 = spawnSync('bash', ['-c', seedScript], {
+    env: { ...process.env, GIT_CONFIG_GLOBAL: gitCfg, PROJECT_SLUG: 'test-worker' },
+    encoding: 'utf8',
+  });
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.equal(spawnSync('git', ['config', '--global', '--get', 'user.name'], { env: { ...process.env, GIT_CONFIG_GLOBAL: gitCfg }, encoding: 'utf8' }).stdout.trim(), 'Custom Operator');
+  assert.equal(spawnSync('git', ['config', '--global', '--get', 'user.email'], { env: { ...process.env, GIT_CONFIG_GLOBAL: gitCfg }, encoding: 'utf8' }).stdout.trim(), 'op@example.com');
+} finally {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}
+NODE_EOF
+echo "Worker entrypoint persistent git identity seeding tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."

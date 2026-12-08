@@ -23,6 +23,14 @@ mkdir -p "${WORKSPACE_DIR}" "${PREVIEW_DIR}" "${XDG_CONFIG_HOME}/git" "${CLAUDE_
 chmod 700 "${XDG_CONFIG_HOME}" "${CLAUDE_CONFIG_DIR}"
 [ -f "${GIT_CONFIG_GLOBAL}" ] || : > "${GIT_CONFIG_GLOBAL}"
 
+# Seed persistent git author identity in GIT_CONFIG_GLOBAL if unset (never overrides custom values)
+if ! git config --global --get user.name >/dev/null 2>&1; then
+  git config --global user.name "${GIT_USER_NAME:-${PROJECT_SLUG:-cc-crew}}"
+fi
+if ! git config --global --get user.email >/dev/null 2>&1; then
+  git config --global user.email "${GIT_USER_EMAIL:-${PROJECT_SLUG:-cc-crew}@users.noreply.github.com}"
+fi
+
 # Auto-source hot-injected per-crew tooling secrets in interactive & non-interactive bash shells
 if [ ! -f "${CREW_SECRETS_FILE}" ]; then
   mkdir -p "$(dirname "${CREW_SECRETS_FILE}")"
