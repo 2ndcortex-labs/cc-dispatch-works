@@ -6254,4 +6254,111 @@ assert.ok(ccLaunch.includes('npm install -g @anthropic-ai/claude-code@latest'));
 NODE_EOF
 echo "Suggestion Box, /exit, Resume Session, & Update Advisory tests passed!"
 
+# 42. mcp-call.sh fast-fail on 'status' / HTTP 423 Locked & super-docs.sh crew status error surfacing
+echo "42. Testing mcp-call.sh HTTP 423 Locked / invalid-method fail-fast & super-docs.sh status error surfacing..."
+node --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+
+const org = `val-mcp-${process.pid}`;
+const sessionFile = `/tmp/cc-session-${org}-demo-crew.env`;
+
+function runCmd(cmd, args, env, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => { stdout += d.toString(); });
+    child.stderr.on('data', (d) => { stderr += d.toString(); });
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`Timed out running ${cmd} ${args.join(' ')}: ${stderr}`));
+    }, timeoutMs);
+    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    child.on('close', (status) => { clearTimeout(timer); resolve({ status, stdout, stderr }); });
+  });
+}
+
+// Start tiny mock SSE MCP gateway that returns 202 for tools/list and 423 for mutating calls
+const sseClients = new Map();
+const server = http.createServer((req, res) => {
+  if (req.url === '/tmux/sse') {
+    const sid = 'sess-1';
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    res.write(`event: endpoint\ndata: /tmux/message?sessionId=${sid}\n\n`);
+    sseClients.set(sid, res);
+    req.on('close', () => sseClients.delete(sid));
+    return;
+  }
+  if (req.url?.startsWith('/tmux/message')) {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const msg = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const sseRes = sseClients.get('sess-1');
+      if (msg.method === 'initialize') {
+        res.writeHead(202);
+        res.end();
+        sseRes?.write(`data: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05' } })}\n\n`);
+        return;
+      }
+      if (msg.method === 'notifications/initialized') {
+        res.writeHead(202);
+        res.end();
+        return;
+      }
+      if (msg.method === 'tools/list') {
+        res.writeHead(202);
+        res.end();
+        sseRes?.write(`data: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: [{ name: 'list-sessions' }] } })}\n\n`);
+        return;
+      }
+      res.writeHead(423, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32001, message: 'ORCHESTRATION_PAUSED: Operator control is active on demo-crew' } }));
+    });
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const port = server.address().port;
+
+try {
+  fs.writeFileSync(sessionFile, `export WORKER_URL="http://127.0.0.1:${port}"\nexport WORKER_TOKEN="tok-test"\n`);
+  const env = { ...process.env, CC_SESSION_ROLE: 'super', SCL_SECRET_PROVIDER: 'shell', SCL_ORG: org };
+
+  // a) 'status' shorthand fails fast (exit 2) with helpful hint
+  const badStatus = await runCmd('./scripts/mcp-call.sh', ['demo-crew', 'tmux', 'status'], env);
+  assert.equal(badStatus.status, 2, badStatus.stderr);
+  assert.match(badStatus.stderr, /wait-for-claude\.sh/);
+  assert.match(badStatus.stderr, /list-sessions/);
+
+  // b) Valid read-only MCP call succeeds cleanly
+  const okList = await runCmd('./scripts/mcp-call.sh', ['demo-crew', 'tmux', 'tools/list', '{}'], env);
+  assert.equal(okList.status, 0, okList.stderr);
+  assert.ok(JSON.parse(okList.stdout).tools?.some((t) => t.name === 'list-sessions'));
+
+  // c) HTTP 423 Locked aborts immediately with exit 42 (never hangs 30s!)
+  const locked = await runCmd('./scripts/mcp-call.sh', ['demo-crew', 'tmux', 'tools/call', '{"name":"execute-command","arguments":{"paneId":"%0","command":"hi"}}'], env);
+  assert.equal(locked.status, 42, `expected exit 42, got ${locked.status}: ${locked.stderr}`);
+  assert.match(locked.stderr, /423 Locked/);
+  assert.match(locked.stderr, /ORCHESTRATION_PAUSED/);
+
+  // d) super-docs.sh surfaces non-silent crew status errors & SKILL.md documents read-only tmux inspection
+  const superDocs = fs.readFileSync('./scripts/super-docs.sh', 'utf8');
+  assert.ok(superDocs.includes('CREW_STATUS_ERR'));
+  const driveSkill = fs.readFileSync('./.agents/skills/cc-super-drive/SKILL.md', 'utf8');
+  assert.ok(driveSkill.includes('"name":"list-sessions"'));
+  assert.ok(driveSkill.includes('"name":"capture-pane"'));
+} finally {
+  fs.rmSync(sessionFile, { force: true });
+  server.close();
+}
+NODE_EOF
+echo "mcp-call.sh fail-fast & super-docs.sh crew status error surfacing tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."

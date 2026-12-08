@@ -12,6 +12,11 @@ METHOD="${3:?Usage: mcp-call.sh [--org <org>] <project-slug> <tmux|files> <metho
 PARAMS_JSON="${4-}"
 [ -n "${PARAMS_JSON}" ] || PARAMS_JSON="{}"
 
+if [ "${METHOD}" = "status" ]; then
+  echo "ERROR: 'status' is not an MCP JSON-RPC method. Use './scripts/wait-for-claude.sh ${PROJECT_SLUG} --state' for Claude/pause state, or './scripts/mcp-call.sh ${PROJECT_SLUG} ${SERVICE} tools/list {}' / 'tools/call' (e.g. list-sessions, capture-pane)." >&2
+  exit 2
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "${SERVICE}" = "tmux" ] && [ -f "${SCRIPT_DIR}/session-role-guard.sh" ]; then
   # shellcheck disable=SC1091
@@ -56,6 +61,30 @@ const timeout = setTimeout(() => {
   process.exit(1);
 }, 30000);
 
+async function postJsonRpc(postUrl, payload) {
+  const postRes = await fetch(postUrl, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    signal: controller.signal,
+    body: JSON.stringify(payload)
+  });
+  if (postRes.ok) return;
+
+  const errText = await postRes.text();
+  let detail = errText;
+  try {
+    const parsed = JSON.parse(errText);
+    detail = parsed?.error?.message || parsed?.error || parsed?.message || errText;
+  } catch {}
+  clearTimeout(timeout);
+  controller.abort();
+  if (postRes.status === 423) {
+    console.error(`[mcp-call] HTTP 423 Locked (${payload.method}): ${detail}`);
+    process.exit(42);
+  }
+  throw new Error(`MCP POST ${payload.method} failed (${postRes.status}): ${detail}`);
+}
+
 async function main() {
   const res = await fetch(sseUrl, { headers, signal: controller.signal });
   if (!res.ok) {
@@ -81,34 +110,21 @@ async function main() {
         const data = line.slice(6).trim();
         if (!postUrl && (data.startsWith("/") || data.startsWith("http"))) {
           postUrl = data.startsWith("http") ? data : new URL(data, workerUrl).toString();
-
-          await fetch(postUrl, {
-            method: "POST",
-            headers: { ...headers, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              jsonrpc: "2.0",
-              id: 1,
-              method: "initialize",
-              params: {
-                protocolVersion: "2024-11-05",
-                capabilities: {},
-                clientInfo: { name: "cc-orchestrator", version: "1.0.0" }
-              }
-            })
+          await postJsonRpc(postUrl, {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: {
+              protocolVersion: "2024-11-05",
+              capabilities: {},
+              clientInfo: { name: "cc-orchestrator", version: "1.0.0" }
+            }
           });
         } else if (data.startsWith("{")) {
           const msg = JSON.parse(data);
           if (msg.id === 1 && postUrl) {
-            await fetch(postUrl, {
-              method: "POST",
-              headers: { ...headers, "Content-Type": "application/json" },
-              body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })
-            });
-            await fetch(postUrl, {
-              method: "POST",
-              headers: { ...headers, "Content-Type": "application/json" },
-              body: JSON.stringify({ jsonrpc: "2.0", id: 2, method, params })
-            });
+            await postJsonRpc(postUrl, { jsonrpc: "2.0", method: "notifications/initialized" });
+            await postJsonRpc(postUrl, { jsonrpc: "2.0", id: 2, method, params });
           } else if (msg.id === 2) {
             clearTimeout(timeout);
             console.log(JSON.stringify(msg.result ?? msg, null, 2));

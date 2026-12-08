@@ -173,11 +173,17 @@ Use `./scripts/mcp-call.sh` to list or call MCP tools on the worker over SSE/JSO
       ./scripts/mcp-call.sh "${PROJECT_SLUG}" tmux tools/list '{}'
       ./scripts/mcp-call.sh "${PROJECT_SLUG}" files tools/list '{}'
 
+- **Inspect tmux sessions, panes, or terminal output read-only (works even while paused; note: 3rd arg is an MCP JSON-RPC method like `tools/list` or `tools/call`, never `status` — use `./scripts/wait-for-claude.sh "${PROJECT_SLUG}" --state` for live Claude/pause state):**
+
+      ./scripts/mcp-call.sh "${PROJECT_SLUG}" tmux tools/call '{"name":"list-sessions","arguments":{}}'
+      ./scripts/mcp-call.sh "${PROJECT_SLUG}" tmux tools/call '{"name":"list-panes","arguments":{}}'
+      ./scripts/mcp-call.sh "${PROJECT_SLUG}" tmux tools/call '{"name":"capture-pane","arguments":{"paneId":"%0"}}'
+
 - **Read the Directive 2 verification report via `/files`:**
 
       ./scripts/mcp-call.sh "${PROJECT_SLUG}" files tools/call '{"name":"read_file","arguments":{"path":"/workspace/.corhub-instance-report.txt"}}'
 
-- **Call a tool on `/tmux` (e.g., launch/auto-resume Claude or run a shell command in pane `%0`):**
+- **Call a mutating tool on `/tmux` (e.g., launch/auto-resume Claude or run a shell command in pane `%0` — exits `42` immediately on HTTP `423 Locked` if `paused_by_human`):**
 
       ./scripts/mcp-call.sh "${PROJECT_SLUG}" tmux tools/call '{"name":"execute-command","arguments":{"paneId":"%0","command":"cc-launch","rawMode":true}}'
 

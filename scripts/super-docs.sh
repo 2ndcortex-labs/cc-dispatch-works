@@ -1025,7 +1025,16 @@ NODE_EOF
       "${SCRIPT_DIR}/dispatch.sh" feed "${SLUG}" --limit 5 2>/dev/null || echo "(dispatch progress feed unavailable)"
       echo ""
       echo "--- [LIVE] CC CREW STATUS (${SLUG}) ---"
-      "${SCRIPT_DIR}/wait-for-claude.sh" "${SLUG}" --state 2>/dev/null || echo "(crew status unavailable)"
+      if ! CREW_STATUS_OUT="$("${SCRIPT_DIR}/wait-for-claude.sh" "${SLUG}" --state 2>&1)"; then
+        CREW_STATUS_ERR="$(printf '%s\n' "${CREW_STATUS_OUT}" | grep -v '^$' | head -n 1)"
+        if [ -n "${CREW_STATUS_ERR}" ]; then
+          echo "(crew status unavailable: ${CREW_STATUS_ERR})"
+        else
+          echo "(crew status unavailable)"
+        fi
+      else
+        printf '%s\n' "${CREW_STATUS_OUT}"
+      fi
       echo ""
     fi
     ;;
