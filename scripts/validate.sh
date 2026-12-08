@@ -4528,20 +4528,34 @@ assert.ok(dashUiHtml.includes('open-works-help-btn'));
 assert.ok(dashUiHtml.includes('works-help-modal'));
 assert.ok(dashUiHtml.includes('📋 + Project Brief'));
 assert.ok(dashUiHtml.includes('nw-project-select'));
-assert.ok(dashUiHtml.includes('ns-new-proj-wrap'));
+assert.ok(dashUiHtml.includes('ns-project-hint'));
 assert.ok(dashUiHtml.includes('road-project-section'));
 
-// 11. Test Road Projects first-class hierarchy: inline New Road Project via + New Super + Crew assignment
-const rInlineSuper = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one/supers', {
+// 11. Test Road Projects strict hierarchy: Project Brief first -> Super -> Crew
+const rSuperNoProj = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/nonexistent-proj/supers', {
   method: 'POST',
   headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
-  body: JSON.stringify({ create_project: true, project_brief: 'Highway One core build', label: 'Lead Super', machine: 'same' }),
+  body: JSON.stringify({ label: 'Should fail', machine: 'same' }),
 }), env);
-assert.equal(rInlineSuper.status, 201);
-const inlineSuperJson = await rInlineSuper.json();
-assert.equal(inlineSuperJson.project.slug, 'highway-one');
-assert.equal(inlineSuperJson.project.supers.length, 1);
-assert.match(inlineSuperJson.super.id, /^sup_highway-one_/);
+assert.equal(rSuperNoProj.status, 404);
+
+const rCreateRp = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ slug: 'highway-one', brief: 'Highway One core build' }),
+}), env);
+assert.equal(rCreateRp.status, 201);
+
+const rAddSuper = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one/supers', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ label: 'Lead Super', machine: 'same' }),
+}), env);
+assert.equal(rAddSuper.status, 201);
+const addSuperJson = await rAddSuper.json();
+assert.equal(addSuperJson.project.slug, 'highway-one');
+assert.equal(addSuperJson.project.supers.length, 1);
+assert.match(addSuperJson.super.id, /^sup_highway-one_/);
 
 const rAssignCrew = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/crews/api-crew/assign-project', {
   method: 'POST',

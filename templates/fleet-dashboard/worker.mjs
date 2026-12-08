@@ -3265,7 +3265,7 @@ function renderDashboardHtml(env) {
           <h1>CC Dispatch Works <span id="attention-badge" class="badge warn" style="display:none"></span></h1>
           <div class="works-create-bar" aria-label="Create and help actions">
             <button id="open-new-project-btn" class="primary" type="button" data-tip="Create a Road Project Brief (and launch Voice Stand-Up), revise an existing Road Project, or manage active Stand-Up links.">📋 + Project Brief</button>
-            <button id="open-new-super-btn" type="button" data-tip="Assign a Superintendent (Super) to an existing Road Project — or create a new Road Project inline.">👷 + New Super</button>
+            <button id="open-new-super-btn" type="button" data-tip="Assign a Superintendent (Super) to an existing Road Project (create a Project Brief first).">👷 + New Super</button>
             <button id="open-new-worker-btn" type="button" data-tip="Provision an isolated Crew under an existing Road Project (Cloudflare Tunnel + Railway container + /workspace volume).">🛠️ + New Crew</button>
             <button id="open-works-help-btn" type="button" class="help-circle" data-tip="CC Dispatch Works guide — how Road Projects, Supers, Crews, Suggestion Box, and Stand-Up fit together." aria-label="CC Dispatch Works Help">?</button>
           </div>
@@ -3405,7 +3405,7 @@ function renderDashboardHtml(env) {
         <button type="button" data-close-modal="new-super-modal">✕</button>
       </div>
       <div style="font-size:12.5px;color:#8b949e;line-height:1.45">
-        Attach a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> to a <strong>Road Project</strong> — pick an existing Road Project or create a new one inline. One Super session orchestrates all Crews under that Road Project.
+        Attach a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> to an existing <strong>Road Project</strong>. One Super session orchestrates all Crews under that Road Project.
       </div>
       <form id="new-super-form" style="display:flex;flex-direction:column;gap:11px">
         <div class="form-grid">
@@ -3414,6 +3414,7 @@ function renderDashboardHtml(env) {
             <select id="ns-project-select" required>
               <option value="">Loading Road Projects...</option>
             </select>
+            <div id="ns-project-hint" style="font-size:11.5px;min-height:15px;color:#8b949e"></div>
           </div>
           <div class="field">
             <label for="ns-machine-select">Machine Setup</label>
@@ -3421,17 +3422,6 @@ function renderDashboardHtml(env) {
               <option value="same">Same Machine (CC Dispatch Works exists)</option>
               <option value="other">Another Machine (clone cc-super)</option>
             </select>
-          </div>
-        </div>
-        <div id="ns-new-proj-wrap" style="display:none;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid #30363d;border-radius:8px;background:#0d1117">
-          <div class="field">
-            <label for="ns-new-slug">New Road Project Slug (lowercase with hyphens)</label>
-            <input id="ns-new-slug" type="text" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="e.g. acme-billing" autocomplete="off" />
-            <div id="ns-new-slug-status" style="font-size:11.5px;min-height:15px;color:#8b949e"></div>
-          </div>
-          <div class="field">
-            <label for="ns-new-brief">Brief / One-Liner (optional)</label>
-            <input id="ns-new-brief" type="text" placeholder="Short summary of this Road Project" autocomplete="off" />
           </div>
         </div>
         <div class="field">
@@ -3470,7 +3460,7 @@ function renderDashboardHtml(env) {
       <ul class="help-list">
         <li><span class="help-key">🛣️ Road Projects</span><span>Every Super and Crew belongs to a <strong>Road Project</strong>. The Dashboard groups Crews under their parent Road Project alongside Project-level <code>super-docs</code> and assigned Supers.</span></li>
         <li><span class="help-key">1. 📋 + Project Brief</span><span>Create a new Road Project Brief and launch a voice or typed Stand-Up interview (Gemini, Claude, or ChatGPT) to author <code>northstar.md</code>, <code>manifesto.md</code>, and <code>geometry.md</code>, revise an existing Road Project, or manage active Stand-Up MCP/POST links (with automatic <code>.r1.md</code>/<code>.r2.md</code> revisioning).</span></li>
-        <li><span class="help-key">2. 👷 + New Super</span><span>Assign a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> to an existing Road Project (or create a new Road Project inline). Run one Super session per Road Project in Antigravity, Codex, or Claude Code to orchestrate all of its Crews.</span></li>
+        <li><span class="help-key">2. 👷 + New Super</span><span>Assign a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> to an existing Road Project (create the Project Brief first). Run one Super session per Road Project in Antigravity, Codex, or Claude Code to orchestrate all of its Crews.</span></li>
         <li><span class="help-key">3. 🛠️ + New Crew</span><span>Provision an isolated Railway Crew container (<strong>🚧 Roadwork</strong> or <strong>🔧 Utility</strong>) strictly under an existing Road Project &mdash; no ad-hoc orphan crews.</span></li>
         <li><span class="help-key">💡 Suggestion Box</span><span>Quick-capture inbox (<code>/suggestion-box</code> + Bearer-authenticated <code>/api/ideas/ingest</code> webhook) to route ideas to any Crew&rsquo;s Orderbook or launch a new <strong>Project Brief</strong>.</span></li>
       </ul>
@@ -4180,7 +4170,7 @@ function renderDashboardHtml(env) {
 
       const roadProjects = Array.isArray(data.roadProjects) ? data.roadProjects : [];
       if (workers.length === 0 && roadProjects.length === 0) {
-        gridEl.innerHTML = '<div class="empty">No Road Projects or Crews in this Works yet. Click <strong>📋 + Project Brief</strong> or <strong>👷 + New Super</strong> to start your first Road Project.</div>';
+        gridEl.innerHTML = '<div class="empty">No Road Projects or Crews in this Works yet. Click <strong>📋 + Project Brief</strong> to start your first Road Project.</div>';
         return;
       }
 
@@ -4637,7 +4627,7 @@ function renderDashboardHtml(env) {
       if (unassignedWorkers.length > 0) {
         const hintText = roadProjects.length > 0
           ? 'Existing Crews not yet linked to a Road Project — pick a Road Project on any card to assign it.'
-          : 'Existing Crews not yet linked to a Road Project — create a Road Project via 📋 + Project Brief or 👷 + New Super to assign them.';
+          : 'Existing Crews not yet linked to a Road Project — create a Road Project via 📋 + Project Brief to assign them.';
         sectionHtmlList.push(
           '<section class="road-project-section unassigned">'
             + '<div class="rp-header">'
@@ -5310,7 +5300,7 @@ function renderDashboardHtml(env) {
       const slug = (nwProjectSelect.value || '').trim();
       if (!slug) {
         nwProjectSuperHint.style.color = '#fca5a5';
-        nwProjectSuperHint.innerHTML = 'No Road Projects exist yet — create one via <strong>📋 + Project Brief</strong> or <strong>👷 + New Super</strong> first.';
+        nwProjectSuperHint.innerHTML = 'No Road Projects exist yet — create one via <strong>📋 + Project Brief</strong> first.';
         if (nwSubmitBtn) nwSubmitBtn.disabled = true;
         return;
       }
@@ -6001,11 +5991,8 @@ function renderDashboardHtml(env) {
     const openNewSuperBtn = document.getElementById('open-new-super-btn');
     const nsForm = document.getElementById('new-super-form');
     const nsProjectSelect = document.getElementById('ns-project-select');
+    const nsProjectHint = document.getElementById('ns-project-hint');
     const nsMachineSelect = document.getElementById('ns-machine-select');
-    const nsNewProjWrap = document.getElementById('ns-new-proj-wrap');
-    const nsNewSlugInput = document.getElementById('ns-new-slug');
-    const nsNewSlugStatus = document.getElementById('ns-new-slug-status');
-    const nsNewBriefInput = document.getElementById('ns-new-brief');
     const nsLabelInput = document.getElementById('ns-label');
     const nsRegisterBtn = document.getElementById('ns-register-btn');
     const nsResultWrap = document.getElementById('ns-result-wrap');
@@ -6015,7 +6002,6 @@ function renderDashboardHtml(env) {
     const nsCopyBtn = document.getElementById('ns-copy-btn');
     const worksHelpModal = document.getElementById('works-help-modal');
     const openWorksHelpBtn = document.getElementById('open-works-help-btn');
-    let nsSlugTimer = null;
 
     function buildNewSuperPromptText(proj, machine, superId = '') {
       const rosterName = String(DISPATCH_META.rosterName || DISPATCH_META.orgName || '').trim();
@@ -6040,40 +6026,23 @@ function renderDashboardHtml(env) {
       );
     }
 
-    function syncNsNewProjectFields() {
-      const isNew = (nsProjectSelect?.value || '') === '__new__';
-      if (nsNewProjWrap) nsNewProjWrap.style.display = isNew ? 'flex' : 'none';
-      if (nsNewSlugInput) nsNewSlugInput.required = isNew;
-      if (!isNew && nsRegisterBtn) nsRegisterBtn.disabled = false;
-    }
-
-    async function verifyNsNewSlug() {
-      if ((nsProjectSelect?.value || '') !== '__new__') return;
-      const slug = (nsNewSlugInput?.value || '').trim().toLowerCase();
+    function updateNsProjectHint() {
+      const slug = (nsProjectSelect?.value || '').trim();
       if (!slug) {
-        if (nsNewSlugStatus) nsNewSlugStatus.textContent = '';
-        if (nsRegisterBtn) nsRegisterBtn.disabled = false;
-        return;
-      }
-      if (nsNewSlugStatus) {
-        nsNewSlugStatus.style.color = '#8b949e';
-        nsNewSlugStatus.textContent = 'Checking slug availability...';
-      }
-      try {
-        const res = await fetch('/api/projects/check?slug=' + encodeURIComponent(slug), { headers: { 'X-Requested-With': 'fetch' } });
-        const data = await res.json();
-        if ((nsNewSlugInput?.value || '').trim().toLowerCase() !== slug) return;
-        if (data.available) {
-          nsNewSlugStatus.style.color = '#86efac';
-          nsNewSlugStatus.textContent = '✓ "' + slug + '" is available';
-          if (nsRegisterBtn) nsRegisterBtn.disabled = false;
-        } else {
-          nsNewSlugStatus.style.color = '#fca5a5';
-          nsNewSlugStatus.textContent = '✗ ' + (data.reason || 'Slug unavailable');
-          if (nsRegisterBtn) nsRegisterBtn.disabled = true;
+        if (nsProjectHint) {
+          nsProjectHint.style.color = '#fca5a5';
+          nsProjectHint.innerHTML = 'No Road Projects exist yet — <button type="button" id="ns-jump-brief-btn" style="padding:1px 6px;font-size:11px">📋 Create Project Brief First</button>';
+          const jumpBtn = document.getElementById('ns-jump-brief-btn');
+          if (jumpBtn) {
+            jumpBtn.addEventListener('click', () => {
+              if (newSuperModal) newSuperModal.classList.remove('open');
+              if (dashNewProjBtn) dashNewProjBtn.click();
+            });
+          }
         }
-      } catch {
-        if (nsNewSlugStatus) nsNewSlugStatus.textContent = '';
+        if (nsRegisterBtn) nsRegisterBtn.disabled = true;
+      } else {
+        if (nsProjectHint) nsProjectHint.textContent = '';
         if (nsRegisterBtn) nsRegisterBtn.disabled = false;
       }
     }
@@ -6086,33 +6055,34 @@ function renderDashboardHtml(env) {
         const data = await res.json();
         const projects = Array.isArray(data?.projects) ? data.projects : [];
         nsProjectSelect.innerHTML = '';
-        for (const p of projects) {
+        if (projects.length === 0) {
           const opt = document.createElement('option');
-          opt.value = p.slug;
-          const supCnt = (Array.isArray(p.supers) ? p.supers : []).filter((s) => s.status !== 'ended').length;
-          opt.textContent = p.slug + ' (' + supCnt + ' super' + (supCnt === 1 ? '' : 's') + ', ' + (p.crews?.length || 0) + ' crew' + ((p.crews?.length || 0) === 1 ? '' : 's') + ')';
+          opt.value = '';
+          opt.textContent = 'No Road Projects yet — create a Project Brief first';
           nsProjectSelect.appendChild(opt);
-        }
-        const addNew = document.createElement('option');
-        addNew.value = '__new__';
-        addNew.textContent = '＋ New Road Project…';
-        nsProjectSelect.appendChild(addNew);
-        if (preselectSlug && projects.some((p) => p.slug === preselectSlug)) {
-          nsProjectSelect.value = preselectSlug;
-        } else if (projects.length === 0) {
-          nsProjectSelect.value = '__new__';
+        } else {
+          for (const p of projects) {
+            const opt = document.createElement('option');
+            opt.value = p.slug;
+            const supCnt = (Array.isArray(p.supers) ? p.supers : []).filter((s) => s.status !== 'ended').length;
+            opt.textContent = p.slug + ' (' + supCnt + ' super' + (supCnt === 1 ? '' : 's') + ', ' + (p.crews?.length || 0) + ' crew' + ((p.crews?.length || 0) === 1 ? '' : 's') + ')';
+            nsProjectSelect.appendChild(opt);
+          }
+          if (preselectSlug && projects.some((p) => p.slug === preselectSlug)) {
+            nsProjectSelect.value = preselectSlug;
+          }
         }
       } catch {
-        nsProjectSelect.innerHTML = '<option value="__new__">＋ New Road Project…</option>';
+        nsProjectSelect.innerHTML = '<option value="">Failed to load Road Projects</option>';
       }
-      syncNsNewProjectFields();
+      updateNsProjectHint();
     }
 
     function openNewSuperModalForProject(preselectSlug = '') {
       if (!newSuperModal) return;
       if (nsForm) nsForm.reset();
       if (nsResultWrap) nsResultWrap.style.display = 'none';
-      if (nsNewSlugStatus) nsNewSlugStatus.textContent = '';
+      if (nsProjectHint) nsProjectHint.textContent = '';
       if (nsRegisterBtn) nsRegisterBtn.disabled = false;
       newSuperModal.classList.add('open');
       loadNewSuperProjects(preselectSlug);
@@ -6124,32 +6094,23 @@ function renderDashboardHtml(env) {
         if (e.target === newSuperModal) newSuperModal.classList.remove('open');
       });
     }
-    if (nsProjectSelect) nsProjectSelect.addEventListener('change', syncNsNewProjectFields);
-    if (nsNewSlugInput) {
-      nsNewSlugInput.addEventListener('input', () => {
-        clearTimeout(nsSlugTimer);
-        nsSlugTimer = setTimeout(verifyNsNewSlug, 240);
-      });
-    }
+    if (nsProjectSelect) nsProjectSelect.addEventListener('change', updateNsProjectHint);
     if (nsForm) {
       nsForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const sel = (nsProjectSelect?.value || '').trim();
-        const createProject = sel === '__new__';
-        const projectSlug = createProject ? (nsNewSlugInput?.value || '').trim().toLowerCase() : sel.toLowerCase();
+        const projectSlug = (nsProjectSelect?.value || '').trim().toLowerCase();
         if (!projectSlug) {
-          showBanner('err', 'Choose a Road Project or enter a new Road Project slug.');
+          showBanner('err', 'Create a Road Project via 📋 + Project Brief first.');
           return;
         }
         const machine = (nsMachineSelect?.value || 'same').trim();
         const label = (nsLabelInput?.value || '').trim();
-        const project_brief = createProject ? (nsNewBriefInput?.value || '').trim() : '';
         if (nsRegisterBtn) nsRegisterBtn.disabled = true;
         try {
           const res = await fetch('/api/projects/' + encodeURIComponent(projectSlug) + '/supers', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-            body: JSON.stringify({ create_project: createProject, project_brief, label, machine }),
+            body: JSON.stringify({ label, machine }),
           });
           const data = await res.json().catch(() => ({ ok: false, error: 'Failed to register Super' }));
           if (!res.ok || !data.ok) {
@@ -6159,7 +6120,7 @@ function renderDashboardHtml(env) {
           const promptText = buildNewSuperPromptText(projectSlug, machine, data.super?.id || '');
           if (nsPromptBox) nsPromptBox.textContent = promptText;
           if (nsRegisteredMsg) {
-            nsRegisteredMsg.textContent = (createProject ? '✓ Created Road Project "' + projectSlug + '" & registered ' : '✓ Registered ') + (data.super?.id || 'Super') + ' on "' + projectSlug + '".';
+            nsRegisteredMsg.textContent = '✓ Registered ' + (data.super?.id || 'Super') + ' on Road Project "' + projectSlug + '".';
           }
           if (nsResultWrap) nsResultWrap.style.display = 'flex';
           try { await navigator.clipboard.writeText(promptText); } catch {}
@@ -6409,38 +6370,25 @@ export default {
       try {
         const projectSlug = projectSupersMatch[1];
         const body = await parseJsonRequest(request);
-        const createProject = body.create_project === true || body.createProject === true;
         let project = await getRoadProject(env.DB, projectSlug);
         if (!project) {
-          if (createProject) {
-            const check = await checkProjectSlugAvailability(env, projectSlug);
-            if (!check.available) {
-              const code = VALID_SLUG_RE.test(projectSlug) ? 409 : 400;
-              return jsonResponse({ ok: false, error: check.reason || 'Road Project slug unavailable' }, code);
-            }
+          // Auto-sync if it already exists in super-docs / standup_sessions
+          const merged = await buildMergedRoadProjects(env).catch(() => []);
+          const known = merged.find((p) => p.slug === projectSlug);
+          if (known) {
             project = await upsertRoadProject(env.DB, {
               slug: projectSlug,
-              name: body.project_name || projectSlug,
-              brief: body.project_brief || body.brief || '',
+              name: known.name || projectSlug,
+              brief: known.brief || '',
               status: 'active',
+              superDocsReady: Boolean(known.super_docs_ready),
               actor: auth.actor || 'operator',
             });
           } else {
-            // Auto-sync if it already exists in super-docs / standup_sessions
-            const merged = await buildMergedRoadProjects(env).catch(() => []);
-            const known = merged.find((p) => p.slug === projectSlug);
-            if (known) {
-              project = await upsertRoadProject(env.DB, {
-                slug: projectSlug,
-                name: known.name || projectSlug,
-                brief: known.brief || '',
-                status: 'active',
-                superDocsReady: Boolean(known.super_docs_ready),
-                actor: auth.actor || 'operator',
-              });
-            } else {
-              return jsonResponse({ ok: false, error: `Road Project "${projectSlug}" not found.` }, 404);
-            }
+            return jsonResponse({
+              ok: false,
+              error: `Road Project "${projectSlug}" not found. Create a Project Brief first.`,
+            }, 404);
           }
         }
         const sup = await registerProjectSuper(env.DB, {
