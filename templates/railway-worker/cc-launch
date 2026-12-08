@@ -66,6 +66,55 @@ else
 fi
 cd "${LAUNCH_DIR}"
 
+maybe_apply_pending_updates() {
+  if [ "${CC_LAUNCH_SKIP_UPDATES:-0}" = "1" ]; then
+    return 0
+  fi
+
+  # 1. Safe Corhub fast-forward update (Roadwork crews only, strictly when worktree is clean)
+  if [ "${WORKER_FLAVOR}" != "bare" ] && [ "${WORKER_FLAVOR}" != "utility" ] && [ "${WORKER_FLAVOR}" != "solo" ] && [ "${WORKER_FLAVOR}" != "express" ]; then
+    local corhub_dir="${WORKSPACE_DIR}/corhub"
+    if [ -d "${corhub_dir}/.git" ]; then
+      local local_sha="" remote_sha="" dirty=""
+      local_sha="$(git -C "${corhub_dir}" rev-parse HEAD 2>/dev/null || true)"
+      remote_sha="$(GIT_TERMINAL_PROMPT=0 git -C "${corhub_dir}" ls-remote --exit-code origin HEAD 2>/dev/null | awk 'NR==1 {print $1}' || true)"
+      if [ -n "${local_sha}" ] && [ -n "${remote_sha}" ] && [ "${local_sha}" != "${remote_sha}" ]; then
+        dirty="$(git -C "${corhub_dir}" status --porcelain 2>/dev/null || true)"
+        if [ -z "${dirty}" ]; then
+          echo "[cc-launch] Updating corhub (${local_sha:0:7} -> ${remote_sha:0:7})..." >&2
+          GIT_TERMINAL_PROMPT=0 git -C "${corhub_dir}" pull --ff-only --quiet || echo "[cc-launch] WARN: corhub fast-forward pull skipped." >&2
+        else
+          echo "[cc-launch] Corhub update available (${local_sha:0:7} -> ${remote_sha:0:7}), skipped because worktree has local edits." >&2
+        fi
+      fi
+    fi
+  fi
+
+  # 2. Safe Claude Code CLI update if a newer npm version is published
+  if command -v "${CLAUDE_BIN}" >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
+    local cur_ver="" latest_ver=""
+    cur_ver="$("${CLAUDE_BIN}" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
+    latest_ver="$(node -e 'fetch("https://registry.npmjs.org/@anthropic-ai/claude-code/latest",{signal:AbortSignal.timeout(3500)}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.version)process.stdout.write(String(d.version));}).catch(()=>{});' 2>/dev/null || true)"
+    if [ -n "${cur_ver}" ] && [ -n "${latest_ver}" ] && [ "${cur_ver}" != "${latest_ver}" ]; then
+      local needs_cc_update=""
+      needs_cc_update="$(node - "${cur_ver}" "${latest_ver}" << 'NODE_EOF' 2>/dev/null || true
+const [a, b] = process.argv.slice(2).map((s) => String(s || '').split('.').map((n) => parseInt(n, 10) || 0));
+for (let i = 0; i < 3; i++) {
+  if ((b[i] || 0) > (a[i] || 0)) { process.stdout.write('1'); process.exit(0); }
+  if ((b[i] || 0) < (a[i] || 0)) { process.exit(0); }
+}
+NODE_EOF
+)"
+      if [ "${needs_cc_update}" = "1" ]; then
+        echo "[cc-launch] Updating Claude Code (v${cur_ver} -> v${latest_ver})..." >&2
+        npm install -g @anthropic-ai/claude-code@latest --no-audit --no-fund >/dev/null 2>&1 || echo "[cc-launch] WARN: Claude Code npm update failed (continuing with v${cur_ver})." >&2
+      fi
+    fi
+  fi
+}
+
+maybe_apply_pending_updates
+
 read_last_session_id() {
   if [ ! -f "${LAST_SESSION_FILE}" ]; then
     return 0

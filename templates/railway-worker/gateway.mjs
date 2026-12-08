@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import {
   evaluateRationing,
   getClaudeStateFile,
@@ -61,6 +61,138 @@ const TMUX_READ_ONLY_TOOLS = new Set([
 
 export function readClaudeState(stateFile = getClaudeStateFile()) {
   return readMergedClaudeState(stateFile, getOrchestrationLockFile());
+}
+
+const UPDATES_CACHE_TTL_MS = 10 * 60 * 1000;
+let updatesCache = {
+  checkedAtMs: 0,
+  inFlight: false,
+  data: null,
+};
+
+export function compareSemver(aRaw = '', bRaw = '') {
+  const parse = (s) => {
+    const m = String(s || '').match(/(\d+)\.(\d+)\.(\d+)/);
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+  };
+  const a = parse(aRaw);
+  const b = parse(bRaw);
+  if (!a || !b) return 0;
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] > b[i]) return 1;
+    if (a[i] < b[i]) return -1;
+  }
+  return 0;
+}
+
+export function buildUpdatesSummary({
+  workerFlavor = 'corhub',
+  corhubLocalSha = '',
+  corhubRemoteSha = '',
+  claudeLocalVersion = '',
+  claudeLatestVersion = '',
+  checkedAt = new Date().toISOString(),
+} = {}) {
+  const isBare = workerFlavor === 'bare' || workerFlavor === 'utility' || workerFlavor === 'solo' || workerFlavor === 'express';
+  const localShort = String(corhubLocalSha || '').trim().slice(0, 7);
+  const remoteShort = String(corhubRemoteSha || '').trim().slice(0, 7);
+  const corhubUpdateAvailable = !isBare && Boolean(localShort && remoteShort && localShort !== remoteShort);
+  const corhubStatus = isBare
+    ? 'not_applicable'
+    : (localShort && remoteShort ? (corhubUpdateAvailable ? 'update_available' : 'up_to_date') : 'unknown');
+
+  const ccLocal = String(claudeLocalVersion || '').trim();
+  const ccLatest = String(claudeLatestVersion || '').trim();
+  const ccUpdateAvailable = Boolean(ccLocal && ccLatest && compareSemver(ccLatest, ccLocal) > 0);
+  const ccStatus = ccLocal && ccLatest ? (ccUpdateAvailable ? 'update_available' : 'up_to_date') : 'unknown';
+
+  return {
+    checkedAt,
+    corhub: {
+      applicable: !isBare,
+      localSha: localShort,
+      remoteSha: remoteShort,
+      updateAvailable: corhubUpdateAvailable,
+      status: corhubStatus,
+    },
+    claudeCode: {
+      localVersion: ccLocal,
+      latestVersion: ccLatest,
+      updateAvailable: ccUpdateAvailable,
+      status: ccStatus,
+    },
+  };
+}
+
+function execFileAsync(cmd, args, options = {}) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { encoding: 'utf8', timeout: 5000, ...options }, (err, stdout) => {
+      if (err) resolve('');
+      else resolve(String(stdout || '').trim());
+    });
+  });
+}
+
+async function refreshUpdatesInBackground() {
+  if (updatesCache.inFlight || process.env.DISABLE_UPDATE_CHECKS === '1') return;
+  updatesCache.inFlight = true;
+  try {
+    const rawFlavor = String(process.env.WORKER_FLAVOR || 'roadwork').trim().toLowerCase();
+    const workerFlavor = (rawFlavor === 'bare' || rawFlavor === 'utility' || rawFlavor === 'solo' || rawFlavor === 'express') ? 'bare' : 'corhub';
+    const wsDir = process.env.WORKSPACE_DIR || '/workspace';
+    const corhubDir = path.join(wsDir, 'corhub');
+    const claudeBin = process.env.CLAUDE_BIN || 'claude';
+
+    let corhubLocalSha = '';
+    let corhubRemoteSha = '';
+    if (workerFlavor !== 'bare' && fs.existsSync(path.join(corhubDir, '.git'))) {
+      [corhubLocalSha, corhubRemoteSha] = await Promise.all([
+        execFileAsync('git', ['-C', corhubDir, 'rev-parse', 'HEAD'], { timeout: 3000 }),
+        execFileAsync('git', ['-C', corhubDir, 'ls-remote', 'origin', 'HEAD'], {
+          timeout: 5000,
+          env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+        }).then((out) => (out.split(/\s+/)[0] || '').trim()),
+      ]);
+    }
+
+    const [ccVerRaw, ccLatest] = await Promise.all([
+      execFileAsync(claudeBin, ['--version'], { timeout: 3000 }),
+      fetch('https://registry.npmjs.org/@anthropic-ai/claude-code/latest', {
+        signal: AbortSignal.timeout(4000),
+        headers: { Accept: 'application/json' },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => (d && typeof d.version === 'string' ? d.version.trim() : ''))
+        .catch(() => ''),
+    ]);
+    const ccMatch = String(ccVerRaw || '').match(/(\d+\.\d+\.\d+)/);
+    const claudeLocalVersion = ccMatch ? ccMatch[1] : '';
+
+    updatesCache.data = buildUpdatesSummary({
+      workerFlavor,
+      corhubLocalSha,
+      corhubRemoteSha,
+      claudeLocalVersion,
+      claudeLatestVersion: ccLatest,
+      checkedAt: new Date().toISOString(),
+    });
+    updatesCache.checkedAtMs = Date.now();
+  } catch {
+    // Non-fatal advisory check
+  } finally {
+    updatesCache.inFlight = false;
+  }
+}
+
+export function getUpdatesSummary({ forceRefresh = false } = {}) {
+  const now = Date.now();
+  if (forceRefresh || !updatesCache.data || (now - updatesCache.checkedAtMs) > UPDATES_CACHE_TTL_MS) {
+    refreshUpdatesInBackground().catch(() => {});
+  }
+  return updatesCache.data || buildUpdatesSummary({
+    workerFlavor: String(process.env.WORKER_FLAVOR || 'roadwork').trim().toLowerCase(),
+    checkedAt: '',
+  });
 }
 
 function isClaudeReadyForInput(st, afterSeq, mode = 'turn') {
@@ -1735,7 +1867,8 @@ function handleTerminalPrompt(req, res) {
         terminal: pane,
       }));
     }
-    if (activity === 'working') {
+    const isForcedExit = prompt === '/exit' && parsed.force === true;
+    if (activity === 'working' && !isForcedExit) {
       res.writeHead(409, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify({
         ok: false,
@@ -1750,6 +1883,9 @@ function handleTerminalPrompt(req, res) {
     }
 
     const targetPane = pane.paneId || pane.session;
+    if (isForcedExit && activity === 'working') {
+      spawnSync('tmux', ['send-keys', '-t', targetPane, 'Escape'], { encoding: 'utf8', timeout: 2000 });
+    }
     if (!sendTmuxLiteralLine(targetPane, prompt)) {
       res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify({ ok: false, error: `Failed to send prompt to tmux pane on '${slug}'.` }));
@@ -3763,6 +3899,7 @@ export const server = http.createServer((req, res) => {
     const slug = process.env.PROJECT_SLUG || 'claude-worker';
     const pane = inspectTerminalPane();
     const claudeState = readClaudeState();
+    const updates = getUpdatesSummary({ forceRefresh: urlObj.searchParams.get('refresh') === '1' });
     getPreviewSummary().then((preview) => {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({
@@ -3777,6 +3914,7 @@ export const server = http.createServer((req, res) => {
           needsResumeChecks: computeNeedsResumeChecks(pane, claudeState),
         },
         preview,
+        updates,
         claudeSettings: readClaudeSettings(),
         ...claudeState,
       }));
@@ -3794,6 +3932,7 @@ export const server = http.createServer((req, res) => {
           needsResumeChecks: computeNeedsResumeChecks(pane, claudeState),
         },
         preview: { dir: '', livePort: null, files: [] },
+        updates,
         claudeSettings: readClaudeSettings(),
         ...claudeState,
       }));

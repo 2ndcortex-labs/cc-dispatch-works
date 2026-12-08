@@ -1031,6 +1031,7 @@ export async function probeWorker(tunnel, env) {
     billing,
     terminal,
     preview,
+    updates: orchData?.updates || null,
     claudeSettings,
     policy,
     rationing,
@@ -1480,6 +1481,7 @@ export async function handleWorkerAction(request, env, slug, action) {
     payload = {
       prompt: typeof bodyObj.prompt === 'string' ? bodyObj.prompt : '',
       preserveSuper: bodyObj.preserveSuper === true,
+      force: Boolean(bodyObj.force),
     };
   }
 
@@ -3130,8 +3132,59 @@ function renderDashboardHtml(env) {
       padding-top: 8px;
       border-top: 1px solid #21262d;
       display: flex;
-      justify-content: center;
+      flex-direction: column;
+      gap: 6px;
     }
+    .update-advisory-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .adv-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid #30363d;
+      background: #161b22;
+      color: #8b949e;
+      white-space: nowrap;
+    }
+    .adv-pill.green {
+      background: #052e16;
+      border-color: #2ea04388;
+      color: #7ee787;
+    }
+    .adv-pill.red {
+      background: #450a0a;
+      border-color: #f85149;
+      color: #fca5a5;
+    }
+    button.session-exit-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      color: #e3b341;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    button.session-exit-btn:hover { background: #d2992222; border-color: #e3b341; color: #f5d061; }
+    button.session-exit-btn.update-ready { border-color: #f85149aa; color: #fca5a5; background: #450a0a44; }
+    button.session-exit-btn.update-ready:hover { background: #b6232444; border-color: #f85149; color: #ffffff; }
     a.session-resume-btn {
       display: inline-flex;
       align-items: center;
@@ -3763,7 +3816,7 @@ function renderDashboardHtml(env) {
         </div>
       </div>
       <div class="controls">
-        <a id="suggestion-box-link" href="/suggestion-box" class="btn" data-tip="Open Suggestion triage to review incoming ideas and route them as Work Orders or new Projects.">💡 Suggestion</a>
+        <a id="suggestion-box-link" href="/suggestion-box" class="btn" data-tip="Open Suggestion Box triage to review incoming ideas and route them as Work Orders or new Projects.">💡 Suggestion Box</a>
         <button id="open-new-order-btn" type="button">📝 + New Order</button>
         <button id="open-orderbook-btn" type="button">📋 Orderbook &amp; Progress</button>
         <button id="alerts-toggle-btn" class="alert-btn" type="button" title="Desktop notifications & subtle chime for Operator Feedback or Stale Orders">🔕 Alerts</button>
@@ -4879,7 +4932,7 @@ function renderDashboardHtml(env) {
       const suggestionLinkEl = document.getElementById('suggestion-box-link');
       if (suggestionLinkEl) {
         const ideaCnt = Number(data.suggestionBox?.inboxCount || 0);
-        suggestionLinkEl.textContent = ideaCnt > 0 ? ('💡 Suggestion (' + ideaCnt + ')') : '💡 Suggestion';
+        suggestionLinkEl.textContent = ideaCnt > 0 ? ('💡 Suggestion Box (' + ideaCnt + ')') : '💡 Suggestion Box';
         suggestionLinkEl.style.borderColor = ideaCnt > 0 ? 'rgba(59,130,246,0.7)' : '';
         suggestionLinkEl.style.color = ideaCnt > 0 ? '#93c5fd' : '';
       }
@@ -5265,9 +5318,47 @@ function renderDashboardHtml(env) {
           }
         }
 
-        const sessionFooterHtml = w.lastSessionId
+        const upd = w.updates || null;
+        const advPills = [];
+        let anyUpdateReady = false;
+        if (w.online && w.fullStatusAvailable && upd) {
+          const ch = upd.corhub || null;
+          if (ch && ch.applicable !== false) {
+            if (ch.status === 'update_available') {
+              anyUpdateReady = true;
+              advPills.push('<span class="adv-pill red" data-tip="New Corhub commit available (' + esc(ch.localSha || '?') + ' → ' + esc(ch.remoteSha || '?') + '). Click ▶ /exit then ▶ Resume Session to auto-update.">🔴 Corhub Update</span>');
+            } else if (ch.status === 'up_to_date') {
+              advPills.push('<span class="adv-pill green" data-tip="Corhub is up to date (' + esc(ch.localSha || 'HEAD') + ').">🟢 Corhub</span>');
+            } else {
+              advPills.push('<span class="adv-pill" data-tip="Checking Corhub upstream status...">⚪ Corhub</span>');
+            }
+          }
+          const ccu = upd.claudeCode || null;
+          if (ccu) {
+            if (ccu.status === 'update_available') {
+              anyUpdateReady = true;
+              advPills.push('<span class="adv-pill red" data-tip="Claude Code update ready (v' + esc(ccu.localVersion || '?') + ' → v' + esc(ccu.latestVersion || '?') + '). Click ▶ /exit then ▶ Resume Session to auto-install.">🔴 CC Update</span>');
+            } else if (ccu.status === 'up_to_date') {
+              advPills.push('<span class="adv-pill green" data-tip="Claude Code is up to date (v' + esc(ccu.localVersion || '?') + ').">🟢 CC v' + esc(ccu.localVersion || '') + '</span>');
+            } else {
+              advPills.push('<span class="adv-pill" data-tip="Checking Claude Code latest version...">⚪ CC</span>');
+            }
+          }
+        }
+        const advisoryRowHtml = advPills.length
+          ? '<div class="update-advisory-row">' + advPills.join('') + '</div>'
+          : '';
+        const exitPillHtml = (w.online && w.fullStatusAvailable)
+          ? '<button type="button" class="session-exit-btn' + (anyUpdateReady ? ' update-ready' : '') + '" data-exit-crew="' + esc(w.slug) + '" data-crew-working="' + (isWorking ? '1' : '0') + '" data-tip="' + esc(anyUpdateReady ? 'Updates ready! Send /exit to Claude Code, then click ▶ Resume Session to auto-update and resume.' : 'Send /exit to cleanly exit the running Claude Code session in tmux.') + '">▶ /exit</button>'
+          : '';
+        const resumePillHtml = w.lastSessionId
+          ? '<a class="session-resume-btn" href="' + esc(w.urls.terminal + '?resume=' + encodeURIComponent(w.lastSessionId)) + '" target="_blank" rel="noopener noreferrer" data-tip="Open Terminal, auto-apply any pending Corhub/CC updates, and resume Claude Code session ' + esc(w.lastSessionId) + '.">▶ Resume Session</a>'
+          : '';
+        const sessionFooterHtml = (advisoryRowHtml || exitPillHtml || resumePillHtml)
           ? '<div class="session-footer">' +
-              '<a class="session-resume-btn" href="' + esc(w.urls.terminal + '?resume=' + encodeURIComponent(w.lastSessionId)) + '" target="_blank" rel="noopener noreferrer" data-tip="Click to open Terminal and resume Claude Code session ' + esc(w.lastSessionId) + ' (or attach if already running).">▶ Session: ' + esc(w.lastSessionId.slice(0, 12)) + '</a>' +
+              advisoryRowHtml +
+              exitPillHtml +
+              resumePillHtml +
             '</div>'
           : '';
 
@@ -5660,6 +5751,36 @@ function renderDashboardHtml(env) {
       const crewReposBtn = e.target.closest('button[data-crew-repos]');
       if (crewReposBtn) {
         openCrewReposModal(crewReposBtn.dataset.crewRepos, crewReposBtn.dataset.crewProject || '');
+        return;
+      }
+
+      const exitCrewBtn = e.target.closest('button[data-exit-crew]');
+      if (exitCrewBtn) {
+        const crewSlug = exitCrewBtn.dataset.exitCrew;
+        const isWorking = exitCrewBtn.dataset.crewWorking === '1';
+        if (isWorking && !confirm('Crew "' + crewSlug + '" is currently working. Send /exit to Claude Code anyway?')) {
+          return;
+        }
+        const origLabel = exitCrewBtn.textContent;
+        exitCrewBtn.disabled = true;
+        exitCrewBtn.textContent = '⏳ Sending /exit...';
+        try {
+          const res = await fetch('/api/workers/' + encodeURIComponent(crewSlug) + '/prompt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({ prompt: '/exit', preserveSuper: true, force: isWorking }),
+          });
+          const data = await res.json().catch(() => ({ ok: false }));
+          if (!res.ok || !data.ok) {
+            showBanner('err', data.error || ('Failed to send /exit to ' + crewSlug));
+          } else {
+            showBanner('info', 'Sent /exit to ' + crewSlug + ' — click ▶ Resume Session once Claude exits to apply any pending updates and resume.');
+            setTimeout(() => loadFleet(true), 1500);
+          }
+        } finally {
+          exitCrewBtn.disabled = false;
+          exitCrewBtn.textContent = origLabel;
+        }
         return;
       }
 

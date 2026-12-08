@@ -4531,7 +4531,7 @@ assert.ok(dashUiHtml.includes('id="open-quick-project-btn" class="primary"'));
 assert.ok(dashUiHtml.includes('>+ Project</button>'));
 assert.ok(dashUiHtml.includes('id="open-new-project-btn" type="button"'));
 assert.ok(dashUiHtml.includes('📋 Project Brief'));
-assert.ok(dashUiHtml.includes('>💡 Suggestion</a>'));
+assert.ok(dashUiHtml.includes('>💡 Suggestion Box</a>'));
 assert.ok(dashUiHtml.includes('nw-project-select'));
 assert.ok(dashUiHtml.includes('ns-project-hint'));
 assert.ok(dashUiHtml.includes('road-project-section'));
@@ -6146,5 +6146,79 @@ assert.ok(dashScript);
 new Function(dashScript[1]);
 NODE_EOF
 echo "Multi-Account Claude Identity & Per-Crew Usage tests passed!"
+
+echo "41. Testing Suggestion Box Label, ▶ /exit & ▶ Resume Session Pills, Corhub/CC Update Advisories, & cc-launch Auto-Update..."
+node --no-warnings --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+process.env.DISABLE_UPDATE_CHECKS = '1';
+const gwMod = await import('./templates/railway-worker/gateway.mjs');
+const workerMod = await import('./templates/fleet-dashboard/worker.mjs');
+const worker = workerMod.default;
+
+// 1. Semver comparison & buildUpdatesSummary (green vs red for Corhub & CC, Utility skips Corhub)
+assert.equal(gwMod.compareSemver('2.1.105', '2.1.104'), 1);
+assert.equal(gwMod.compareSemver('2.1.104', '2.1.104'), 0);
+assert.equal(gwMod.compareSemver('2.1.99', '2.1.104'), -1);
+
+const upToDate = gwMod.buildUpdatesSummary({
+  workerFlavor: 'corhub',
+  corhubLocalSha: 'abc123499999',
+  corhubRemoteSha: 'abc123499999',
+  claudeLocalVersion: '2.1.104',
+  claudeLatestVersion: '2.1.104',
+});
+assert.equal(upToDate.corhub.status, 'up_to_date');
+assert.equal(upToDate.corhub.updateAvailable, false);
+assert.equal(upToDate.claudeCode.status, 'up_to_date');
+assert.equal(upToDate.claudeCode.updateAvailable, false);
+
+const needsUpdates = gwMod.buildUpdatesSummary({
+  workerFlavor: 'corhub',
+  corhubLocalSha: 'abc123400000',
+  corhubRemoteSha: 'def567899999',
+  claudeLocalVersion: '2.1.100',
+  claudeLatestVersion: '2.1.105',
+});
+assert.equal(needsUpdates.corhub.status, 'update_available');
+assert.equal(needsUpdates.corhub.updateAvailable, true);
+assert.equal(needsUpdates.claudeCode.status, 'update_available');
+assert.equal(needsUpdates.claudeCode.updateAvailable, true);
+
+const utilitySummary = gwMod.buildUpdatesSummary({
+  workerFlavor: 'bare',
+  corhubLocalSha: 'abc1234',
+  corhubRemoteSha: 'def5678',
+  claudeLocalVersion: '2.1.104',
+  claudeLatestVersion: '2.1.104',
+});
+assert.equal(utilitySummary.corhub.applicable, false);
+assert.equal(utilitySummary.corhub.status, 'not_applicable');
+
+// 2. Dashboard HTML verifies Suggestion Box label, ▶ Resume Session, ▶ /exit, advisory pills, and valid JS
+const dashRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'fake-jwt' },
+}), { CF_DOMAIN: 'mytunnels.fyi', ORG_NAME: '2ndcortex-labs' });
+assert.equal(dashRes.status, 200);
+const dashHtml = await dashRes.text();
+assert.ok(dashHtml.includes('💡 Suggestion Box'));
+assert.ok(dashHtml.includes('▶ Resume Session'));
+assert.ok(dashHtml.includes('▶ /exit'));
+assert.ok(dashHtml.includes('data-exit-crew='));
+assert.ok(dashHtml.includes('update-advisory-row'));
+assert.ok(dashHtml.includes('🔴 Corhub Update'));
+assert.ok(dashHtml.includes('🔴 CC Update'));
+const dashScript = dashHtml.match(/<script>([\s\S]*?)<\/script>/);
+assert.ok(dashScript);
+new Function(dashScript[1]);
+
+// 3. cc-launch includes auto-update helper for clean corhub + Claude Code
+const ccLaunch = fs.readFileSync('./templates/railway-worker/cc-launch', 'utf8');
+assert.ok(ccLaunch.includes('maybe_apply_pending_updates'));
+assert.ok(ccLaunch.includes('git -C "${corhub_dir}" pull --ff-only'));
+assert.ok(ccLaunch.includes('npm install -g @anthropic-ai/claude-code@latest'));
+NODE_EOF
+echo "Suggestion Box, /exit, Resume Session, & Update Advisory tests passed!"
 
 echo "VALIDATION PASSED SUCCESSFULLY."
