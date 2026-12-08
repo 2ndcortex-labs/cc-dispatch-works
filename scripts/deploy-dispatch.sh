@@ -76,6 +76,7 @@ trap 'rm -rf "${STAGE_DIR}"' EXIT
 cp "${REPO_ROOT}/templates/fleet-dashboard/worker.mjs" "${STAGE_DIR}/worker.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/orderbook.mjs" "${STAGE_DIR}/orderbook.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/hippocampus.mjs" "${STAGE_DIR}/hippocampus.mjs"
+cp "${REPO_ROOT}/templates/fleet-dashboard/monitor-ui.mjs" "${STAGE_DIR}/monitor-ui.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/railway.mjs" "${STAGE_DIR}/railway.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/docs.mjs" "${STAGE_DIR}/docs.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/schema.sql" "${STAGE_DIR}/schema.sql"

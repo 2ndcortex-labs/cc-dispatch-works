@@ -75,6 +75,7 @@ import {
   getHippocampusMeta,
   getHub,
 } from './hippocampus.mjs';
+import { renderMonitorHtml } from './monitor-ui.mjs';
 
 const RESERVED_SLUGS = new Set(['cc-dispatch', 'dispatch', 'cc-orchestrations', 'www', 'api']);
 
@@ -3341,6 +3342,7 @@ function renderDashboardHtml(env) {
         </div>
       </div>
       <div class="controls">
+        <a href="/monitor" class="btn" data-tip="Open live chat-style monitor for one or more Crews (adaptive up to 3 columns) with 1-click Barge controls.">💬 Chat Monitor</a>
         <a id="suggestion-box-link" href="/suggestion-box" class="btn" data-tip="Open the Suggestion Box to triage incoming ideas and route them as Work Orders or new Projects.">💡 Suggestion Box</a>
         <button id="open-new-order-btn" type="button">📝 + New Order</button>
         <button id="open-orderbook-btn" type="button">📋 Orderbook &amp; Progress</button>
@@ -4710,6 +4712,7 @@ function renderDashboardHtml(env) {
             '<div class="card-sec">' +
               '<div class="card-sec-label">Controls / Docs</div>' +
               '<div class="actions-row">' +
+                '<a class="btn" href="/monitor/' + esc(encodeURIComponent(w.slug)) + '" data-tip="Open live chat-style monitor for ' + esc(w.slug) + ' with Barge button.">💬 Monitor</a>' +
                 '<button type="button" data-copy-pickup="' + esc(w.slug) + '" data-tip="Copies &quot;Super, take the lead on ' + esc(w.slug) + '.&quot; for cc-super (new machine? click ? at top right of card).">👷 Assign Super</button>' +
                 '<a class="btn primary" href="' + esc(w.urls.terminal) + '" target="_blank" rel="noopener noreferrer" data-tip="Open context-aware web terminal (auto-launches Claude if shell is idle).">Terminal</a>' +
                 '<a class="btn" href="' + esc(w.urls.control) + '" target="_blank" rel="noopener noreferrer" data-tip="Open the /control page for this crew.">Control</a>' +
@@ -6816,6 +6819,31 @@ export default {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
       return new Response(renderSuggestionBoxHtml(env), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
+
+    if (request.method === 'GET' && (url.pathname === '/monitor' || url.pathname === '/monitor/')) {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      return new Response(renderMonitorHtml(env), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
+
+    const monitorSlugMatch = url.pathname.match(/^\/monitor\/([a-z0-9][a-z0-9-]{0,62})\/?$/);
+    if (request.method === 'GET' && monitorSlugMatch) {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      return new Response(renderMonitorHtml(env, { focusSlug: monitorSlugMatch[1] }), {
         status: 200,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',

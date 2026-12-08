@@ -5208,12 +5208,34 @@ try {
   assert.equal(hubSummary.orderbook.totalQueued, 1);
   assert.equal(hubSummary.entries.total, 7);
 
-  // 5. Dashboard HTML includes hippocampus-pill-link
+  // 5. Dashboard HTML includes hippocampus-pill-link and Chat Monitor links; /monitor & /monitor/:slug render valid JS + Bootstrap 3-col max + Barge controls
   const rHtml = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
     headers: { Authorization: `Bearer ${adminTok}` },
   }), env);
   assert.equal(rHtml.status, 200);
-  assert.ok((await rHtml.text()).includes('hippocampus-pill-link'));
+  const dashHtml = await rHtml.text();
+  assert.ok(dashHtml.includes('hippocampus-pill-link'));
+  assert.ok(dashHtml.includes('href="/monitor"'));
+
+  assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('monitor-ui.mjs'));
+  const rMon = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/monitor', {
+    headers: { Authorization: `Bearer ${adminTok}` },
+  }), env);
+  assert.equal(rMon.status, 200);
+  const monHtml = await rMon.text();
+  assert.ok(monHtml.includes('col-lg-4'));
+  assert.ok(monHtml.includes('col-md-6'));
+  assert.ok(monHtml.includes('✋ Barge'));
+  const monScriptMatch = monHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(monScriptMatch, 'monitor page must include client script');
+  new Function(monScriptMatch[1]);
+
+  const rMonSlug = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/monitor/api-core', {
+    headers: { Authorization: `Bearer ${adminTok}` },
+  }), env);
+  assert.equal(rMonSlug.status, 200);
+  const monSlugHtml = await rMonSlug.text();
+  assert.ok(monSlugHtml.includes('const INITIAL_FOCUS = "api-core"'));
 } finally {
   await new Promise((resolve) => hippoServer.close(resolve));
 }
