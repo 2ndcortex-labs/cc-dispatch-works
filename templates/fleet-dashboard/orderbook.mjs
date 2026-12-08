@@ -1175,3 +1175,36 @@ export async function updateIdea(db, ideaId, updates = {}) {
   const refreshed = await db.prepare('SELECT * FROM ideas WHERE id = ?').bind(existing.id).first();
   return formatIdeaRow(refreshed);
 }
+
+export async function routeIdeaToNewProject(db, ideaId, { projectSlug = '', title = '', notes = '', refId = '' } = {}) {
+  const existing = await db.prepare('SELECT * FROM ideas WHERE id = ? LIMIT 1').bind(String(ideaId || '').trim()).first();
+  if (!existing) return null;
+
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanProject)) {
+    throw new Error('Invalid project_slug (must be lowercase alphanumeric with hyphens)');
+  }
+
+  const finalTitle = redactText(String(title || '').trim() || existing.title, 240);
+  const finalNotes = notes !== undefined && String(notes).trim() !== ''
+    ? redactText(String(notes).trim(), 4000)
+    : (existing.notes || '');
+  const now = new Date().toISOString();
+
+  await db.prepare(
+    `UPDATE ideas
+     SET status = 'routed', title = ?, notes = ?, routed_worker_slug = ?, routed_order_id = ?, routed_at = ?, updated_at = ?
+     WHERE id = ?`
+  ).bind(
+    finalTitle,
+    finalNotes,
+    `project:${cleanProject}`,
+    String(refId || cleanProject).slice(0, 80),
+    now,
+    now,
+    existing.id
+  ).run();
+
+  const refreshed = await db.prepare('SELECT * FROM ideas WHERE id = ?').bind(existing.id).first();
+  return formatIdeaRow(refreshed);
+}

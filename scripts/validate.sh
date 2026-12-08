@@ -3928,6 +3928,7 @@ assert.equal(rBoxHtml.status, 200);
 const boxHtml = await rBoxHtml.text();
 assert.ok(boxHtml.includes('Suggestion Box'));
 assert.ok(boxHtml.includes('Route to Project / Crew'));
+assert.ok(boxHtml.includes('__new_project__'));
 assert.ok(boxHtml.includes('/api/ideas/ingest'));
 
 const rIdeasAlias = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/ideas', {
@@ -3997,7 +3998,7 @@ assert.equal(orders.length, 1);
 const prog = await listProgressUpdates(db, { workerSlug: 'web-app', orderId: routed.order.id });
 assert.equal(prog.length, 1);
 
-// 5. Browser add + archive
+// 5. Route an idea to a Brand-New Project via modal endpoint (/api/ideas/:id/route-new-project) + archive another
 const rAdd = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas', {
   method: 'POST',
   headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
@@ -4006,7 +4007,28 @@ const rAdd = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels
 assert.equal(rAdd.status, 201);
 const addedId = (await rAdd.json()).idea.id;
 
-const rArch = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/ideas/${addedId}`, {
+const rNewProj = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/ideas/${addedId}/route-new-project`, {
+  method: 'POST',
+  headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ project_slug: 'passkey-auth', title: 'Passkey Login', notes: 'WebAuthn starter' }),
+}), env);
+assert.equal(rNewProj.status, 201);
+const newProjJson = await rNewProj.json();
+assert.equal(newProjJson.mode, 'staged');
+assert.equal(newProjJson.project_slug, 'passkey-auth');
+assert.equal(newProjJson.idea.status, 'routed');
+assert.equal(newProjJson.idea.routed_worker_slug, 'project:passkey-auth');
+assert.ok(newProjJson.bundle?.id);
+assert.ok(newProjJson.superPrompt.includes('passkey-auth'));
+
+const rAdd2 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas', {
+  method: 'POST',
+  headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ title: 'Discardable idea' }),
+}), env);
+const addedId2 = (await rAdd2.json()).idea.id;
+
+const rArch = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/ideas/${addedId2}`, {
   method: 'PATCH',
   headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
   body: JSON.stringify({ status: 'archived' }),
@@ -4019,7 +4041,7 @@ const rList = await worker.fetch(new Request('https://cc-dispatch-works.mytunnel
 }), env);
 assert.equal(rList.status, 200);
 const listed = await rList.json();
-assert.equal(listed.counts.routed, 1);
+assert.equal(listed.counts.routed, 2);
 assert.equal(listed.counts.archived, 1);
 assert.equal(listed.counts.inbox, 0);
 NODE_EOF

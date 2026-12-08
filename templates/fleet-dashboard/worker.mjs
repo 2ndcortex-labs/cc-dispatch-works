@@ -30,6 +30,7 @@ import {
   parseSuperDocsBundle,
   pruneExpiredRecords,
   recordProgressUpdate,
+  routeIdeaToNewProject,
   routeIdeaToWorkOrder,
   stageDocBundle,
   updateIdea,
@@ -1293,6 +1294,31 @@ function renderSuggestionBoxHtml(env) {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12px; overflow-x: auto; white-space: pre;
     }
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; z-index: 1000;
+      background: rgba(0, 0, 0, 0.72); align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 560px; background: var(--panel);
+      border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+      display: flex; flex-direction: column; gap: 12px;
+      max-height: 90vh; overflow-y: auto;
+    }
+    .modal-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding-bottom: 10px; border-bottom: 1px solid var(--border);
+    }
+    .modal-head h2 { margin: 0; font-size: 16px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .field textarea { min-height: 84px; resize: vertical; }
+    .result-prompt {
+      background: #090c12; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; color: #cbd5e1; white-space: pre-wrap; word-break: break-word;
+    }
     @media (max-width: 720px) {
       .add-grid, .add-extra { grid-template-columns: 1fr; }
       .route-col { width: auto; min-width: 220px; }
@@ -1363,13 +1389,135 @@ function renderSuggestionBoxHtml(env) {
     </section>
   </div>
 
+  <!-- Route Idea to New Project Modal -->
+  <div id="new-project-modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="np-modal-title">🚀 Start New Project from Idea</h2>
+        <button type="button" id="np-close-btn">✕</button>
+      </div>
+      <form id="new-project-form" style="display:flex;flex-direction:column;gap:12px">
+        <div class="field">
+          <label for="np-slug">New Project Slug (lowercase, hyphens)</label>
+          <input id="np-slug" type="text" required pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="e.g. acme-billing" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="np-title">Idea Title</label>
+          <input id="np-title" type="text" required autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="np-notes">Initial Notes / Context (seeded into projects/&lt;slug&gt;/northstar.md)</label>
+          <textarea id="np-notes" placeholder="Optional context for the Superintendent..."></textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" id="np-cancel-btn">Cancel</button>
+          <button id="np-submit-btn" type="submit" class="primary">Seed New Project</button>
+        </div>
+      </form>
+      <div id="np-result" style="display:none;flex-direction:column;gap:10px">
+        <div id="np-result-msg" class="banner ok show" style="margin:0"></div>
+        <div style="font-size:12px;color:var(--muted)">Open a new chat session in <strong>CC Dispatch Works</strong> and paste this prompt to kick off the Superintendent:</div>
+        <div id="np-prompt-box" class="result-prompt"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <a class="btn" href="https://github.com/2ndcortex-labs/cc-super/tree/main/voice-standup" target="_blank" rel="noopener noreferrer">🎙️ Or Voice Stand-Up</a>
+          <div style="display:flex;gap:8px">
+            <button type="button" id="np-copy-btn" class="primary">Copy Prompt</button>
+            <button type="button" id="np-done-btn">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     const tbody = document.getElementById('ideas-tbody');
     const bannerEl = document.getElementById('banner');
     const countsPill = document.getElementById('ideas-counts-pill');
     const addForm = document.getElementById('add-idea-form');
+    const npModal = document.getElementById('new-project-modal');
+    const npForm = document.getElementById('new-project-form');
+    const npResult = document.getElementById('np-result');
+    const npResultMsg = document.getElementById('np-result-msg');
+    const npPromptBox = document.getElementById('np-prompt-box');
+    const npCopyBtn = document.getElementById('np-copy-btn');
     let activeTab = 'inbox';
     let crewOptions = [];
+    let lastIdeas = [];
+    let activeNewProjectIdea = null;
+
+    function slugifyIdea(title) {
+      return String(title || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 32) || 'new-project';
+    }
+
+    function openNewProjectModal(idea) {
+      if (!idea) return;
+      activeNewProjectIdea = idea;
+      npForm.style.display = 'flex';
+      npResult.style.display = 'none';
+      document.getElementById('np-modal-title').textContent = '🚀 Start New Project from ' + idea.id;
+      document.getElementById('np-slug').value = slugifyIdea(idea.title);
+      document.getElementById('np-title').value = idea.title || '';
+      document.getElementById('np-notes').value = idea.notes || '';
+      npModal.classList.add('open');
+      document.getElementById('np-slug').focus();
+    }
+
+    function closeNewProjectModal() {
+      npModal.classList.remove('open');
+      activeNewProjectIdea = null;
+    }
+
+    document.getElementById('np-close-btn').addEventListener('click', closeNewProjectModal);
+    document.getElementById('np-cancel-btn').addEventListener('click', closeNewProjectModal);
+    document.getElementById('np-done-btn').addEventListener('click', closeNewProjectModal);
+    npModal.addEventListener('click', (e) => { if (e.target === npModal) closeNewProjectModal(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && npModal.classList.contains('open')) closeNewProjectModal(); });
+
+    npCopyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(npPromptBox.textContent || '');
+        const orig = npCopyBtn.textContent;
+        npCopyBtn.textContent = '✓ Copied';
+        setTimeout(() => { npCopyBtn.textContent = orig; }, 1600);
+      } catch {}
+    });
+
+    npForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!activeNewProjectIdea) return;
+      const submitBtn = document.getElementById('np-submit-btn');
+      const project_slug = document.getElementById('np-slug').value.trim().toLowerCase();
+      const title = document.getElementById('np-title').value.trim();
+      const notes = document.getElementById('np-notes').value.trim();
+      submitBtn.disabled = true;
+      try {
+        const res = await fetch('/api/ideas/' + encodeURIComponent(activeNewProjectIdea.id) + '/route-new-project', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          body: JSON.stringify({ project_slug, title, notes }),
+        });
+        const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
+        if (!res.ok || !data.ok) {
+          showBanner('err', data.error || 'Failed to seed new project');
+          return;
+        }
+        npForm.style.display = 'none';
+        npResult.style.display = 'flex';
+        const modeLabel = data.mode === 'direct_commit'
+          ? ('Committed projects/' + data.project_slug + '/northstar.md to super-docs (' + (data.commit?.shortSha || 'ok') + ')')
+          : ('Staged projects/' + data.project_slug + '/northstar.md in Dispatch (' + (data.bundle?.id || 'staged') + ')');
+        npResultMsg.textContent = '✓ ' + modeLabel + ' and marked ' + activeNewProjectIdea.id + ' routed.';
+        npPromptBox.textContent = data.superPrompt || '';
+        showBanner('ok', 'Routed ' + activeNewProjectIdea.id + ' → new Project "' + data.project_slug + '"');
+        await loadIdeas();
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
 
     function esc(s) {
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -1404,11 +1552,10 @@ function renderSuggestionBoxHtml(env) {
     }
 
     function renderCrewSelect(ideaId) {
-      if (!crewOptions.length) {
-        return '<input type="text" class="crew-select" data-idea-crew="' + esc(ideaId) + '" placeholder="crew-slug" style="flex:1;min-width:130px" />';
-      }
+      const crewOpts = crewOptions.map((c) => '<option value="' + esc(c.slug) + '">' + esc(c.label) + '</option>').join('');
       const opts = '<option value="">Select project / crew...</option>' +
-        crewOptions.map((c) => '<option value="' + esc(c.slug) + '">' + esc(c.label) + '</option>').join('');
+        crewOpts +
+        '<option value="__new_project__">＋ New Project…</option>';
       return '<select class="crew-select" data-idea-crew="' + esc(ideaId) + '">' + opts + '</select>';
     }
 
@@ -1427,6 +1574,7 @@ function renderSuggestionBoxHtml(env) {
         document.getElementById('cnt-archived').textContent = c.archived ? '(' + c.archived + ')' : '';
 
         const items = data.ideas || [];
+        lastIdeas = items;
         if (!items.length) {
           tbody.innerHTML = '<tr><td colspan="2" class="empty">No ideas in ' + esc(activeTab) + '.</td></tr>';
           return;
@@ -1519,6 +1667,11 @@ function renderSuggestionBoxHtml(env) {
         const prioEl = tbody.querySelector('[data-idea-prio="' + id + '"]');
         const worker_slug = (crewEl ? crewEl.value : '').trim().toLowerCase();
         const priority = prioEl ? Number(prioEl.value) : 2;
+        if (worker_slug === '__new_project__') {
+          const ideaObj = lastIdeas.find((x) => x.id === id);
+          if (ideaObj) openNewProjectModal(ideaObj);
+          return;
+        }
         if (!worker_slug) {
           showBanner('err', 'Pick a target project / crew from the dropdown first.');
           if (crewEl) crewEl.focus();
@@ -4442,6 +4595,80 @@ export default {
         });
         if (!res) return jsonResponse({ ok: false, error: 'Idea not found' }, 404);
         return jsonResponse({ ok: true, ...res }, 201);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    }
+
+    const ideaNewProjectMatch = url.pathname.match(/^\/api\/ideas\/([a-zA-Z0-9_-]{4,64})\/route-new-project$/);
+    if (ideaNewProjectMatch && request.method === 'POST') {
+      const ideaId = ideaNewProjectMatch[1];
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const projectSlug = String(body.project_slug || body.projectSlug || '').trim().toLowerCase();
+        if (!VALID_SLUG_RE.test(projectSlug)) {
+          return jsonResponse({ ok: false, error: 'Invalid project_slug (use lowercase letters, numbers, and hyphens)' }, 400);
+        }
+        const existingRow = await env.DB.prepare('SELECT * FROM ideas WHERE id = ? LIMIT 1').bind(ideaId).first();
+        if (!existingRow) return jsonResponse({ ok: false, error: 'Idea not found' }, 404);
+
+        const seedTitle = String(body.title || existingRow.title || '').trim();
+        const seedNotes = String(body.notes !== undefined ? body.notes : (existingRow.notes || '')).trim();
+        const relPath = `projects/${projectSlug}/northstar.md`;
+        const northstarContent = [
+          `# North Star — ${projectSlug}`,
+          '',
+          `> Seeded from Suggestion Box idea \`${ideaId}\` (source: ${existingRow.source || 'manual'}).`,
+          '',
+          '## Seed Idea',
+          '',
+          `**${seedTitle}**`,
+          ...(seedNotes ? ['', seedNotes] : []),
+          '',
+          '## Status',
+          '',
+          'Draft seed — run `cc-super-docs` (manifesto + geometry) to complete Project direction before provisioning Crews.',
+          '',
+        ].join('\n');
+
+        const rawBundle = `<!-- super-docs-bundle project=${projectSlug} -->\n=== FILE: ${relPath} ===\n${northstarContent}`;
+        const files = [{ path: relPath, content: northstarContent }];
+        const superPrompt = `Start a Superintendent session in this project. Read templates/super-runtime/AGENTS.md (or AGENTS.md) and stand up the new Project "${projectSlug}" from the seeded Suggestion Box idea "${seedTitle}" (pull any staged bundle first if needed, then run cc-super-docs).`;
+
+        if (canWriteSuperDocs(env)) {
+          const commit = await commitFilesToSuperDocs(env, files, {
+            message: `Seed new project ${projectSlug} from Suggestion Box (${ideaId})`,
+            actor: auth.actor,
+          });
+          const idea = await routeIdeaToNewProject(env.DB, ideaId, {
+            projectSlug,
+            title: seedTitle,
+            notes: seedNotes,
+            refId: commit.shortSha || projectSlug,
+          });
+          return jsonResponse({ ok: true, mode: 'direct_commit', project_slug: projectSlug, commit, idea, superPrompt }, 201);
+        }
+
+        const staged = await stageDocBundle(env.DB, {
+          project_slug: projectSlug,
+          crew_slug: '',
+          title: `Seed ${projectSlug}: ${seedTitle}`,
+          files,
+          warnings: [],
+          raw_bundle: rawBundle,
+          source: 'suggestion-box',
+        }, { actor: auth.actor });
+
+        const idea = await routeIdeaToNewProject(env.DB, ideaId, {
+          projectSlug,
+          title: seedTitle,
+          notes: seedNotes,
+          refId: staged.id,
+        });
+        return jsonResponse({ ok: true, mode: 'staged', project_slug: projectSlug, bundle: staged, idea, superPrompt }, 201);
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
       }
