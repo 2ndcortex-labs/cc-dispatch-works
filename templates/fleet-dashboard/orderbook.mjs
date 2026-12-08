@@ -1213,6 +1213,12 @@ export async function findExistingProjectSlugUsage(db, slug) {
   const clean = String(slug || '').trim().toLowerCase();
   if (!clean) return '';
   try {
+    const rpRow = await db.prepare(
+      "SELECT slug FROM road_projects WHERE slug = ? AND status != 'archived' LIMIT 1"
+    ).bind(clean).first();
+    if (rpRow) return `Already exists as Road Project "${clean}"`;
+  } catch {}
+  try {
     const sessRow = await db.prepare(
       "SELECT token FROM standup_sessions WHERE project_slug = ? AND status = 'active' LIMIT 1"
     ).bind(clean).first();
@@ -1376,6 +1382,13 @@ export async function listKnownProjectSlugs(db) {
   const slugs = new Set();
   if (!db) return [];
   try {
+    const r0 = await db.prepare("SELECT slug FROM road_projects WHERE status != 'archived'").all();
+    for (const row of r0.results || []) {
+      const s = String(row?.slug || '').trim().toLowerCase();
+      if (VALID_SLUG_RE.test(s)) slugs.add(s);
+    }
+  } catch {}
+  try {
     const r1 = await db.prepare('SELECT DISTINCT project_slug FROM standup_sessions WHERE project_slug != ""').all();
     for (const row of r1.results || []) {
       const s = String(row?.project_slug || '').trim().toLowerCase();
@@ -1397,6 +1410,274 @@ export async function listKnownProjectSlugs(db) {
     }
   } catch {}
   return Array.from(slugs).sort();
+}
+
+// =============================================================================
+// First-Class Road Projects, Supers, & Crews Registry
+// =============================================================================
+
+export const VALID_ROAD_PROJECT_STATUSES = new Set(['briefing', 'active', 'paused', 'archived']);
+
+function formatRoadProjectRow(row, { supers = [], crews = [] } = {}) {
+  if (!row) return null;
+  return {
+    slug: row.slug,
+    name: row.name || row.slug,
+    brief: row.brief || '',
+    status: row.status || 'briefing',
+    super_docs_ready: Boolean(row.super_docs_ready),
+    created_by: row.created_by || 'operator',
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    supers,
+    crews,
+  };
+}
+
+function formatProjectSuperRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    project_slug: row.project_slug,
+    label: row.label || '',
+    machine: row.machine || 'same',
+    status: row.status || 'active',
+    created_by: row.created_by || 'operator',
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+function formatProjectCrewRow(row) {
+  if (!row) return null;
+  return {
+    slug: row.slug,
+    project_slug: row.project_slug,
+    crew_type: row.crew_type || 'roadwork',
+    plane_name: row.plane_name || '',
+    status: row.status || 'active',
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+export async function getRoadProject(db, rawSlug) {
+  const slug = String(rawSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(slug) || !db) return null;
+  const row = await db.prepare('SELECT * FROM road_projects WHERE slug = ? LIMIT 1').bind(slug).first();
+  if (!row) return null;
+  let supers = [];
+  let crews = [];
+  try {
+    const sRes = await db.prepare('SELECT * FROM project_supers WHERE project_slug = ? ORDER BY created_at DESC').bind(slug).all();
+    supers = (sRes.results || []).map(formatProjectSuperRow);
+  } catch {}
+  try {
+    const cRes = await db.prepare('SELECT * FROM project_crews WHERE project_slug = ? ORDER BY created_at ASC').bind(slug).all();
+    crews = (cRes.results || []).map(formatProjectCrewRow);
+  } catch {}
+  return formatRoadProjectRow(row, { supers, crews });
+}
+
+export async function upsertRoadProject(
+  db,
+  { slug, name = '', brief = '', status = 'briefing', superDocsReady = false, actor = 'operator' } = {}
+) {
+  const cleanSlug = String(slug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanSlug)) {
+    throw new Error('Invalid Road Project slug (must be lowercase alphanumeric with hyphens)');
+  }
+  const cleanStatus = VALID_ROAD_PROJECT_STATUSES.has(String(status || '').trim())
+    ? String(status).trim()
+    : 'briefing';
+  const cleanName = redactText(String(name || '').trim(), 160);
+  const cleanBrief = redactText(String(brief || '').trim(), 2000);
+  const now = new Date().toISOString();
+
+  const existing = await db.prepare('SELECT * FROM road_projects WHERE slug = ? LIMIT 1').bind(cleanSlug).first();
+  if (!existing) {
+    await db.prepare(
+      `INSERT INTO road_projects (
+         slug, name, brief, status, super_docs_ready, created_by, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      cleanSlug,
+      cleanName || cleanSlug,
+      cleanBrief,
+      cleanStatus,
+      superDocsReady ? 1 : 0,
+      String(actor || 'operator').slice(0, 80),
+      now,
+      now,
+    ).run();
+  } else {
+    const nextName = cleanName || existing.name || cleanSlug;
+    const nextBrief = cleanBrief || existing.brief || '';
+    const nextReady = existing.super_docs_ready || superDocsReady ? 1 : 0;
+    // Never silently downgrade 'active' back to 'briefing'
+    const nextStatus = (existing.status === 'active' && cleanStatus === 'briefing') ? 'active' : cleanStatus;
+    await db.prepare(
+      `UPDATE road_projects
+       SET name = ?, brief = ?, status = ?, super_docs_ready = ?, updated_at = ?
+       WHERE slug = ?`
+    ).bind(nextName, nextBrief, nextStatus, nextReady, now, cleanSlug).run();
+  }
+  return getRoadProject(db, cleanSlug);
+}
+
+export async function updateRoadProject(db, rawSlug, updates = {}) {
+  const slug = String(rawSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(slug)) return null;
+  const existing = await db.prepare('SELECT * FROM road_projects WHERE slug = ? LIMIT 1').bind(slug).first();
+  if (!existing) return null;
+
+  let nextStatus = existing.status;
+  if (typeof updates.status === 'string' && updates.status.trim()) {
+    const s = updates.status.trim();
+    if (!VALID_ROAD_PROJECT_STATUSES.has(s)) throw new Error(`Invalid Road Project status '${s}'`);
+    nextStatus = s;
+  }
+  const nextName = updates.name !== undefined ? redactText(String(updates.name || '').trim(), 160) || slug : existing.name;
+  const nextBrief = updates.brief !== undefined ? redactText(String(updates.brief || '').trim(), 2000) : existing.brief;
+  const nextReady = updates.super_docs_ready !== undefined ? (updates.super_docs_ready ? 1 : 0) : existing.super_docs_ready;
+  const now = new Date().toISOString();
+
+  await db.prepare(
+    `UPDATE road_projects
+     SET name = ?, brief = ?, status = ?, super_docs_ready = ?, updated_at = ?
+     WHERE slug = ?`
+  ).bind(nextName, nextBrief, nextStatus, nextReady, now, slug).run();
+  return getRoadProject(db, slug);
+}
+
+export async function listRoadProjects(db, { includeArchived = false } = {}) {
+  if (!db) return [];
+  const sql = includeArchived
+    ? 'SELECT * FROM road_projects ORDER BY updated_at DESC'
+    : "SELECT * FROM road_projects WHERE status != 'archived' ORDER BY updated_at DESC";
+  const rows = (await db.prepare(sql).all()).results || [];
+  if (!rows.length) return [];
+
+  const supersByProj = new Map();
+  const crewsByProj = new Map();
+  try {
+    const sRes = await db.prepare('SELECT * FROM project_supers ORDER BY created_at DESC').all();
+    for (const s of sRes.results || []) {
+      const f = formatProjectSuperRow(s);
+      if (!supersByProj.has(f.project_slug)) supersByProj.set(f.project_slug, []);
+      supersByProj.get(f.project_slug).push(f);
+    }
+  } catch {}
+  try {
+    const cRes = await db.prepare('SELECT * FROM project_crews ORDER BY created_at ASC').all();
+    for (const c of cRes.results || []) {
+      const f = formatProjectCrewRow(c);
+      if (!crewsByProj.has(f.project_slug)) crewsByProj.set(f.project_slug, []);
+      crewsByProj.get(f.project_slug).push(f);
+    }
+  } catch {}
+
+  return rows.map((r) => formatRoadProjectRow(r, {
+    supers: supersByProj.get(r.slug) || [],
+    crews: crewsByProj.get(r.slug) || [],
+  }));
+}
+
+export async function registerProjectSuper(
+  db,
+  { projectSlug, label = '', machine = 'same', actor = 'operator' } = {}
+) {
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanProject)) {
+    throw new Error('Invalid project_slug');
+  }
+  const proj = await db.prepare('SELECT slug FROM road_projects WHERE slug = ? LIMIT 1').bind(cleanProject).first();
+  if (!proj) {
+    const err = new Error(`Road Project "${cleanProject}" does not exist. Create the Road Project first.`);
+    err.status = 404;
+    throw err;
+  }
+  const bytes = new Uint8Array(5);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const id = `sup_${cleanProject.slice(0, 18)}_${hex}`;
+  const cleanMachine = machine === 'other' ? 'other' : 'same';
+  const cleanLabel = redactText(String(label || '').trim(), 120) || `Super (${cleanProject})`;
+  const now = new Date().toISOString();
+
+  await db.prepare(
+    `INSERT INTO project_supers (
+       id, project_slug, label, machine, status, created_by, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`
+  ).bind(id, cleanProject, cleanLabel, cleanMachine, String(actor || 'operator').slice(0, 80), now, now).run();
+
+  // Promote project from 'briefing' to 'active' when its first Super is assigned
+  await db.prepare(
+    "UPDATE road_projects SET status = CASE WHEN status = 'briefing' THEN 'active' ELSE status END, updated_at = ? WHERE slug = ?"
+  ).bind(now, cleanProject).run();
+
+  const row = await db.prepare('SELECT * FROM project_supers WHERE id = ?').bind(id).first();
+  return formatProjectSuperRow(row);
+}
+
+export async function updateProjectSuperStatus(db, superId, status) {
+  const cleanId = String(superId || '').trim();
+  const cleanStatus = status === 'ended' ? 'ended' : 'active';
+  const existing = await db.prepare('SELECT * FROM project_supers WHERE id = ? LIMIT 1').bind(cleanId).first();
+  if (!existing) return null;
+  const now = new Date().toISOString();
+  await db.prepare('UPDATE project_supers SET status = ?, updated_at = ? WHERE id = ?').bind(cleanStatus, now, cleanId).run();
+  const row = await db.prepare('SELECT * FROM project_supers WHERE id = ?').bind(cleanId).first();
+  return formatProjectSuperRow(row);
+}
+
+export async function assignCrewToRoadProject(
+  db,
+  { crewSlug, projectSlug, crewType = 'roadwork', planeName = '' } = {}
+) {
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanCrew)) throw new Error('Invalid crew slug');
+  if (!VALID_SLUG_RE.test(cleanProject)) throw new Error('Invalid Road Project slug');
+  const proj = await db.prepare('SELECT slug FROM road_projects WHERE slug = ? LIMIT 1').bind(cleanProject).first();
+  if (!proj) {
+    const err = new Error(`Road Project "${cleanProject}" does not exist.`);
+    err.status = 404;
+    throw err;
+  }
+  const cleanType = crewType === 'utility' ? 'utility' : 'roadwork';
+  const cleanPlane = redactText(String(planeName || '').trim(), 80);
+  const now = new Date().toISOString();
+
+  await db.prepare(
+    `INSERT INTO project_crews (slug, project_slug, crew_type, plane_name, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'active', ?, ?)
+     ON CONFLICT(slug) DO UPDATE SET
+       project_slug = excluded.project_slug,
+       crew_type = excluded.crew_type,
+       plane_name = CASE WHEN excluded.plane_name != '' THEN excluded.plane_name ELSE project_crews.plane_name END,
+       updated_at = excluded.updated_at`
+  ).bind(cleanCrew, cleanProject, cleanType, cleanPlane, now, now).run();
+
+  await db.prepare(
+    "UPDATE road_projects SET status = CASE WHEN status = 'briefing' THEN 'active' ELSE status END, updated_at = ? WHERE slug = ?"
+  ).bind(now, cleanProject).run();
+
+  const row = await db.prepare('SELECT * FROM project_crews WHERE slug = ?').bind(cleanCrew).first();
+  return formatProjectCrewRow(row);
+}
+
+export async function getCrewProjectMap(db) {
+  const map = {};
+  if (!db) return map;
+  try {
+    const res = await db.prepare('SELECT * FROM project_crews').all();
+    for (const row of res.results || []) {
+      const f = formatProjectCrewRow(row);
+      map[f.slug] = f;
+    }
+  } catch {}
+  return map;
 }
 
 /**

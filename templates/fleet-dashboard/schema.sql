@@ -135,3 +135,45 @@ CREATE TABLE IF NOT EXISTS standup_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_standup_sessions_project
   ON standup_sessions(project_slug, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS road_projects (
+  slug TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  brief TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'briefing'
+    CHECK (status IN ('briefing', 'active', 'paused', 'archived')),
+  super_docs_ready INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL DEFAULT 'operator',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_road_projects_status_time
+  ON road_projects(status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS project_supers (
+  id TEXT PRIMARY KEY,
+  project_slug TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  machine TEXT NOT NULL DEFAULT 'same',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'ended')),
+  created_by TEXT NOT NULL DEFAULT 'operator',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_supers_project
+  ON project_supers(project_slug, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS project_crews (
+  slug TEXT PRIMARY KEY,
+  project_slug TEXT NOT NULL,
+  crew_type TEXT NOT NULL DEFAULT 'roadwork' CHECK (crew_type IN ('roadwork', 'utility')),
+  plane_name TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_crews_project
+  ON project_crews(project_slug, created_at ASC);

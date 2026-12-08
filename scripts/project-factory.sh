@@ -265,6 +265,8 @@ async function provisionOneCrew(plane, billingMode) {
   }
   const body = {
     slug: plane.slug,
+    project_slug: projectSlug,
+    ...(plane.name ? { plane_name: plane.name } : {}),
     crewType: plane.crewType,
     billingMode,
   };

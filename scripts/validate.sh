@@ -2749,12 +2749,35 @@ try {
   }), env);
   assert.equal(reservedRes.status, 400);
 
-  // C. Full 1-click provision: CF Tunnel + DNS + Railway project/service/volume/vars/image/deploy + D1 initial work order
+  // B2. Reject ad-hoc crew provisioning without an existing Road Project (project_slug required)
+  const noProjRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/workers/provision', {
+    method: 'POST',
+    headers: { 'Cf-Access-Jwt-Assertion': 'fake', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slug: 'alpha-site', crewType: 'utility' }),
+  }), env);
+  assert.equal(noProjRes.status, 400);
+
+  const createProjRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects', {
+    method: 'POST',
+    headers: { 'Cf-Access-Jwt-Assertion': 'fake', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slug: 'alpha', brief: 'Alpha Road Project' }),
+  }), env);
+  assert.equal(createProjRes.status, 201);
+
+  const createSuperRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/alpha/supers', {
+    method: 'POST',
+    headers: { 'Cf-Access-Jwt-Assertion': 'fake', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ label: 'Alpha Lead Super', machine: 'same' }),
+  }), env);
+  assert.equal(createSuperRes.status, 201);
+
+  // C. Full 1-click provision: CF Tunnel + DNS + Railway project/service/volume/vars/image/deploy + D1 Road Project link & initial work order
   const provRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/workers/provision', {
     method: 'POST',
     headers: { 'Cf-Access-Jwt-Assertion': 'fake', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
     body: JSON.stringify({
       slug: 'alpha-site',
+      project_slug: 'alpha',
       crewType: 'utility',
       billingMode: 'interactive',
       priority: 1,
@@ -2766,6 +2789,7 @@ try {
   const provData = await provRes.json();
   assert.equal(provData.ok, true);
   assert.equal(provData.slug, 'alpha-site');
+  assert.equal(provData.project_slug, 'alpha');
   assert.equal(provData.crewType, 'utility');
   assert.equal(provData.workerFlavor, 'bare');
   assert.equal(provData.tunnel.name, 'cc-alpha-site');
@@ -3248,7 +3272,7 @@ try {
   assert.equal(provJson.results.find((r) => r.slug === 'ops-helper').provisionAction, 'already-live');
   assert.equal(provJson.results.find((r) => r.slug === 'api-core').provisionAction, 'provisioned');
   assert.equal(provisionedPayloads.length, 1);
-  assert.deepEqual(provisionedPayloads[0], { slug: 'api-core', crewType: 'roadwork', billingMode: 'interactive' });
+  assert.deepEqual(provisionedPayloads[0], { slug: 'api-core', project_slug: 'acme', crewType: 'roadwork', billingMode: 'interactive' });
 } finally {
   mockDispatch.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -4502,6 +4526,39 @@ assert.ok(dashUiHtml.includes('open-new-super-btn'));
 assert.ok(dashUiHtml.includes('new-super-modal'));
 assert.ok(dashUiHtml.includes('open-works-help-btn'));
 assert.ok(dashUiHtml.includes('works-help-modal'));
+assert.ok(dashUiHtml.includes('📋 + Project Brief'));
+assert.ok(dashUiHtml.includes('nw-project-select'));
+assert.ok(dashUiHtml.includes('ns-new-proj-wrap'));
+assert.ok(dashUiHtml.includes('road-project-section'));
+
+// 11. Test Road Projects first-class hierarchy: inline New Road Project via + New Super + Crew assignment
+const rInlineSuper = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one/supers', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ create_project: true, project_brief: 'Highway One core build', label: 'Lead Super', machine: 'same' }),
+}), env);
+assert.equal(rInlineSuper.status, 201);
+const inlineSuperJson = await rInlineSuper.json();
+assert.equal(inlineSuperJson.project.slug, 'highway-one');
+assert.equal(inlineSuperJson.project.supers.length, 1);
+assert.match(inlineSuperJson.super.id, /^sup_highway-one_/);
+
+const rAssignCrew = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/crews/api-crew/assign-project', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ project_slug: 'highway-one', crew_type: 'roadwork' }),
+}), env);
+assert.equal(rAssignCrew.status, 200);
+assert.equal((await rAssignCrew.json()).crew.project_slug, 'highway-one');
+
+const rProjects2 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects', {
+  headers: { Authorization: `Bearer ${adminTok}` },
+}), env);
+const proj2 = (await rProjects2.json()).projects.find((p) => p.slug === 'highway-one');
+assert.ok(proj2);
+assert.equal(proj2.supers.length, 1);
+assert.equal(proj2.crews.length, 1);
+assert.equal(proj2.crews[0].slug, 'api-crew');
 NODE_EOF
 echo "Per-Stand-Up Unique Ingest Endpoint & Document Revisioning tests passed!"
 
