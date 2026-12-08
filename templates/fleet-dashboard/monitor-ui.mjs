@@ -4,10 +4,9 @@
  * Exclusive Unassigned Crew Direct Chat (/chat/:crewSlug)
  * for CC Dispatch Works.
  *
- * Adaptive Bootstrap-style 12-column responsive layout (max 3 columns on desktop):
- *   - 1 crew visible   -> col-12 (single centered chat column, max 960px)
- *   - 2 crews visible  -> col-12 col-md-6 (2 columns on >= 768px)
- *   - 3+ crews visible -> col-12 col-md-6 col-lg-4 (3 columns max on >= 1080px, 2 on tablet, 1 on mobile)
+ * Adaptive Bootstrap-style 12-column responsive layout (max 2 columns on desktop):
+ *   - 1 crew visible  -> col-12 (single centered chat column, max 1020px)
+ *   - 2+ crews visible -> col-12 col-md-6 (2 columns max on >= 768px, 1 on mobile)
  *
  * Scope rules:
  *   - /monitor               -> Road Project picker only (no cross-project crew grid)
@@ -57,7 +56,7 @@ const SHARED_BASE_CSS = `
     body.embed-mode .picker-card,
     body.embed-mode .empty-state { background: #2b313b; border-color: #444c56; }
 
-    /* Bootstrap-compatible 12-column responsive grid (3 columns max) */
+    /* Bootstrap-compatible 12-column responsive grid (2 columns max) */
     .container-fluid {
       width: 100%;
       max-width: 1680px;
@@ -80,11 +79,8 @@ const SHARED_BASE_CSS = `
     @media (min-width: 768px) {
       .col-md-6 { flex: 0 0 50%; max-width: 50%; }
     }
-    @media (min-width: 1080px) {
-      .col-lg-4 { flex: 0 0 33.333333%; max-width: 33.333333%; }
-    }
     .single-crew-wrap {
-      max-width: 1240px;
+      max-width: 1020px;
       margin: 0 auto;
     }
 
@@ -128,101 +124,106 @@ const SHARED_BASE_CSS = `
       color: #f2cc60;
     }
 
-    /* Split pane body: almost-black chat stream on left + Super Advice rail on right (Advised Chat) */
+    /* Pane body: full-width almost-black chat stream + floating Super Advice overlay (Advised Chat) */
     .pane-body {
+      position: relative;
       flex: 1;
       min-height: 0;
       display: flex;
-      flex-direction: row;
+      flex-direction: column;
       overflow: hidden;
     }
-    .advisor-rail {
-      display: none;
-      flex: 0 0 38%;
-      min-width: 215px;
-      max-width: 390px;
-      border-left: 1px solid #30363d;
-      background: #161b22;
-      flex-direction: column;
-      min-height: 0;
-      overflow: hidden;
-    }
-    body.embed-mode .advisor-rail {
-      background: #252b34;
-      border-left-color: #444c56;
-    }
-    .pane-body.with-advisor .advisor-rail {
-      display: flex;
-    }
-    @media (max-width: 640px) {
-      .pane-body.with-advisor { flex-direction: column; }
-      .pane-body.with-advisor .advisor-rail {
-        flex: 0 0 auto;
-        max-width: none;
-        min-width: 0;
-        max-height: 44%;
-        border-left: 0;
-        border-top: 1px solid #30363d;
-      }
-    }
-    .advisor-head {
-      padding: 8px 11px;
-      border-bottom: 1px solid #21262d;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      font-size: 11.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: #9ecbff;
-      flex-shrink: 0;
-    }
-    body.embed-mode .advisor-head { border-bottom-color: #3b434f; }
-    .advisor-list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 10px;
+    .advice-overlay {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      z-index: 20;
+      pointer-events: none;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      align-items: flex-end;
     }
-    .advisor-empty {
-      margin: auto;
-      text-align: center;
+    .advice-reopen-pill {
+      pointer-events: auto;
+      background: #1f6febdd;
+      border: 1px solid #58a6ff;
+      color: #ffffff;
+      border-radius: 999px;
+      padding: 5px 12px;
       font-size: 12px;
-      color: #8b949e;
-      line-height: 1.5;
-      padding: 12px 6px;
+      font-weight: 600;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
     }
-    .advice-card {
-      background: #1c222b;
-      border: 1px solid #388bfd55;
-      border-radius: 10px;
-      padding: 10px 11px;
+    .advice-reopen-pill:hover {
+      background: #388bfd;
+      border-color: #9ecbff;
+    }
+    .advice-float-card {
+      pointer-events: auto;
+      width: 100%;
+      background: rgba(35, 40, 48, 0.96);
+      backdrop-filter: blur(8px);
+      border: 1px solid #388bfd99;
+      border-radius: 12px;
+      padding: 12px 14px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.05);
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 9px;
+      max-height: calc(100% - 20px);
+      overflow-y: auto;
     }
-    body.embed-mode .advice-card { background: #1e242c; border-color: #444c56; }
-    .advice-meta {
+    .advice-float-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .advice-float-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #9ecbff;
+    }
+    .advice-float-head-right {
+      display: inline-flex;
+      align-items: center;
       gap: 6px;
-      font-size: 11px;
-      color: #8b949e;
     }
-    .advice-dismiss {
+    .advice-stepper {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: #c9d1d9;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 999px;
+      padding: 1px 6px;
+    }
+    .advice-stepper button {
       background: transparent;
-      border: 1px solid transparent;
-      color: #8b949e;
-      padding: 1px 5px;
-      font-size: 11px;
-      border-radius: 4px;
+      border: 0;
+      color: #9ecbff;
+      padding: 1px 4px;
+      font-size: 12px;
+      line-height: 1;
     }
-    .advice-dismiss:hover { background: #30363d; color: #f0f6fc; border-color: #484f58; }
+    .advice-stepper button:hover { background: #30363d; border-radius: 4px; }
+    .advice-close-btn {
+      background: #2b313b;
+      border: 1px solid #484f58;
+      color: #e6edf3;
+      padding: 2px 7px;
+      font-size: 12px;
+      border-radius: 6px;
+      line-height: 1.2;
+    }
+    .advice-close-btn:hover { background: #3b434f; color: #ffffff; }
     .advice-label {
       font-size: 10px;
       font-weight: 700;
@@ -235,24 +236,39 @@ const SHARED_BASE_CSS = `
       font-size: 12.5px;
       line-height: 1.45;
       color: #f2cc60;
-      background: #9e6a031a;
+      background: #9e6a0322;
       border-left: 3px solid #d29922;
-      padding: 6px 8px;
+      padding: 6px 9px;
       border-radius: 0 6px 6px 0;
       white-space: pre-wrap;
       word-break: break-word;
     }
-    .advice-prompt-head {
+    .advice-prompt-box {
+      background: #080a0e;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: #e6edf3;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+    .advice-actions {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      margin-bottom: 4px;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 2px;
     }
     .copy-advice-btn {
-      padding: 3px 9px;
-      font-size: 11.5px;
-      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      border-radius: 6px;
       background: #1f6feb26;
       border: 1px solid #388bfd88;
       color: #a5d6ff;
@@ -260,24 +276,20 @@ const SHARED_BASE_CSS = `
     }
     .copy-advice-btn:hover { background: #1f6feb44; color: #fff; border-color: #58a6ff; }
     .copy-advice-btn.copied {
-      background: #23863644;
+      background: #23863655;
       border-color: #2ea043;
       color: #7ee787;
     }
-    .advice-prompt-box {
-      background: #080a0e;
-      border: 1px solid #30363d;
-      border-radius: 8px;
-      padding: 8px 9px;
+    .send-advice-btn {
+      padding: 5px 12px;
       font-size: 12px;
-      line-height: 1.45;
-      color: #e6edf3;
-      white-space: pre-wrap;
-      word-break: break-word;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      max-height: 220px;
-      overflow-y: auto;
+      border-radius: 6px;
+      background: #238636;
+      border: 1px solid #2ea043;
+      color: #ffffff;
+      font-weight: 600;
     }
+    .send-advice-btn:hover { background: #2ea043; border-color: #3fb950; }
 
     .auto-banner {
       background: #9e6a0328;
@@ -1164,48 +1176,73 @@ const SHARED_CLIENT_HELPERS = `
       return true;
     }
 
-    function computeAdvisorSignature(w) {
+    function computeAdvisorSignature(w, { mode = 'advised', isOpen = false, index = 0, busy = false, isWorking = false } = {}) {
       const items = Array.isArray(w && w.superAdvice) ? w.superAdvice : [];
-      return JSON.stringify(items.map((a) => [a.id, a.judgement, a.suggestedPrompt, a.author, a.createdAt]));
+      return JSON.stringify({
+        m: mode,
+        o: Boolean(isOpen),
+        i: index,
+        b: Boolean(busy),
+        wk: Boolean(isWorking),
+        on: Boolean(w && w.online),
+        items: items.map((a) => [a.id, a.judgement, a.suggestedPrompt, a.author, a.createdAt]),
+      });
     }
 
-    function renderAdvisorRailHtml(w) {
+    function renderAdviceOverlayHtml(w, { mode = 'advised', isOpen = false, index = 0, busy = false, isWorking = false } = {}) {
+      if (mode !== 'advised') return '';
       const items = Array.isArray(w && w.superAdvice) ? w.superAdvice : [];
-      const countBadge = items.length > 0 ? '<span class="badge blue">' + items.length + '</span>' : '';
-      let body = '';
-      if (items.length === 0) {
-        body =
-          '<div class="advisor-empty">' +
-            '<strong>Waiting for Super Advice</strong><br />' +
-            'In Advised Chat, Super inspects this Crew and posts a brief judgement call and suggested prompt here for you to copy.' +
-          '</div>';
-      } else {
-        body = items.map((a) => {
-          const ts = fmtRelTime(a.createdAt);
-          return (
-            '<div class="advice-card" data-advice-id="' + esc(a.id) + '">' +
-              '<div class="advice-meta">' +
-                '<span>👷 ' + esc(a.author || 'Super') + (ts ? ' · <span class="msg-ts" data-msg-ts="' + esc(a.createdAt) + '">' + esc(ts) + '</span>' : '') + '</span>' +
-                '<button type="button" class="advice-dismiss" data-dismiss-advice="' + esc(a.id) + '" data-slug="' + esc(w.slug) + '" title="Dismiss advice card">✕</button>' +
-              '</div>' +
-              '<div>' +
-                '<div class="advice-label">Judgement Call</div>' +
-                '<div class="advice-judgement">' + esc(a.judgement || '') + '</div>' +
-              '</div>' +
-              '<div>' +
-                '<div class="advice-prompt-head">' +
-                  '<div class="advice-label" style="margin:0">Suggested Prompt</div>' +
-                  '<button type="button" class="copy-advice-btn" data-copy-advice="' + esc(a.id) + '" data-slug="' + esc(w.slug) + '">📋 Copy</button>' +
-                '</div>' +
-                '<div class="advice-prompt-box">' + esc(a.suggestedPrompt || '') + '</div>' +
-              '</div>' +
-            '</div>'
-          );
-        }).join('');
+      if (items.length === 0) return '';
+
+      if (!isOpen) {
+        return (
+          '<button type="button" class="advice-reopen-pill" data-reopen-advice="' + esc(w.slug) + '">' +
+            '🧭 Super Advice (' + items.length + ')' +
+          '</button>'
+        );
       }
+
+      const safeIdx = Math.min(Math.max(0, Number(index) || 0), items.length - 1);
+      const a = items[safeIdx];
+      const ts = fmtRelTime(a.createdAt);
+      const stepperHtml = items.length > 1
+        ? '<span class="advice-stepper">' +
+            '<button type="button" data-advice-step="-1" data-slug="' + esc(w.slug) + '" title="Newer advice">‹</button>' +
+            '<span>' + (safeIdx + 1) + ' / ' + items.length + '</span>' +
+            '<button type="button" data-advice-step="1" data-slug="' + esc(w.slug) + '" title="Older advice">›</button>' +
+          '</span>'
+        : '';
+
+      const sendDisabled = busy || !w.online || isWorking;
+      const sendTitle = !w.online
+        ? 'Crew is offline'
+        : (isWorking ? 'Wait for Claude Code to finish the current turn' : 'Send suggested prompt to ' + w.slug + ' and dismiss advice');
+
       return (
-        '<div class="advisor-head"><span>🧭 Super Advice</span>' + countBadge + '</div>' +
-        '<div class="advisor-list">' + body + '</div>'
+        '<div class="advice-float-card" data-advice-id="' + esc(a.id) + '">' +
+          '<div class="advice-float-head">' +
+            '<div class="advice-float-title">' +
+              '<span>🧭 Super Advice</span>' +
+              '<span style="font-weight:400;color:#8b949e">· 👷 ' + esc(a.author || 'Super') + (ts ? ' · <span class="msg-ts" data-msg-ts="' + esc(a.createdAt) + '">' + esc(ts) + '</span>' : '') + '</span>' +
+            '</div>' +
+            '<div class="advice-float-head-right">' +
+              stepperHtml +
+              '<button type="button" class="advice-close-btn" data-close-advice="' + esc(w.slug) + '" title="Close advice card (reopen anytime via 🧭 Super Advice)">✕</button>' +
+            '</div>' +
+          '</div>' +
+          '<div>' +
+            '<div class="advice-label">Advice</div>' +
+            '<div class="advice-judgement">' + esc(a.judgement || '') + '</div>' +
+          '</div>' +
+          '<div>' +
+            '<div class="advice-label">Suggested Prompt</div>' +
+            '<div class="advice-prompt-box">' + esc(a.suggestedPrompt || '') + '</div>' +
+          '</div>' +
+          '<div class="advice-actions">' +
+            '<button type="button" class="copy-advice-btn" data-copy-advice="' + esc(a.id) + '" data-slug="' + esc(w.slug) + '" title="Copy suggested prompt to clipboard and close">📋 Copy</button>' +
+            '<button type="button" class="send-advice-btn" data-send-advice="' + esc(a.id) + '" data-slug="' + esc(w.slug) + '" title="' + esc(sendTitle) + '"' + (sendDisabled ? ' disabled' : '') + '>📨 Send</button>' +
+          '</div>' +
+        '</div>'
       );
     }
 
@@ -1271,7 +1308,7 @@ export function renderMonitorPickerHtml(env = {}) {
     </div>
 
     <p class="project-brief-line">
-      Select a Road Project below to open its scoped Crew Monitor (adaptive up to 3 columns with per-crew and project-wide Barge controls). Unassigned crews have no Super and use an exclusive direct chat interface instead.
+      Select a Road Project below to open its scoped Crew Monitor (adaptive up to 2 columns with per-crew Chat / Advised Chat / Auto Chat modes). Unassigned crews have no Super and use an exclusive direct chat interface instead.
     </p>
 
     <div id="picker-root">
@@ -1292,8 +1329,7 @@ export function renderMonitorPickerHtml(env = {}) {
 
     function colClassFor(count) {
       if (count <= 1) return 'col-12';
-      if (count === 2) return 'col-12 col-md-6';
-      return 'col-12 col-md-6 col-lg-4';
+      return 'col-12 col-md-6';
     }
 
     function renderPicker(data) {
@@ -1507,6 +1543,18 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
     const lastChromeSigs = new Map();
     const lastFeedSigs = new Map();
     const lastAdvisorSigs = new Map();
+    const closedAdviceLatestId = new Map();
+    const adviceCursor = new Map();
+
+    function getAdviceUiState(w) {
+      const cm = getWorkerChatMode(w);
+      const items = Array.isArray(w && w.superAdvice) ? w.superAdvice : [];
+      const latestId = items.length > 0 ? items[0].id : '';
+      const isOpen = cm.mode === 'advised' && items.length > 0 && closedAdviceLatestId.get(w.slug) !== latestId;
+      const rawIdx = adviceCursor.get(w.slug) || 0;
+      const index = items.length > 0 ? Math.min(Math.max(0, rawIdx), items.length - 1) : 0;
+      return { mode: cm.mode, isOpen, index, latestId };
+    }
 
     function getWorkerChatMode(w) {
       const cm = (w && w.chatMode && typeof w.chatMode === 'object') ? w.chatMode : {};
@@ -1535,8 +1583,7 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
 
     function colClassForCount(n) {
       if (n <= 1) return 'col-12';
-      if (n === 2) return 'col-12 col-md-6';
-      return 'col-12 col-md-6 col-lg-4';
+      return 'col-12 col-md-6';
     }
 
     function statusMeta(w) {
@@ -1640,7 +1687,7 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
       }).join('');
 
       if (layoutPill) {
-        const cols = visible.length <= 1 ? 1 : (visible.length === 2 ? 2 : 3);
+        const cols = visible.length <= 1 ? 1 : 2;
         layoutPill.textContent = visible.length + ' of ' + pw.length + ' shown · ' + cols + ' col' + (cols === 1 ? '' : 's') + ' max';
       }
     }
@@ -1668,7 +1715,7 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
       const modeSwitchHtml =
         '<div class="mode-switch" role="group" aria-label="Chat mode for ' + esc(w.slug) + '">' +
           '<button type="button" class="mode-opt' + (cm.mode === 'chat' ? ' active-chat' : '') + '" data-set-mode="chat" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + ' title="Operator-to-Crew direct chat only (Super paused)">💬 Chat</button>' +
-          '<button type="button" class="mode-opt' + (cm.mode === 'advised' ? ' active-advised' : '') + '" data-set-mode="advised" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + ' title="Super posts brief judgement call + copyable prompt on the right (cannot auto-send)">🧭 Advised</button>' +
+          '<button type="button" class="mode-opt' + (cm.mode === 'advised' ? ' active-advised' : '') + '" data-set-mode="advised" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + ' title="Super floats advice + suggested prompt over chat (Copy or Send)">🧭 Advised</button>' +
           '<button type="button" class="mode-opt' + (cm.mode === 'auto' ? ' active-auto' : '') + '" data-set-mode="auto" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + ' title="Full Super orchestration for 1 hour (requires acknowledgment)">' +
             (cm.mode === 'auto' && cm.autoExpiresAt
               ? ('⚡ <span data-auto-expires="' + esc(cm.autoExpiresAt) + '" data-auto-prefix="Auto · ">Auto · ' + esc(autoRemText) + '</span>')
@@ -1752,14 +1799,16 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
         meta: modelParts,
       });
 
+      const advState = { ...getAdviceUiState(w), busy, isWorking };
+
       return {
         paneCls: st.paneCls,
-        showAdvisor,
+        advState,
         topHtml,
         footerHtml,
         chromeSig,
         feedSig: computeChatFeedSignature(w, false),
-        advisorSig: computeAdvisorSignature(w),
+        advisorSig: computeAdvisorSignature(w, advState),
       };
     }
 
@@ -1767,13 +1816,13 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
       return (
         '<section class="chat-pane ' + parts.paneCls + '" data-pane-slug="' + esc(w.slug) + '">' +
           '<div class="pane-chrome-top" data-chrome-top="' + esc(w.slug) + '">' + parts.topHtml + '</div>' +
-          '<div class="pane-body' + (parts.showAdvisor ? ' with-advisor' : '') + '" data-pane-body="' + esc(w.slug) + '">' +
+          '<div class="pane-body" data-pane-body="' + esc(w.slug) + '">' +
+            '<div class="advice-overlay" data-advice-overlay="' + esc(w.slug) + '">' +
+              renderAdviceOverlayHtml(w, parts.advState) +
+            '</div>' +
             '<div class="chat-feed" data-feed-slug="' + esc(w.slug) + '">' +
               renderChatBubblesHtml(w, false) +
             '</div>' +
-            '<aside class="advisor-rail" data-advisor-slug="' + esc(w.slug) + '">' +
-              renderAdvisorRailHtml(w) +
-            '</aside>' +
           '</div>' +
           '<div class="pane-footer" data-chrome-footer="' + esc(w.slug) + '">' + parts.footerHtml + '</div>' +
         '</section>'
@@ -1886,10 +1935,8 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
           const drafts = captureDrafts(paneEl);
           paneEl.className = 'chat-pane ' + parts.paneCls;
           const topEl = paneEl.querySelector('[data-chrome-top]');
-          const bodyEl = paneEl.querySelector('[data-pane-body]');
           const footEl = paneEl.querySelector('[data-chrome-footer]');
           if (topEl) topEl.innerHTML = parts.topHtml;
-          if (bodyEl) bodyEl.classList.toggle('with-advisor', Boolean(parts.showAdvisor));
           if (footEl) footEl.innerHTML = parts.footerHtml;
           restoreDrafts(paneEl, drafts);
           lastChromeSigs.set(w.slug, parts.chromeSig);
@@ -1904,8 +1951,8 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
 
         const prevAdvSig = lastAdvisorSigs.get(w.slug);
         if (parts.advisorSig !== prevAdvSig) {
-          const advEl = paneEl.querySelector('.advisor-rail[data-advisor-slug]');
-          if (advEl) advEl.innerHTML = renderAdvisorRailHtml(w);
+          const advEl = paneEl.querySelector('.advice-overlay[data-advice-overlay]');
+          if (advEl) advEl.innerHTML = renderAdviceOverlayHtml(w, parts.advState);
           lastAdvisorSigs.set(w.slug, parts.advisorSig);
         }
       }
@@ -2083,7 +2130,7 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
 
     async function doDirectPrompt(slug, text) {
       const prompt = String(text || '').trim();
-      if (!prompt) return;
+      if (!prompt) return false;
       pendingActions.add(slug);
       renderMonitorGrid();
       try {
@@ -2100,8 +2147,10 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
         showToast('📨 Sent message to ' + slug, 'ok');
         renderMonitorGrid();
         setTimeout(loadFleet, 1200);
+        return true;
       } catch (err) {
         showToast('Send failed for ' + slug + ': ' + (err.message || err), 'err');
+        return false;
       } finally {
         pendingActions.delete(slug);
         renderMonitorGrid();
@@ -2182,24 +2231,54 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
         }
         return;
       }
+      const closeAdvBtn = e.target.closest('[data-close-advice]');
+      if (closeAdvBtn) {
+        const slug = closeAdvBtn.dataset.closeAdvice;
+        const w = getProjectWorkers().find((x) => x.slug === slug);
+        const latestId = (w && Array.isArray(w.superAdvice) && w.superAdvice[0]) ? w.superAdvice[0].id : '';
+        if (latestId) closedAdviceLatestId.set(slug, latestId);
+        renderMonitorGrid();
+        return;
+      }
+      const reopenAdvBtn = e.target.closest('[data-reopen-advice]');
+      if (reopenAdvBtn) {
+        const slug = reopenAdvBtn.dataset.reopenAdvice;
+        closedAdviceLatestId.delete(slug);
+        renderMonitorGrid();
+        return;
+      }
+      const stepBtn = e.target.closest('[data-advice-step]');
+      if (stepBtn) {
+        const slug = stepBtn.dataset.slug;
+        const delta = Number(stepBtn.dataset.adviceStep || 0);
+        const w = getProjectWorkers().find((x) => x.slug === slug);
+        const total = (w && Array.isArray(w.superAdvice)) ? w.superAdvice.length : 0;
+        if (total > 1) {
+          const cur = adviceCursor.get(slug) || 0;
+          adviceCursor.set(slug, (cur + delta + total) % total);
+          renderMonitorGrid();
+        }
+        return;
+      }
       const copyBtn = e.target.closest('[data-copy-advice]');
       if (copyBtn) {
         const slug = copyBtn.dataset.slug;
         const advId = copyBtn.dataset.copyAdvice;
         const w = getProjectWorkers().find((x) => x.slug === slug);
         const item = (w && Array.isArray(w.superAdvice)) ? w.superAdvice.find((a) => a.id === advId) : null;
+        const latestId = (w && Array.isArray(w.superAdvice) && w.superAdvice[0]) ? w.superAdvice[0].id : '';
         if (item && item.suggestedPrompt) {
-          const text = item.suggestedPrompt;
-          const finish = () => {
+          const finishCopy = () => {
             copyBtn.textContent = '✓ Copied';
             copyBtn.classList.add('copied');
+            showToast('✓ Copied suggested prompt', 'ok');
             setTimeout(() => {
-              copyBtn.textContent = '📋 Copy';
-              copyBtn.classList.remove('copied');
-            }, 2000);
+              if (latestId) closedAdviceLatestId.set(slug, latestId);
+              renderMonitorGrid();
+            }, 220);
           };
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(finish).catch(() => {
+            navigator.clipboard.writeText(item.suggestedPrompt).then(finishCopy).catch(() => {
               showToast('Clipboard copy blocked — select text manually.', 'err');
             });
           } else {
@@ -2208,9 +2287,26 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
         }
         return;
       }
-      const dismissBtn = e.target.closest('[data-dismiss-advice]');
-      if (dismissBtn) {
-        doDismissAdvice(dismissBtn.dataset.slug, dismissBtn.dataset.dismissAdvice);
+      const sendAdvBtn = e.target.closest('[data-send-advice]');
+      if (sendAdvBtn) {
+        const slug = sendAdvBtn.dataset.slug;
+        const advId = sendAdvBtn.dataset.sendAdvice;
+        const w = getProjectWorkers().find((x) => x.slug === slug);
+        const item = (w && Array.isArray(w.superAdvice)) ? w.superAdvice.find((a) => a.id === advId) : null;
+        if (item && item.suggestedPrompt) {
+          const latestId = (w && Array.isArray(w.superAdvice) && w.superAdvice[0]) ? w.superAdvice[0].id : '';
+          if (latestId) closedAdviceLatestId.set(slug, latestId);
+          renderMonitorGrid();
+          (async () => {
+            const sent = await doDirectPrompt(slug, item.suggestedPrompt);
+            if (sent) {
+              await doDismissAdvice(slug, advId);
+            } else {
+              closedAdviceLatestId.delete(slug);
+              renderMonitorGrid();
+            }
+          })();
+        }
       }
     });
 

@@ -55,7 +55,7 @@ If `/health` is unreachable (`530` / `404`), stop and hand off provisioning to t
     ./scripts/super-advice.sh mode "${PROJECT_SLUG}"
 
 Respect the returned `chatMode.mode` strictly:
-- **`advised` (Default — Advised Chat):** Super is **read-only advisor** (tmux writes are locked with HTTP `423`). Inspect the Crew's transcript, `/files`, and status, form a concise judgement call and exact suggested prompt, and post it to the right-side **Super Advice** rail in the Road Project Monitor so the Operator can review and copy it:
+- **`advised` (Default — Advised Chat):** Super is **read-only advisor** (tmux writes are locked with HTTP `423`). Inspect the Crew's transcript, `/files`, and status, form a concise judgement call and exact suggested prompt, and post it to the floating **Super Advice** card over the Crew's chat window in the Road Project Monitor so the Operator can review, copy, or send it:
 
       ./scripts/super-advice.sh post "${PROJECT_SLUG}" \
         --judgement "Tests failed in auth middleware due to missing mock; fix test setup before continuing." \
