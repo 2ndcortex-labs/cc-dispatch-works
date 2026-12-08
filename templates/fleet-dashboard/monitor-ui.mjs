@@ -36,10 +36,26 @@ const SHARED_BASE_CSS = `
       color: #e6edf3;
       min-height: 100vh;
     }
+    body.embed-mode {
+      background: #232830;
+    }
     body.embed-mode .hide-in-embed { display: none !important; }
     body.embed-mode .container-fluid { padding: 10px 14px 14px; }
-    body.embed-mode .chat-pane { height: calc(100vh - 134px); min-height: 420px; max-height: none; }
+    body.embed-mode .topbar { border-bottom-color: #3b434f; }
+    body.embed-mode .selector-bar { background: #2b313b; border-color: #444c56; }
+    body.embed-mode .chat-pane {
+      height: calc(100vh - 134px);
+      min-height: 420px;
+      max-height: none;
+      background: #2b313b;
+      border-color: #444c56;
+    }
     body.embed-mode .chat-pane.unassigned-pane { height: calc(100vh - 86px); }
+    body.embed-mode .pane-header,
+    body.embed-mode .pane-footer { background: #303742; border-color: #444c56; }
+    body.embed-mode .chat-feed { background: #1d2229; }
+    body.embed-mode .picker-card,
+    body.embed-mode .empty-state { background: #2b313b; border-color: #444c56; }
 
     /* Bootstrap-compatible 12-column responsive grid (3 columns max) */
     .container-fluid {

@@ -1991,10 +1991,11 @@ function renderSuggestionBoxHtml(env) {
     }
     .modal-backdrop.open { display: flex; }
     .modal {
-      width: 100%; max-width: 560px; background: var(--panel);
-      border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+      width: 100%; max-width: 560px; background: #232830;
+      border: 1px solid #484f58; border-radius: 14px; padding: 18px;
       display: flex; flex-direction: column; gap: 12px;
       max-height: 90vh; overflow-y: auto;
+      box-shadow: 0 22px 56px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.05);
     }
     .modal-head {
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
@@ -3222,16 +3223,16 @@ function renderDashboardHtml(env) {
       max-width: 720px;
       max-height: 88vh;
       overflow-y: auto;
-      background: #161b22;
-      border: 1px solid #30363d;
+      background: #232830;
+      border: 1px solid #484f58;
       border-radius: 14px;
       padding: 20px 22px;
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+      box-shadow: 0 22px 56px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.05);
       display: flex;
       flex-direction: column;
       gap: 14px;
     }
-    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid #21262d; padding-bottom: 12px; }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid #373e47; padding-bottom: 12px; }
     .modal-head h2 { margin: 0; font-size: 17px; }
     .modal.monitor-modal {
       width: 96vw;
@@ -3241,6 +3242,8 @@ function renderDashboardHtml(env) {
       padding: 0;
       gap: 0;
       overflow: hidden;
+      background: #232830;
+      border-color: #484f58;
     }
     .monitor-modal-head {
       display: flex;
@@ -3248,8 +3251,8 @@ function renderDashboardHtml(env) {
       align-items: center;
       gap: 10px;
       padding: 10px 14px;
-      background: #12171e;
-      border-bottom: 1px solid #21262d;
+      background: #2b313b;
+      border-bottom: 1px solid #444c56;
       flex-shrink: 0;
     }
     .monitor-modal-head h2 {
@@ -3271,7 +3274,7 @@ function renderDashboardHtml(env) {
       width: 100%;
       height: 100%;
       border: 0;
-      background: #0d1117;
+      background: #232830;
     }
     .field { display: flex; flex-direction: column; gap: 5px; }
     .field label { font-size: 12px; font-weight: 600; color: #c9d1d9; }
@@ -3440,14 +3443,15 @@ function renderDashboardHtml(env) {
       <div class="title-row">
         <h1>CC Dispatch Works <span id="attention-badge" class="badge warn" style="display:none"></span></h1>
         <div class="works-create-bar" aria-label="Create and help actions">
-          <button id="open-new-project-btn" class="primary" type="button" data-tip="Create a Road Project Brief (and launch Voice Stand-Up), revise an existing Road Project, or manage active Stand-Up links.">📋 + Project Brief</button>
-          <button id="open-new-super-btn" type="button" data-tip="Assign a Superintendent (Super) to an existing Road Project (create a Project Brief first).">👷 + New Super</button>
+          <button id="open-quick-project-btn" class="primary" type="button" data-tip="Quickly create a new Road Project stub (ready immediately for Crews &amp; Supers).">+ Project</button>
+          <button id="open-new-project-btn" type="button" data-tip="Launch or revise a Voice Stand-Up Project Brief for any Road Project, or manage active Stand-Up links.">📋 Project Brief</button>
+          <button id="open-new-super-btn" type="button" data-tip="Assign a Superintendent (Super) to an existing Road Project.">👷 + New Super</button>
           <button id="open-new-worker-btn" type="button" data-tip="Provision an isolated Crew under an existing Road Project (Cloudflare Tunnel + Railway container + /workspace volume).">🛠️ + New Crew</button>
-          <button id="open-works-help-btn" type="button" class="help-circle" data-tip="CC Dispatch Works guide — how Road Projects, Supers, Crews, Suggestion Box, and Stand-Up fit together." aria-label="CC Dispatch Works Help">?</button>
+          <button id="open-works-help-btn" type="button" class="help-circle" data-tip="CC Dispatch Works guide — how Road Projects, Supers, Crews, Suggestion, and Stand-Up fit together." aria-label="CC Dispatch Works Help">?</button>
         </div>
       </div>
       <div class="controls">
-        <a id="suggestion-box-link" href="/suggestion-box" class="btn" data-tip="Open the Suggestion Box to triage incoming ideas and route them as Work Orders or new Projects.">💡 Suggestion Box</a>
+        <a id="suggestion-box-link" href="/suggestion-box" class="btn" data-tip="Open Suggestion triage to review incoming ideas and route them as Work Orders or new Projects.">💡 Suggestion</a>
         <button id="open-new-order-btn" type="button">📝 + New Order</button>
         <button id="open-orderbook-btn" type="button">📋 Orderbook &amp; Progress</button>
         <button id="alerts-toggle-btn" class="alert-btn" type="button" title="Desktop notifications & subtle chime for Operator Feedback or Stale Orders">🔕 Alerts</button>
@@ -3461,16 +3465,45 @@ function renderDashboardHtml(env) {
     </main>
   </div>
 
-  <!-- Start / Revise Road Project Brief & Manage Active Stand-Up Links Modal -->
+  <!-- Quick Create Road Project Stub Modal -->
+  <div id="quick-project-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="qp-modal-title">
+    <div class="modal" style="max-width:520px">
+      <div class="modal-head">
+        <h2 id="qp-modal-title">🛣️ New Road Project</h2>
+        <button type="button" data-close-modal="quick-project-modal">✕</button>
+      </div>
+      <form id="quick-project-form" style="display:flex;flex-direction:column;gap:12px">
+        <div class="field">
+          <label for="qp-slug">Project Slug (lowercase with hyphens)</label>
+          <input id="qp-slug" type="text" required pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="e.g. billing-v2" autocomplete="off" />
+          <div id="qp-slug-status" style="font-size:11.5px;min-height:16px;color:#8b949e"></div>
+        </div>
+        <div class="field">
+          <label for="qp-name">Display Name (optional)</label>
+          <input id="qp-name" type="text" placeholder="Defaults to slug" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="qp-brief">Short Description (optional)</label>
+          <textarea id="qp-brief" placeholder="Quick summary of this Road Project (you can run Project Brief / Stand-Up anytime later)..."></textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" data-close-modal="quick-project-modal">Cancel</button>
+          <button id="qp-submit-btn" type="submit" class="primary">Create Project</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Launch / Revise Road Project Brief & Manage Active Stand-Up Links Modal -->
   <div id="new-project-modal" class="modal-backdrop">
     <div class="modal">
       <div class="modal-head">
         <h2>📋 Road Project Brief &amp; Stand-Up</h2>
         <button type="button" data-close-modal="new-project-modal">✕</button>
       </div>
-      <div id="dnp-tabs" style="display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:8px">
-        <button type="button" class="primary" data-dnp-tab="new">📋 New Brief</button>
-        <button type="button" data-dnp-tab="revise">✏️ Revise Existing</button>
+      <div id="dnp-tabs" style="display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #373e47;padding-bottom:8px">
+        <button type="button" class="primary" data-dnp-tab="revise">📋 Existing Project</button>
+        <button type="button" data-dnp-tab="new">➕ New Slug + Brief</button>
         <button type="button" data-dnp-tab="sessions">🔗 Active Links <span id="dnp-sessions-count" style="opacity:0.8"></span></button>
       </div>
 
@@ -4409,7 +4442,7 @@ function renderDashboardHtml(env) {
       const suggestionLinkEl = document.getElementById('suggestion-box-link');
       if (suggestionLinkEl) {
         const ideaCnt = Number(data.suggestionBox?.inboxCount || 0);
-        suggestionLinkEl.textContent = ideaCnt > 0 ? ('💡 Suggestion Box (' + ideaCnt + ')') : '💡 Suggestion Box';
+        suggestionLinkEl.textContent = ideaCnt > 0 ? ('💡 Suggestion (' + ideaCnt + ')') : '💡 Suggestion';
         suggestionLinkEl.style.borderColor = ideaCnt > 0 ? 'rgba(59,130,246,0.7)' : '';
         suggestionLinkEl.style.color = ideaCnt > 0 ? '#93c5fd' : '';
       }
@@ -6228,6 +6261,97 @@ function renderDashboardHtml(env) {
         dnpSlugTimer = setTimeout(verifyDashProjectSlug, 240);
       });
     }
+    const quickProjModal = document.getElementById('quick-project-modal');
+    const quickProjBtn = document.getElementById('open-quick-project-btn');
+    const qpForm = document.getElementById('quick-project-form');
+    const qpSlugInput = document.getElementById('qp-slug');
+    const qpSlugStatus = document.getElementById('qp-slug-status');
+    const qpNameInput = document.getElementById('qp-name');
+    const qpBriefInput = document.getElementById('qp-brief');
+    const qpSubmitBtn = document.getElementById('qp-submit-btn');
+    let qpSlugTimer = null;
+
+    async function verifyQuickProjectSlug() {
+      const slug = (qpSlugInput?.value || '').trim().toLowerCase();
+      if (!slug) {
+        if (qpSlugStatus) qpSlugStatus.textContent = '';
+        return;
+      }
+      if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) {
+        if (qpSlugStatus) {
+          qpSlugStatus.style.color = '#fca5a5';
+          qpSlugStatus.textContent = 'Use lowercase letters, numbers, and hyphens only.';
+        }
+        return;
+      }
+      if (qpSlugStatus) {
+        qpSlugStatus.style.color = '#8b949e';
+        qpSlugStatus.textContent = 'Checking slug availability…';
+      }
+      try {
+        const res = await fetch('/api/projects/check?slug=' + encodeURIComponent(slug), { headers: { 'X-Requested-With': 'fetch' } });
+        const data = await res.json();
+        if ((qpSlugInput?.value || '').trim().toLowerCase() !== slug) return;
+        if (qpSlugStatus) {
+          qpSlugStatus.style.color = data.available ? '#86efac' : '#fca5a5';
+          qpSlugStatus.textContent = data.available ? '✓ Available' : (data.reason || 'Slug unavailable');
+        }
+      } catch {
+        if (qpSlugStatus) qpSlugStatus.textContent = '';
+      }
+    }
+
+    if (qpSlugInput) {
+      qpSlugInput.addEventListener('input', () => {
+        clearTimeout(qpSlugTimer);
+        qpSlugTimer = setTimeout(verifyQuickProjectSlug, 240);
+      });
+    }
+    if (quickProjBtn && quickProjModal) {
+      quickProjBtn.addEventListener('click', () => {
+        if (qpForm) qpForm.reset();
+        if (qpSlugStatus) qpSlugStatus.textContent = '';
+        if (qpSubmitBtn) qpSubmitBtn.disabled = false;
+        quickProjModal.classList.add('open');
+        if (qpSlugInput) qpSlugInput.focus();
+      });
+      quickProjModal.addEventListener('click', (e) => {
+        if (e.target === quickProjModal) quickProjModal.classList.remove('open');
+      });
+    }
+    if (qpForm) {
+      qpForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const slug = (qpSlugInput?.value || '').trim().toLowerCase();
+        const name = (qpNameInput?.value || '').trim();
+        const brief = (qpBriefInput?.value || '').trim();
+        if (!slug) {
+          showBanner('err', 'Enter a project slug.');
+          return;
+        }
+        if (qpSubmitBtn) qpSubmitBtn.disabled = true;
+        try {
+          const res = await fetch('/api/projects', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({ slug, name: name || slug, brief, status: 'active' }),
+          });
+          const data = await res.json().catch(() => ({ ok: false }));
+          if (!res.ok || !data.ok) {
+            showBanner('err', data.error || ('Failed to create project (HTTP ' + res.status + ')'));
+            return;
+          }
+          quickProjModal.classList.remove('open');
+          showBanner('ok', 'Created Road Project "' + slug + '" — ready for Crews, Supers, or a Project Brief.');
+          await loadFleet(true);
+        } catch (err) {
+          showBanner('err', 'Failed to create project: ' + (err.message || err));
+        } finally {
+          if (qpSubmitBtn) qpSubmitBtn.disabled = false;
+        }
+      });
+    }
+
     if (dashNewProjBtn && dashNewProjModal) {
       dashNewProjBtn.addEventListener('click', () => {
         dnpLastLaunch = null;
@@ -6235,10 +6359,11 @@ function renderDashboardHtml(env) {
         if (drpForm) drpForm.reset();
         if (dnpSlugStatus) dnpSlugStatus.textContent = '';
         if (dnpSubmitBtn) dnpSubmitBtn.disabled = false;
-        setDnpTab('new');
+        const hasProjects = Array.isArray(latestData?.roadProjects) && latestData.roadProjects.length > 0;
+        setDnpTab(hasProjects ? 'revise' : 'new');
         loadStandupSessionsList();
         dashNewProjModal.classList.add('open');
-        if (dnpSlugInput) dnpSlugInput.focus();
+        if (!hasProjects && dnpSlugInput) dnpSlugInput.focus();
       });
       dashNewProjModal.addEventListener('click', (e) => {
         if (e.target === dashNewProjModal) dashNewProjModal.classList.remove('open');
@@ -6707,6 +6832,7 @@ function renderDashboardHtml(env) {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (monitorModalEl && monitorModalEl.classList.contains('open')) closeMonitorModal();
+        if (quickProjModal && quickProjModal.classList.contains('open')) quickProjModal.classList.remove('open');
         if (docPreviewModal && docPreviewModal.classList.contains('open')) closeDocPreview();
         if (newWorkerModal && newWorkerModal.classList.contains('open')) newWorkerModal.classList.remove('open');
         if (dashNewProjModal && dashNewProjModal.classList.contains('open')) dashNewProjModal.classList.remove('open');
