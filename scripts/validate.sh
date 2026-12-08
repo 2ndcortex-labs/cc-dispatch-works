@@ -6003,13 +6003,15 @@ try {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }
 
-// 5. Dashboard HTML includes #rp-repos-modal, GitHub FGT link/flow guide, and valid client JS
+// 5. Dashboard HTML includes split #rp-repos-modal (project admin) + #crew-repos-modal (crew assignment), GitHub FGT link/flow guide, and valid client JS
 const dashRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
   headers: { 'Cf-Access-Jwt-Assertion': 'fake-jwt' },
 }), env);
 assert.equal(dashRes.status, 200);
 const dashHtml = await dashRes.text();
 assert.ok(dashHtml.includes('id="rp-repos-modal"'));
+assert.ok(dashHtml.includes('id="crew-repos-modal"'));
+assert.ok(dashHtml.includes('data-crew-repos='));
 assert.ok(dashHtml.includes('https://github.com/settings/personal-access-tokens/new'));
 assert.ok(dashHtml.includes('id="rpr-rw-name-preview"'));
 assert.ok(dashHtml.includes('id="rpr-ro-name-preview"'));

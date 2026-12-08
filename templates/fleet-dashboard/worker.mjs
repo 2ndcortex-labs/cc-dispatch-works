@@ -3986,15 +3986,15 @@ function renderDashboardHtml(env) {
     </div>
   </div>
 
-  <!-- Road Project Target & Reference Repos + Encrypted FGT Vault Modal -->
+  <!-- Road Project Repo Admin & Encrypted FGT Vault Modal -->
   <div id="rp-repos-modal" class="modal-backdrop">
-    <div class="modal" style="max-width:840px;max-height:90vh;overflow-y:auto">
+    <div class="modal" style="max-width:800px;max-height:90vh;overflow-y:auto">
       <div class="modal-head">
-        <h2 id="rpr-title">📦 Target &amp; Reference Repos</h2>
+        <h2 id="rpr-title">📦 Project Repos &amp; Tokens</h2>
         <button type="button" data-close-modal="rp-repos-modal">✕</button>
       </div>
       <div style="font-size:12px;color:#8b949e;line-height:1.45">
-        Register repositories once at the Road Project level with optional <strong>AES-256-GCM encrypted Fine-Grained GitHub Tokens (FGT)</strong>, then grant each Crew a <strong>🛠️ Target (R/W)</strong> or <strong>📖 Reference (RO)</strong> seat. Tokens are never stored in plaintext or returned to the browser — Dispatch pushes them directly to attached Crews' <code>/workspace/.config/crew-secrets.env</code> with URL-scoped git auth and auto-clones into <code>/workspace/&lt;repo&gt;</code>.
+        Register repositories once at the Road Project level and administer their optional <strong>AES-256-GCM encrypted Fine-Grained GitHub Tokens (FGT)</strong> — both R/W and RO tokens are optional (reference-only repos need only an RO token). Assign repos to individual crews from each Crew card's <strong>📦 Repos</strong> button.
       </div>
       <div id="rpr-status" class="nw-status" role="status"></div>
       <div id="rpr-list" style="display:flex;flex-direction:column;gap:10px"></div>
@@ -4020,10 +4020,10 @@ function renderDashboardHtml(env) {
         </label>
 
         <div id="rpr-fgt-guide" style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:11.5px;color:#c9d1d9;line-height:1.45">
-          <div style="font-weight:700;color:#79c0ff">🔑 GitHub Fine-Grained Token (FGT) Setup Guide</div>
+          <div style="font-weight:700;color:#79c0ff">🔑 GitHub Fine-Grained Token (FGT) Setup Guide <span style="font-weight:400;color:#8b949e">(both R/W and RO are optional — add only what this repo needs)</span></div>
           <div style="display:flex;flex-direction:column;gap:4px">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <strong style="color:#f0f6fc">1. Target (R/W) Token Name:</strong>
+              <strong style="color:#f0f6fc">1. Target (R/W) Token Name <span style="color:#8b949e;font-weight:500">(optional — for read/write Target seats)</span>:</strong>
               <code id="rpr-rw-name-preview" style="color:#7ee787;background:#161b22;padding:2px 6px;border-radius:4px">ccw-proj-repo-rw</code>
               <button type="button" id="rpr-copy-rw-name" style="padding:2px 7px;font-size:11px">📋 Copy Name</button>
             </div>
@@ -4033,24 +4033,24 @@ function renderDashboardHtml(env) {
           </div>
           <div style="display:flex;flex-direction:column;gap:4px;padding-top:6px;border-top:1px solid #21262d">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <strong style="color:#f0f6fc">2. Reference (RO) Token Name <span style="color:#fcd34d;font-weight:600">(optional, encouraged)</span>:</strong>
+              <strong style="color:#f0f6fc">2. Reference (RO) Token Name <span style="color:#fcd34d;font-weight:600">(optional, encouraged — sufficient alone for ref repos)</span>:</strong>
               <code id="rpr-ro-name-preview" style="color:#93c5fd;background:#161b22;padding:2px 6px;border-radius:4px">ccw-proj-repo-ro</code>
               <button type="button" id="rpr-copy-ro-name" style="padding:2px 7px;font-size:11px">📋 Copy Name</button>
             </div>
             <div style="color:#8b949e;padding-left:12px">
-              Create a second FGT with the RO name scoped to <code id="rpr-full-preview-ro">owner/repo</code> with <strong>Repository permissions:</strong> <code>Contents: Read-only</code> only. Enforces true read-only at GitHub (in addition to the container's local push guard) for Crews holding a Reference seat.
+              Create an FGT with the RO name scoped to <code id="rpr-full-preview-ro">owner/repo</code> with <strong>Repository permissions:</strong> <code>Contents: Read-only</code> only. Enforces true read-only at GitHub (in addition to the container's local push guard) for Crews holding a Reference seat.
             </div>
           </div>
         </div>
 
         <div class="form-grid">
           <div class="field">
-            <label for="rpr-rw-token">Target FGT (R/W) — write-only, encrypted at rest</label>
-            <input id="rpr-rw-token" name="rwToken" type="password" placeholder="github_pat_... (optional if using /github-auth)" autocomplete="off" />
+            <label for="rpr-rw-token">Target FGT (R/W — optional, write-only)</label>
+            <input id="rpr-rw-token" name="rwToken" type="password" placeholder="github_pat_... (skip for ref-only repos or /github-auth)" autocomplete="off" />
           </div>
           <div class="field">
             <label for="rpr-ro-token">Reference FGT (RO — optional, encouraged)</label>
-            <input id="rpr-ro-token" name="roToken" type="password" placeholder="github_pat_... (recommended for Reference seats)" autocomplete="off" />
+            <input id="rpr-ro-token" name="roToken" type="password" placeholder="github_pat_... (sufficient alone for reference repos)" autocomplete="off" />
           </div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px">
@@ -4058,6 +4058,28 @@ function renderDashboardHtml(env) {
           <button type="submit" id="rpr-add-submit" class="primary">➕ Add Repo to Project</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Crew-Level Repo Assignment Modal (assign Road Project repos to a specific Crew) -->
+  <div id="crew-repos-modal" class="modal-backdrop">
+    <div class="modal" style="max-width:740px;max-height:90vh;overflow-y:auto">
+      <div class="modal-head">
+        <h2 id="cr-title">📦 Assign Repos</h2>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button type="button" id="cr-manage-project-btn" style="padding:4px 10px;font-size:11.5px">⚙️ Manage Project Repos</button>
+          <button type="button" data-close-modal="crew-repos-modal">✕</button>
+        </div>
+      </div>
+      <div id="cr-subtitle" style="font-size:12px;color:#8b949e;line-height:1.45">
+        Assign Road Project repositories to this Crew as <strong>🛠️ Target (R/W)</strong> or <strong>📖 Reference (RO)</strong>. Saving pushes the matching project FGT over the private tunnel, configures URL-scoped git auth, and clones missing repos into <code>/workspace/&lt;repo&gt;</code>.
+      </div>
+      <div id="cr-status" class="nw-status" role="status"></div>
+      <div id="cr-list" style="display:flex;flex-direction:column;gap:8px"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px solid #21262d">
+        <button type="button" id="cr-sync-all-btn">🔄 Sync All Attached</button>
+        <button type="button" data-close-modal="crew-repos-modal">Close</button>
+      </div>
     </div>
   </div>
 
@@ -5261,7 +5283,7 @@ function renderDashboardHtml(env) {
               '<div class="card-sec-label">Controls / Docs</div>' +
               '<div class="actions-row">' +
                 (w.urls.secrets ? '<a class="btn" href="' + esc(w.urls.secrets) + '" target="_blank" rel="noopener noreferrer" data-tip="Open password-masked /tooling-secrets form (dev/CLI tooling keys only; zero restart).">🔑 Secrets</a>' : '') +
-                (w.projectSlug ? '<button type="button" data-rp-repos="' + esc(w.projectSlug) + '" data-tip="Manage Target & Reference repos and FGT credentials for ' + esc(w.projectSlug) + '.">📦 Repos</button>' : '') +
+                (w.projectSlug ? '<button type="button" data-crew-repos="' + esc(w.slug) + '" data-crew-project="' + esc(w.projectSlug) + '" data-tip="Assign Target (R/W) or Reference (RO) repos from ' + esc(w.projectSlug) + ' to ' + esc(w.slug) + '.">📦 Repos</button>' : '') +
                 (attachedRepos.length > 0 ? '<button type="button" data-sync-crew-repos="' + esc(w.slug) + '" data-tip="Push encrypted repo FGTs, configure URL-scoped git auth, and auto-clone missing repos into /workspace/<repo> on ' + esc(w.slug) + '.">🔄 Sync Repos</button>' : '') +
                 prioSelectHtml +
               '</div>' +
@@ -5515,6 +5537,12 @@ function renderDashboardHtml(env) {
       const rpReposBtn = e.target.closest('button[data-rp-repos]');
       if (rpReposBtn) {
         openRpReposModal(rpReposBtn.dataset.rpRepos);
+        return;
+      }
+
+      const crewReposBtn = e.target.closest('button[data-crew-repos]');
+      if (crewReposBtn) {
+        openCrewReposModal(crewReposBtn.dataset.crewRepos, crewReposBtn.dataset.crewProject || '');
         return;
       }
 
@@ -6172,7 +6200,10 @@ function renderDashboardHtml(env) {
           return;
         }
         nwReposList.innerHTML = repos.map((r) => {
-          const tokHint = (r.hasRwToken ? '🔑 R/W' : '') + (r.hasRwToken && r.hasRoToken ? ' · ' : '') + (r.hasRoToken ? '🔒 RO' : '') || 'uses /github-auth';
+          const roOnly = r.hasRoToken && !r.hasRwToken;
+          const tokHint = roOnly
+            ? '🔒 RO FGT only (Reference recommended)'
+            : ((r.hasRwToken ? '🔑 R/W' : '') + (r.hasRwToken && r.hasRoToken ? ' · ' : '') + (r.hasRoToken ? '🔒 RO' : '') || 'uses /github-auth');
           return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 8px;background:#0d1117;border:1px solid #30363d;border-radius:6px">'
             + '<div style="min-width:0;flex:1">'
               + '<div style="font-size:12px;font-weight:600;color:#e6edf3">' + esc(r.full_name) + '</div>'
@@ -6180,8 +6211,9 @@ function renderDashboardHtml(env) {
             + '</div>'
             + '<select data-nw-repo-role="' + esc(r.id) + '" style="width:auto;padding:4px 8px;font-size:11.5px">'
               + '<option value="">Off (do not attach)</option>'
-              + '<option value="target">🛠️ Target (R/W)</option>'
-              + '<option value="reference">📖 Reference (RO)</option>'
+              + (roOnly
+                ? '<option value="reference">📖 Reference (RO) — recommended</option><option value="target">🛠️ Target (R/W — uses /github-auth)</option>'
+                : '<option value="target">🛠️ Target (R/W)</option><option value="reference">📖 Reference (RO)</option>')
             + '</select>'
           + '</div>';
         }).join('');
@@ -7361,44 +7393,40 @@ function renderDashboardHtml(env) {
     function renderRpReposList() {
       if (!rprList) return;
       if (!Array.isArray(activeReposCache) || activeReposCache.length === 0) {
-        rprList.innerHTML = '<div style="padding:12px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px;text-align:center">No Target or Reference repos registered on <strong>' + esc(activeReposProjectSlug) + '</strong> yet. Add one below.</div>';
+        rprList.innerHTML = '<div style="padding:12px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px;text-align:center">No repositories registered on <strong>' + esc(activeReposProjectSlug) + '</strong> yet. Add one below.</div>';
         return;
       }
-      const crewSlugs = getProjectCrewSlugs(activeReposProjectSlug);
       rprList.innerHTML = activeReposCache.map((r) => {
         const seats = Array.isArray(r.seats) ? r.seats : [];
-        const seatByCrew = new Map(seats.map((s) => [s.crew_slug, s]));
         const targetCount = seats.filter((s) => s.role === 'target').length;
         const sharedWarn = targetCount > 1
-          ? '<span style="font-size:11px;padding:2px 7px;border-radius:999px;background:#451a03;border:1px solid #d97706;color:#fcd34d">⚠ Shared Target (' + targetCount + ' crews) — use crew/&lt;slug&gt;/* branches</span>'
+          ? '<span style="font-size:11px;padding:2px 7px;border-radius:999px;background:#451a03;border:1px solid #d97706;color:#fcd34d">⚠ Shared Target (' + targetCount + ' crews)</span>'
           : '';
-        const rwBadge = r.hasRwToken
-          ? '<span class="badge ok" data-tip="Encrypted R/W FGT stored (' + esc(r.rwTokenName || r.suggestedRwTokenName) + ')">🔑 R/W FGT: ' + esc(r.rwTokenName || r.suggestedRwTokenName) + '</span>'
-          : '<span class="badge muted" data-tip="No project R/W FGT set — Target crews will fall back to /github-auth">○ No R/W FGT</span>';
-        const roBadge = r.hasRoToken
-          ? '<span class="badge blue" data-tip="Encrypted RO FGT stored (' + esc(r.roTokenName || r.suggestedRoTokenName) + ')">🔒 RO FGT: ' + esc(r.roTokenName || r.suggestedRoTokenName) + '</span>'
-          : '<span class="badge warn" data-tip="Optional but encouraged for Reference seats to enforce read-only at GitHub">○ No RO FGT (optional)</span>';
+        const roOnly = r.hasRoToken && !r.hasRwToken;
+        const tokenBadgesHtml = roOnly
+          ? '<span class="badge blue" data-tip="Encrypted RO FGT stored (' + esc(r.roTokenName || r.suggestedRoTokenName) + ') — Reference-only repo">🔒 RO Only: ' + esc(r.roTokenName || r.suggestedRoTokenName) + '</span>'
+          : (
+              (r.hasRwToken
+                ? '<span class="badge ok" data-tip="Encrypted R/W FGT stored (' + esc(r.rwTokenName || r.suggestedRwTokenName) + ')">🔑 R/W: ' + esc(r.rwTokenName || r.suggestedRwTokenName) + '</span>'
+                : '<span class="badge muted" data-tip="No R/W FGT stored (optional — needed only for Target seats if not using /github-auth)">○ R/W (optional)</span>')
+              + (r.hasRoToken
+                ? '<span class="badge blue" data-tip="Encrypted RO FGT stored (' + esc(r.roTokenName || r.suggestedRoTokenName) + ')">🔒 RO: ' + esc(r.roTokenName || r.suggestedRoTokenName) + '</span>'
+                : '<span class="badge muted" data-tip="No RO FGT stored (optional, encouraged for Reference seats)">○ RO (optional)</span>')
+            );
 
-        const seatRowsHtml = crewSlugs.length === 0
-          ? '<div style="font-size:11.5px;color:#8b949e">No crews in this Road Project yet — provision a crew via 🛠️ + Crew to assign seats.</div>'
-          : crewSlugs.map((cSlug) => {
-              const s = seatByCrew.get(cSlug) || null;
-              const curRole = s ? s.role : '';
-              const syncTag = s && s.last_sync_status
-                ? ('<span style="font-size:11px;color:' + ((s.last_sync_status === 'cloned' || s.last_sync_status === 'present') ? '#7ee787' : '#fcd34d') + '">' + esc(s.last_sync_status) + '</span>')
-                : '';
-              return '<div data-seat-row="' + esc(r.id) + ':' + esc(cSlug) + '" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;background:#161b22;border:1px solid #21262d;border-radius:6px">'
-                + '<strong style="font-size:12px;color:#e6edf3;min-width:110px">🛠️ ' + esc(cSlug) + '</strong>'
-                + '<select data-seat-role="' + esc(r.id) + ':' + esc(cSlug) + '" style="width:auto;padding:4px 7px;font-size:11.5px">'
-                  + '<option value=""' + (!curRole ? ' selected' : '') + '>Off</option>'
-                  + '<option value="target"' + (curRole === 'target' ? ' selected' : '') + '>🛠️ Target (R/W)</option>'
-                  + '<option value="reference"' + (curRole === 'reference' ? ' selected' : '') + '>📖 Reference (RO)</option>'
-                + '</select>'
-                + '<input type="text" data-seat-scope="' + esc(r.id) + ':' + esc(cSlug) + '" value="' + esc(s?.scope_paths || '') + '" placeholder="scope (e.g. apps/web/**)" style="flex:1;min-width:130px;padding:4px 7px;font-size:11.5px" />'
-                + '<input type="text" data-seat-branch="' + esc(r.id) + ':' + esc(cSlug) + '" value="' + esc(s?.branch_prefix || '') + '" placeholder="branch prefix (e.g. crew/' + esc(cSlug) + '/)" style="width:155px;padding:4px 7px;font-size:11.5px" />'
-                + '<button type="button" data-save-seat-repo="' + esc(r.id) + '" data-save-seat-crew="' + esc(cSlug) + '" class="primary" style="padding:4px 9px;font-size:11.5px">Save &amp; Sync</button>'
-                + syncTag
-              + '</div>';
+        const seatPillsHtml = seats.length === 0
+          ? '<span style="font-size:11.5px;color:#8b949e">No crews assigned yet — assign from any Crew card&#39;s <strong>📦 Repos</strong> button.</span>'
+          : seats.map((s) => {
+              const isRef = s.role === 'reference';
+              const pillStyle = isRef
+                ? 'background:#0c1d36;border:1px solid #1f6feb88;color:#93c5fd'
+                : 'background:#052e16;border:1px solid #2ea04388;color:#7ee787';
+              const icon = isRef ? '📖' : '🛠️';
+              const roleTxt = isRef ? 'Reference' : 'Target';
+              const extra = (s.scope_paths ? (' · ' + s.scope_paths) : '') + (s.branch_prefix ? (' · ' + s.branch_prefix + '*') : '');
+              return '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:2px 8px;border-radius:999px;' + pillStyle + '">'
+                + icon + ' <strong>' + esc(s.crew_slug) + '</strong> (' + roleTxt + esc(extra) + ')'
+              + '</span>';
             }).join('');
 
         return '<div style="padding:11px 12px;border-radius:9px;background:#0d1117;border:1px solid #30363d;display:flex;flex-direction:column;gap:8px">'
@@ -7410,31 +7438,36 @@ function renderDashboardHtml(env) {
                 + sharedWarn
               + '</div>'
               + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'
-                + rwBadge
-                + roBadge
+                + tokenBadgesHtml
               + '</div>'
             + '</div>'
             + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
-              + '<button type="button" data-toggle-rotate-repo="' + esc(r.id) + '" style="padding:4px 9px;font-size:11.5px">🔑 Rotate FGTs</button>'
+              + '<button type="button" data-toggle-rotate-repo="' + esc(r.id) + '" style="padding:4px 9px;font-size:11.5px">🔑 Tokens</button>'
               + '<button type="button" data-delete-repo="' + esc(r.id) + '" data-delete-repo-name="' + esc(r.full_name) + '" style="padding:4px 9px;font-size:11.5px;border-color:#991b1b;color:#fca5a5">🗑️ Remove</button>'
             + '</div>'
           + '</div>'
           + '<div id="rpr-rotate-' + esc(r.id) + '" style="display:none;padding:9px 10px;background:#161b22;border:1px solid #30363d;border-radius:7px;flex-direction:column;gap:8px">'
             + '<div style="font-size:11.5px;color:#c9d1d9;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">'
-              + '<span>Update encrypted FGTs &amp; auto-push to all attached crews · Suggested names: <code>' + esc(r.suggestedRwTokenName) + '</code> / <code>' + esc(r.suggestedRoTokenName) + '</code></span>'
+              + '<span>Set, rotate, or clear optional FGTs &amp; auto-push to assigned crews · Names: <code>' + esc(r.suggestedRwTokenName) + '</code> / <code>' + esc(r.suggestedRoTokenName) + '</code></span>'
               + '<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" style="color:#79c0ff">↗ GitHub New FGT</a>'
             + '</div>'
             + '<div class="form-grid">'
-              + '<input type="password" data-rot-rw="' + esc(r.id) + '" placeholder="New Target FGT (R/W) — leave blank to keep current" autocomplete="off" />'
-              + '<input type="password" data-rot-ro="' + esc(r.id) + '" placeholder="New Reference FGT (RO) — leave blank to keep current" autocomplete="off" />'
+              + '<div class="field" style="gap:4px">'
+                + '<input type="password" data-rot-rw="' + esc(r.id) + '" placeholder="New Target FGT (R/W — optional)" autocomplete="off" />'
+                + (r.hasRwToken ? '<label style="display:flex;align-items:center;gap:6px;font-size:11px;color:#fca5a5;cursor:pointer"><input type="checkbox" data-clear-rw="' + esc(r.id) + '" style="width:auto;margin:0" /> Clear stored R/W FGT</label>' : '')
+              + '</div>'
+              + '<div class="field" style="gap:4px">'
+                + '<input type="password" data-rot-ro="' + esc(r.id) + '" placeholder="New Reference FGT (RO — optional)" autocomplete="off" />'
+                + (r.hasRoToken ? '<label style="display:flex;align-items:center;gap:6px;font-size:11px;color:#fca5a5;cursor:pointer"><input type="checkbox" data-clear-ro="' + esc(r.id) + '" style="width:auto;margin:0" /> Clear stored RO FGT</label>' : '')
+              + '</div>'
             + '</div>'
             + '<div style="display:flex;justify-content:flex-end;gap:6px">'
               + '<button type="button" data-apply-rotate-repo="' + esc(r.id) + '" class="primary" style="padding:4px 10px;font-size:11.5px">Save &amp; Sync to Crews</button>'
             + '</div>'
           + '</div>'
-          + '<div style="display:flex;flex-direction:column;gap:5px">'
-            + '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#8b949e">Crew Seats (Target R/W vs Reference RO → /workspace/' + esc(r.repo_name) + ')</div>'
-            + seatRowsHtml
+          + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:2px">'
+            + '<span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#8b949e">Assigned Crews:</span>'
+            + seatPillsHtml
           + '</div>'
         + '</div>';
       }).join('');
@@ -7461,7 +7494,7 @@ function renderDashboardHtml(env) {
     async function openRpReposModal(slug) {
       if (!rpReposModal) return;
       activeReposProjectSlug = slug;
-      if (rprTitle) rprTitle.textContent = '📦 Repos — ' + slug;
+      if (rprTitle) rprTitle.textContent = '📦 Project Repos & Tokens — ' + slug;
       setRprStatus('', '');
       if (rprAddForm) rprAddForm.reset();
       if (rprBranchInput) rprBranchInput.value = 'main';
@@ -7509,7 +7542,7 @@ function renderDashboardHtml(env) {
           if (rprRoTokenInput) rprRoTokenInput.value = '';
           if (rprCreateGh) rprCreateGh.checked = false;
           updateRprFgtGuide();
-          setRprStatus('ok', '✓ Registered ' + (data.repo?.full_name || info.fullName) + ' on "' + activeReposProjectSlug + '". Assign Crew seats above!');
+          setRprStatus('ok', '✓ Registered ' + (data.repo?.full_name || info.fullName) + ' on "' + activeReposProjectSlug + '". Assign it to Crews using the 📦 Repos button on any Crew card.');
           await loadRpRepos(activeReposProjectSlug);
           await loadFleet(true);
         } finally {
@@ -7532,23 +7565,25 @@ function renderDashboardHtml(env) {
           const repoId = applyRot.dataset.applyRotateRepo;
           const rwInp = rprList.querySelector('input[data-rot-rw="' + repoId + '"]');
           const roInp = rprList.querySelector('input[data-rot-ro="' + repoId + '"]');
+          const clearRw = Boolean(rprList.querySelector('input[data-clear-rw="' + repoId + '"]')?.checked);
+          const clearRo = Boolean(rprList.querySelector('input[data-clear-ro="' + repoId + '"]')?.checked);
           const rwToken = (rwInp?.value || '').trim();
           const roToken = (roInp?.value || '').trim();
-          if (!rwToken && !roToken) {
-            setRprStatus('err', 'Paste a new R/W and/or RO FGT to rotate.');
+          if (!rwToken && !roToken && !clearRw && !clearRo) {
+            setRprStatus('err', 'Paste a new R/W and/or RO FGT, or check Clear to remove a stored token.');
             return;
           }
           applyRot.disabled = true;
-          setRprStatus('info', 'Encrypting rotated FGT(s) and syncing to attached crews...');
+          setRprStatus('info', 'Updating encrypted FGT(s) and syncing to assigned crews...');
           try {
             const res = await fetch('/api/projects/' + encodeURIComponent(activeReposProjectSlug) + '/repos/' + encodeURIComponent(repoId), {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-              body: JSON.stringify({ rwToken, roToken, syncAttachedCrews: true }),
+              body: JSON.stringify({ rwToken, roToken, clearRwToken: clearRw, clearRoToken: clearRo, syncAttachedCrews: true }),
             });
             const data = await res.json().catch(() => ({ ok: false }));
             if (!res.ok || !data.ok) {
-              setRprStatus('err', data.error || 'Failed to rotate FGTs');
+              setRprStatus('err', data.error || 'Failed to update FGTs');
             } else {
               if (rwInp) rwInp.value = '';
               if (roInp) roInp.value = '';
@@ -7567,7 +7602,7 @@ function renderDashboardHtml(env) {
         if (delBtn) {
           const repoId = delBtn.dataset.deleteRepo;
           const repoName = delBtn.dataset.deleteRepoName || repoId;
-          if (!confirm('Remove ' + repoName + ' from "' + activeReposProjectSlug + '" and revoke its FGT from all attached crews?')) return;
+          if (!confirm('Remove ' + repoName + ' from "' + activeReposProjectSlug + '" and revoke its FGT from all assigned crews?')) return;
           delBtn.disabled = true;
           setRprStatus('info', 'Removing ' + repoName + ' and revoking crew tokens...');
           try {
@@ -7579,64 +7614,210 @@ function renderDashboardHtml(env) {
             if (!res.ok || !data.ok) {
               setRprStatus('err', data.error || 'Failed to delete repository');
             } else {
-              setRprStatus('ok', '✓ Removed ' + repoName + ' and revoked its credentials from attached crews.');
+              setRprStatus('ok', '✓ Removed ' + repoName + ' and revoked its credentials from assigned crews.');
               await loadRpRepos(activeReposProjectSlug);
               await loadFleet(true);
             }
           } finally {
             delBtn.disabled = false;
           }
+        }
+      });
+    }
+
+    // Crew-Level Repo Assignment Modal (focused strictly on assigning Road Project repos to ONE Crew)
+    const crewReposModal = document.getElementById('crew-repos-modal');
+    const crTitle = document.getElementById('cr-title');
+    const crSubtitle = document.getElementById('cr-subtitle');
+    const crStatus = document.getElementById('cr-status');
+    const crList = document.getElementById('cr-list');
+    const crManageProjectBtn = document.getElementById('cr-manage-project-btn');
+    const crSyncAllBtn = document.getElementById('cr-sync-all-btn');
+    let activeCrewReposSlug = '';
+    let activeCrewReposProjectSlug = '';
+    let activeCrewProjectReposCache = [];
+
+    function setCrStatus(cls, text) {
+      if (!crStatus) return;
+      crStatus.className = cls ? ('nw-status ' + cls) : 'nw-status';
+      crStatus.textContent = text || '';
+    }
+
+    function renderCrewReposList() {
+      if (!crList) return;
+      if (!Array.isArray(activeCrewProjectReposCache) || activeCrewProjectReposCache.length === 0) {
+        crList.innerHTML = '<div style="padding:14px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px;text-align:center">No repositories registered on Road Project <strong>' + esc(activeCrewReposProjectSlug) + '</strong> yet.<br><button type="button" id="cr-empty-open-proj" class="primary" style="margin-top:8px;padding:5px 11px;font-size:12px">⚙️ Add Repos to ' + esc(activeCrewReposProjectSlug) + '</button></div>';
+        const emptyBtn = document.getElementById('cr-empty-open-proj');
+        if (emptyBtn) {
+          emptyBtn.addEventListener('click', () => {
+            if (crewReposModal) crewReposModal.classList.remove('open');
+            openRpReposModal(activeCrewReposProjectSlug);
+          });
+        }
+        return;
+      }
+      crList.innerHTML = activeCrewProjectReposCache.map((r) => {
+        const seats = Array.isArray(r.seats) ? r.seats : [];
+        const mySeat = seats.find((s) => s.crew_slug === activeCrewReposSlug) || null;
+        const otherTargets = seats.filter((s) => s.role === 'target' && s.crew_slug !== activeCrewReposSlug);
+        const curRole = mySeat ? mySeat.role : '';
+        const roOnly = r.hasRoToken && !r.hasRwToken;
+        const tokBadges = roOnly
+          ? '<span class="badge blue" style="font-size:10.5px">🔒 RO FGT only — Reference recommended</span>'
+          : (
+              (r.hasRwToken ? '<span class="badge ok" style="font-size:10.5px">🔑 R/W FGT</span>' : '')
+              + (r.hasRoToken ? '<span class="badge blue" style="font-size:10.5px">🔒 RO FGT</span>' : '')
+              + (!r.hasRwToken && !r.hasRoToken ? '<span class="badge muted" style="font-size:10.5px">Uses /github-auth</span>' : '')
+            );
+        const sharedHint = otherTargets.length > 0
+          ? '<span style="font-size:11px;color:#fcd34d">⚠ Also Target on ' + esc(otherTargets.map((o) => o.crew_slug).join(', ')) + ' — branch prefix auto-defaults to <code>crew/' + esc(activeCrewReposSlug) + '/</code></span>'
+          : '';
+        const syncBadge = mySeat && mySeat.last_sync_status
+          ? ('<span style="font-size:11px;color:' + ((mySeat.last_sync_status === 'cloned' || mySeat.last_sync_status === 'present') ? '#7ee787' : '#fcd34d') + '">' + esc(mySeat.last_sync_status) + (mySeat.last_sync_error ? (' · ' + esc(mySeat.last_sync_error)) : '') + '</span>')
+          : '';
+
+        return '<div style="padding:10px 12px;border-radius:9px;background:#0d1117;border:1px solid ' + (curRole ? (curRole === 'reference' ? '#1f6feb88' : '#2ea04388') : '#30363d') + ';display:flex;flex-direction:column;gap:7px">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
+            + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'
+              + '<a href="' + esc(r.html_url) + '" target="_blank" rel="noopener noreferrer" style="font-size:13px;font-weight:700;color:#79c0ff;text-decoration:none">📦 ' + esc(r.full_name) + '</a>'
+              + '<span class="pill" style="font-size:10.5px">/workspace/' + esc(r.repo_name) + '</span>'
+              + tokBadges
+            + '</div>'
+            + syncBadge
+          + '</div>'
+          + (sharedHint ? '<div>' + sharedHint + '</div>' : '')
+          + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'
+            + '<select data-cr-role="' + esc(r.id) + '" style="width:auto;padding:5px 8px;font-size:12px">'
+              + '<option value=""' + (!curRole ? ' selected' : '') + '>Off (not assigned)</option>'
+              + (roOnly
+                ? '<option value="reference"' + (curRole === 'reference' ? ' selected' : '') + '>📖 Reference (RO) — recommended</option>'
+                  + '<option value="target"' + (curRole === 'target' ? ' selected' : '') + '>🛠️ Target (R/W — uses /github-auth)</option>'
+                : '<option value="target"' + (curRole === 'target' ? ' selected' : '') + '>🛠️ Target (R/W)</option>'
+                  + '<option value="reference"' + (curRole === 'reference' ? ' selected' : '') + '>📖 Reference (RO)</option>')
+            + '</select>'
+            + '<input type="text" data-cr-scope="' + esc(r.id) + '" value="' + esc(mySeat?.scope_paths || '') + '" placeholder="scope paths (e.g. apps/web/**)" style="flex:1;min-width:140px;padding:5px 8px;font-size:12px" />'
+            + '<input type="text" data-cr-branch="' + esc(r.id) + '" value="' + esc(mySeat?.branch_prefix || '') + '" placeholder="branch prefix (e.g. crew/' + esc(activeCrewReposSlug) + '/)" style="width:165px;padding:5px 8px;font-size:12px" />'
+            + '<button type="button" data-cr-save="' + esc(r.id) + '" class="primary" style="padding:5px 10px;font-size:12px">Save &amp; Sync</button>'
+          + '</div>'
+        + '</div>';
+      }).join('');
+    }
+
+    async function loadCrewReposModalData() {
+      if (!activeCrewReposProjectSlug) return;
+      try {
+        const res = await fetch('/api/projects/' + encodeURIComponent(activeCrewReposProjectSlug) + '/repos', {
+          headers: { 'X-Requested-With': 'fetch' },
+        });
+        const data = await res.json().catch(() => ({ ok: false }));
+        if (!res.ok || !data.ok) {
+          setCrStatus('err', data.error || 'Failed to load Road Project repositories');
           return;
         }
+        activeCrewProjectReposCache = Array.isArray(data.repos) ? data.repos : [];
+        renderCrewReposList();
+      } catch (err) {
+        setCrStatus('err', 'Failed to load repos: ' + (err?.message || err));
+      }
+    }
 
-        const saveSeatBtn = e.target.closest('button[data-save-seat-repo]');
-        if (saveSeatBtn) {
-          const repoId = saveSeatBtn.dataset.saveSeatRepo;
-          const crewSlug = saveSeatBtn.dataset.saveSeatCrew;
-          const key = repoId + ':' + crewSlug;
-          const role = (rprList.querySelector('select[data-seat-role="' + key + '"]')?.value || '').trim();
-          const scopePaths = (rprList.querySelector('input[data-seat-scope="' + key + '"]')?.value || '').trim();
-          const branchPrefix = (rprList.querySelector('input[data-seat-branch="' + key + '"]')?.value || '').trim();
-          saveSeatBtn.disabled = true;
-          try {
-            if (!role) {
-              setRprStatus('info', 'Detaching seat from ' + crewSlug + ' & revoking repo FGT...');
-              const res = await fetch('/api/crews/' + encodeURIComponent(crewSlug) + '/repos/' + encodeURIComponent(repoId), {
-                method: 'DELETE',
-                headers: { 'X-Requested-With': 'fetch' },
-              });
-              const data = await res.json().catch(() => ({ ok: false }));
-              if (!res.ok && res.status !== 404) {
-                setRprStatus('err', data.error || 'Failed to detach repo from ' + crewSlug);
+    async function openCrewReposModal(crewSlug, projectSlug) {
+      if (!crewReposModal) return;
+      activeCrewReposSlug = crewSlug;
+      activeCrewReposProjectSlug = projectSlug;
+      if (crTitle) crTitle.textContent = '📦 Assign Repos — ' + crewSlug;
+      if (crSubtitle) {
+        crSubtitle.innerHTML = 'Assign repositories from Road Project <strong>' + esc(projectSlug) + '</strong> to <strong>' + esc(crewSlug) + '</strong> as <strong>🛠️ Target (R/W)</strong> or <strong>📖 Reference (RO)</strong>. Saving pushes the matching FGT, configures URL-scoped git auth, and clones into <code>/workspace/&lt;repo&gt;</code>.';
+      }
+      setCrStatus('', '');
+      if (crList) crList.innerHTML = '<div style="color:#8b949e;font-size:12px">Loading Road Project repositories...</div>';
+      crewReposModal.classList.add('open');
+      await loadCrewReposModalData();
+    }
+
+    if (crewReposModal) {
+      crewReposModal.addEventListener('click', (e) => { if (e.target === crewReposModal) crewReposModal.classList.remove('open'); });
+    }
+    if (crManageProjectBtn) {
+      crManageProjectBtn.addEventListener('click', () => {
+        if (crewReposModal) crewReposModal.classList.remove('open');
+        if (activeCrewReposProjectSlug) openRpReposModal(activeCrewReposProjectSlug);
+      });
+    }
+    if (crSyncAllBtn) {
+      crSyncAllBtn.addEventListener('click', async () => {
+        if (!activeCrewReposSlug) return;
+        crSyncAllBtn.disabled = true;
+        setCrStatus('info', 'Syncing all assigned repos + FGT credentials to ' + activeCrewReposSlug + '...');
+        try {
+          const res = await fetch('/api/crews/' + encodeURIComponent(activeCrewReposSlug) + '/repos/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({ autoClone: true }),
+          });
+          const data = await res.json().catch(() => ({ ok: false }));
+          if (!res.ok || !data.ok) {
+            setCrStatus('err', data.error || 'Sync failed');
+          } else if (data.sync && data.sync.ok) {
+            const cnt = Array.isArray(data.sync.results) ? data.sync.results.length : 0;
+            setCrStatus('ok', '✓ Synced ' + cnt + ' repo(s) to ' + activeCrewReposSlug + '.');
+          } else {
+            setCrStatus('err', 'Crew unreachable: ' + (data.sync?.error || 'offline'));
+          }
+          await loadCrewReposModalData();
+          await loadFleet(true);
+        } finally {
+          crSyncAllBtn.disabled = false;
+        }
+      });
+    }
+    if (crList) {
+      crList.addEventListener('click', async (e) => {
+        const saveBtn = e.target.closest('button[data-cr-save]');
+        if (!saveBtn || !activeCrewReposSlug) return;
+        const repoId = saveBtn.dataset.crSave;
+        const role = (crList.querySelector('select[data-cr-role="' + repoId + '"]')?.value || '').trim();
+        const scopePaths = (crList.querySelector('input[data-cr-scope="' + repoId + '"]')?.value || '').trim();
+        const branchPrefix = (crList.querySelector('input[data-cr-branch="' + repoId + '"]')?.value || '').trim();
+        saveBtn.disabled = true;
+        try {
+          if (!role) {
+            setCrStatus('info', 'Detaching repo from ' + activeCrewReposSlug + ' & revoking its FGT...');
+            const res = await fetch('/api/crews/' + encodeURIComponent(activeCrewReposSlug) + '/repos/' + encodeURIComponent(repoId), {
+              method: 'DELETE',
+              headers: { 'X-Requested-With': 'fetch' },
+            });
+            const data = await res.json().catch(() => ({ ok: false }));
+            if (!res.ok && res.status !== 404) {
+              setCrStatus('err', data.error || 'Failed to detach repo');
+            } else {
+              setCrStatus('ok', '✓ Detached repo from ' + activeCrewReposSlug + ' and revoked its credentials.');
+            }
+          } else {
+            setCrStatus('info', 'Assigning ' + role + ' seat on ' + activeCrewReposSlug + ', pushing FGT & cloning into /workspace/...');
+            const res = await fetch('/api/crews/' + encodeURIComponent(activeCrewReposSlug) + '/repos', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+              body: JSON.stringify({ repoId, role, scopePaths, branchPrefix, syncNow: true, autoClone: true }),
+            });
+            const data = await res.json().catch(() => ({ ok: false }));
+            if (!res.ok || !data.ok) {
+              setCrStatus('err', data.error || 'Failed to assign repo');
+            } else if (data.sync && data.sync.ok) {
+              const firstRes = Array.isArray(data.sync.results) ? data.sync.results[0] : null;
+              if (firstRes && firstRes.status === 'clone_failed') {
+                setCrStatus('err', 'Seat saved & git auth configured, but clone failed: ' + (firstRes.error || 'unknown'));
               } else {
-                setRprStatus('ok', '✓ Detached repo from ' + crewSlug + ' and revoked its credentials.');
+                setCrStatus('ok', '✓ Assigned ' + role + ' seat on ' + activeCrewReposSlug + ' (status: ' + (firstRes?.status || 'synced') + ').');
               }
             } else {
-              setRprStatus('info', 'Saving ' + role + ' seat on ' + crewSlug + ', pushing FGT & cloning into /workspace/...');
-              const res = await fetch('/api/crews/' + encodeURIComponent(crewSlug) + '/repos', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-                body: JSON.stringify({ repoId, role, scopePaths, branchPrefix, syncNow: true, autoClone: true }),
-              });
-              const data = await res.json().catch(() => ({ ok: false }));
-              if (!res.ok || !data.ok) {
-                setRprStatus('err', data.error || 'Failed to save seat on ' + crewSlug);
-              } else if (data.sync && data.sync.ok) {
-                const firstRes = Array.isArray(data.sync.results) ? data.sync.results[0] : null;
-                if (firstRes && firstRes.status === 'clone_failed') {
-                  setRprStatus('err', 'Seat saved & git auth configured on ' + crewSlug + ', but clone failed: ' + (firstRes.error || 'unknown'));
-                } else {
-                  setRprStatus('ok', '✓ Saved ' + role + ' seat on ' + crewSlug + ' (status: ' + (firstRes?.status || 'synced') + ').');
-                }
-              } else {
-                setRprStatus('info', 'Seat saved in D1 for ' + crewSlug + ' (container offline/unreachable — click 🔄 Sync Repos once online).');
-              }
+              setCrStatus('info', 'Seat saved in D1 for ' + activeCrewReposSlug + ' (container offline — click 🔄 Sync All Attached once online).');
             }
-            await loadRpRepos(activeReposProjectSlug);
-            await loadFleet(true);
-          } finally {
-            saveSeatBtn.disabled = false;
           }
+          await loadCrewReposModalData();
+          await loadFleet(true);
+        } finally {
+          saveBtn.disabled = false;
         }
       });
     }
