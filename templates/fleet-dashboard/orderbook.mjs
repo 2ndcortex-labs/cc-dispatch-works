@@ -1213,6 +1213,12 @@ export async function findExistingProjectSlugUsage(db, slug) {
   const clean = String(slug || '').trim().toLowerCase();
   if (!clean) return '';
   try {
+    const sessRow = await db.prepare(
+      "SELECT token FROM standup_sessions WHERE project_slug = ? AND status = 'active' LIMIT 1"
+    ).bind(clean).first();
+    if (sessRow) return `Already reserved by an active Stand-Up session`;
+  } catch {}
+  try {
     const bundleRow = await db.prepare(
       "SELECT id FROM staged_doc_bundles WHERE project_slug = ? AND status != 'discarded' LIMIT 1"
     ).bind(clean).first();
@@ -1248,4 +1254,268 @@ export async function markIdeasIncorporatedForProject(db, projectSlug, refId) {
   } catch {
     return 0;
   }
+}
+
+// =============================================================================
+// Per-Stand-Up Unique Ingestion Sessions (SQLite token -> project_slug lookup)
+// =============================================================================
+
+const VALID_STANDUP_TOKEN_RE = /^su_[a-f0-9]{24,64}$/;
+
+function generateStandupToken() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `su_${hex}`;
+}
+
+function formatStandupSessionRow(row) {
+  if (!row) return null;
+  return {
+    token: row.token,
+    project_slug: row.project_slug,
+    crew_slug: row.crew_slug || '',
+    title: row.title || '',
+    idea_id: row.idea_id || '',
+    status: row.status,
+    post_count: Number(row.post_count || 0),
+    last_bundle_id: row.last_bundle_id || '',
+    created_by: row.created_by || 'operator',
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    last_posted_at: row.last_posted_at || '',
+  };
+}
+
+export async function createStandupSession(db, { projectSlug, crewSlug = '', title = '', ideaId = '', actor = 'operator' } = {}) {
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanProject)) {
+    throw new Error('Invalid project_slug (must be lowercase alphanumeric with hyphens)');
+  }
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  if (cleanCrew && !VALID_SLUG_RE.test(cleanCrew)) {
+    throw new Error('Invalid crew_slug (must be lowercase alphanumeric with hyphens)');
+  }
+  const token = generateStandupToken();
+  const now = new Date().toISOString();
+  await db.prepare(
+    `INSERT INTO standup_sessions (
+       token, project_slug, crew_slug, title, idea_id, status,
+       post_count, last_bundle_id, created_by, created_at, updated_at, last_posted_at
+     ) VALUES (?, ?, ?, ?, ?, 'active', 0, '', ?, ?, ?, '')`
+  ).bind(
+    token,
+    cleanProject,
+    cleanCrew,
+    redactText(String(title || '').trim(), 200),
+    String(ideaId || '').trim().slice(0, 64),
+    String(actor || 'operator').slice(0, 80),
+    now,
+    now,
+  ).run();
+  const row = await db.prepare('SELECT * FROM standup_sessions WHERE token = ?').bind(token).first();
+  return formatStandupSessionRow(row);
+}
+
+export async function getStandupSession(db, rawToken, { includeRevoked = false } = {}) {
+  const token = String(rawToken || '').trim();
+  if (!VALID_STANDUP_TOKEN_RE.test(token)) return null;
+  const sql = includeRevoked
+    ? 'SELECT * FROM standup_sessions WHERE token = ? LIMIT 1'
+    : "SELECT * FROM standup_sessions WHERE token = ? AND status = 'active' LIMIT 1";
+  const row = await db.prepare(sql).bind(token).first();
+  return formatStandupSessionRow(row);
+}
+
+export async function listStandupSessions(db, { projectSlug = '', status = 'active', limit = 50 } = {}) {
+  const clauses = [];
+  const binds = [];
+  if (status && status !== 'all') {
+    clauses.push('status = ?');
+    binds.push(status);
+  }
+  if (projectSlug) {
+    clauses.push('project_slug = ?');
+    binds.push(String(projectSlug).trim().toLowerCase());
+  }
+  const lim = Math.min(Math.max(Number.parseInt(String(limit || '50'), 10) || 50, 1), 100);
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const res = await db.prepare(
+    `SELECT * FROM standup_sessions ${where} ORDER BY updated_at DESC LIMIT ?`
+  ).bind(...binds, lim).all();
+  return (res.results || []).map(formatStandupSessionRow);
+}
+
+export async function recordStandupSessionPost(db, rawToken, { bundleId = '' } = {}) {
+  const token = String(rawToken || '').trim();
+  if (!VALID_STANDUP_TOKEN_RE.test(token)) return null;
+  const now = new Date().toISOString();
+  await db.prepare(
+    `UPDATE standup_sessions
+     SET post_count = post_count + 1, last_bundle_id = ?, last_posted_at = ?, updated_at = ?
+     WHERE token = ? AND status = 'active'`
+  ).bind(String(bundleId || '').slice(0, 80), now, now, token).run();
+  const row = await db.prepare('SELECT * FROM standup_sessions WHERE token = ?').bind(token).first();
+  return formatStandupSessionRow(row);
+}
+
+export async function revokeStandupSession(db, rawToken) {
+  const token = String(rawToken || '').trim();
+  if (!VALID_STANDUP_TOKEN_RE.test(token)) return null;
+  const existing = await db.prepare('SELECT * FROM standup_sessions WHERE token = ?').bind(token).first();
+  if (!existing) return null;
+  const now = new Date().toISOString();
+  await db.prepare(
+    "UPDATE standup_sessions SET status = 'revoked', updated_at = ? WHERE token = ?"
+  ).bind(now, token).run();
+  const row = await db.prepare('SELECT * FROM standup_sessions WHERE token = ?').bind(token).first();
+  return formatStandupSessionRow(row);
+}
+
+/**
+ * Normalize an incoming Stand-Up POST payload (raw Markdown bundle, JSON { bundle / raw_bundle },
+ * or structured JSON { files: [{ path, content }] }) and strictly pin every path inside
+ * `projects/<projectSlug>/`. Throws an error with `.status = 403` on cross-project attempts.
+ */
+export function normalizeStandupPayloadForProject(rawText, contentType, projectSlug, { crewSlug = '' } = {}) {
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanProject)) {
+    const err = new Error('Invalid bound project_slug');
+    err.status = 400;
+    throw err;
+  }
+  const ct = String(contentType || '').toLowerCase();
+  const trimmed = String(rawText || '').trim();
+  if (!trimmed) {
+    const err = new Error('Empty request body');
+    err.status = 400;
+    throw err;
+  }
+
+  let rawBundle = '';
+  let title = '';
+  let parsedCrew = String(crewSlug || '').trim().toLowerCase();
+  let stageOnly = false;
+
+  const looksJson = ct.includes('application/json') || (trimmed.startsWith('{') && trimmed.endsWith('}'));
+  if (looksJson) {
+    let bodyObj;
+    try {
+      bodyObj = JSON.parse(trimmed);
+    } catch {
+      const err = new Error('Invalid JSON request body');
+      err.status = 400;
+      throw err;
+    }
+    if (!bodyObj || typeof bodyObj !== 'object' || Array.isArray(bodyObj)) {
+      const err = new Error('JSON body must be an object');
+      err.status = 400;
+      throw err;
+    }
+    title = String(bodyObj.title || '').trim();
+    if (bodyObj.crew_slug || bodyObj.crewSlug) {
+      parsedCrew = String(bodyObj.crew_slug || bodyObj.crewSlug).trim().toLowerCase();
+    }
+    stageOnly = bodyObj.stage_only === true;
+
+    if (typeof bodyObj.bundle === 'string' && bodyObj.bundle.trim()) {
+      rawBundle = bodyObj.bundle;
+    } else if (typeof bodyObj.raw_bundle === 'string' && bodyObj.raw_bundle.trim()) {
+      rawBundle = bodyObj.raw_bundle;
+    } else if (Array.isArray(bodyObj.files) && bodyObj.files.length > 0) {
+      const lines = [
+        parsedCrew
+          ? `<!-- super-docs-bundle project=${cleanProject} crew=${parsedCrew} -->`
+          : `<!-- super-docs-bundle project=${cleanProject} -->`,
+      ];
+      for (const entry of bodyObj.files) {
+        if (!entry || typeof entry !== 'object') {
+          const err = new Error('Each item in files must be an object with { path, content }');
+          err.status = 400;
+          throw err;
+        }
+        let rel = String(entry.path || entry.filename || entry.name || '').trim().replace(/^\/+/, '');
+        if (!rel) {
+          const err = new Error('Each file entry must include a non-empty path');
+          err.status = 400;
+          throw err;
+        }
+        if (rel.includes('..') || rel.includes('\\') || rel.includes('\0')) {
+          const err = new Error(`Unsafe file path "${rel}"`);
+          err.status = 400;
+          throw err;
+        }
+        // Reject explicit cross-project attempts immediately with 403
+        if (rel.startsWith('projects/')) {
+          const targetProj = rel.split('/')[1] || '';
+          if (targetProj !== cleanProject) {
+            const err = new Error(`Forbidden: stand-up endpoint is pinned strictly to project "${cleanProject}" (got "${targetProj}").`);
+            err.status = 403;
+            throw err;
+          }
+        } else if (rel.startsWith('crews/')) {
+          rel = `projects/${cleanProject}/${rel}`;
+        } else if (!rel.includes('/')) {
+          rel = `projects/${cleanProject}/${rel}`;
+        } else {
+          const err = new Error(`Forbidden or unsupported path "${rel}" for project "${cleanProject}".`);
+          err.status = 403;
+          throw err;
+        }
+        const content = String(entry.content ?? '');
+        lines.push(`=== FILE: ${rel} ===`);
+        lines.push(content.replace(/\r\n/g, '\n').trimEnd());
+        lines.push('');
+      }
+      rawBundle = lines.join('\n');
+    } else {
+      const err = new Error('JSON body must include "bundle", "raw_bundle", or a non-empty "files" array');
+      err.status = 400;
+      throw err;
+    }
+  } else {
+    rawBundle = trimmed;
+  }
+
+  // Also rewrite bare/relative `=== FILE: northstar.md ===` or `=== FILE: crews/... ===` headers inside raw bundles
+  // while rejecting any explicit `projects/<other>/...` path with 403.
+  const rewrittenLines = String(rawBundle).replace(/\r\n/g, '\n').split('\n').map((line) => {
+    const m = line.match(/^===\s*FILE:\s*(.+?)\s*===\s*$/);
+    if (!m) return line;
+    let rel = m[1].trim().replace(/^\/+/, '');
+    if (rel.startsWith('projects/')) {
+      const targetProj = rel.split('/')[1] || '';
+      if (targetProj !== cleanProject) {
+        const err = new Error(`Forbidden: stand-up endpoint is pinned strictly to project "${cleanProject}" (got "${targetProj}").`);
+        err.status = 403;
+        throw err;
+      }
+      return `=== FILE: ${rel} ===`;
+    }
+    if (rel.startsWith('crews/') || !rel.includes('/')) {
+      return `=== FILE: projects/${cleanProject}/${rel} ===`;
+    }
+    return line;
+  });
+  const pinnedRaw = rewrittenLines.join('\n');
+
+  const parsed = parseSuperDocsBundle(pinnedRaw, {
+    fallbackProject: cleanProject,
+    fallbackCrew: parsedCrew,
+  });
+
+  for (const f of parsed.files) {
+    if (!f.path.startsWith(`projects/${cleanProject}/`)) {
+      const err = new Error(`Forbidden: file "${f.path}" is outside bound project "${cleanProject}".`);
+      err.status = 403;
+      throw err;
+    }
+  }
+
+  return {
+    parsed,
+    rawBundle: parsed.normalizedBundle,
+    title,
+    stageOnly,
+  };
 }

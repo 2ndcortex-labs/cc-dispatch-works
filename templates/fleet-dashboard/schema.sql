@@ -117,3 +117,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_ideas_external_ref
 
 CREATE INDEX IF NOT EXISTS idx_ideas_status_time
   ON ideas(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS standup_sessions (
+  token TEXT PRIMARY KEY,
+  project_slug TEXT NOT NULL,
+  crew_slug TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  idea_id TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
+  post_count INTEGER NOT NULL DEFAULT 0,
+  last_bundle_id TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT 'operator',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  last_posted_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_standup_sessions_project
+  ON standup_sessions(project_slug, status, created_at DESC);

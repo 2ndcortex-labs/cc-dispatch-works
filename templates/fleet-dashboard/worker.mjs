@@ -17,21 +17,27 @@ import {
   claimNextWorkOrder,
   clearExternalWaitById,
   createIdea,
+  createStandupSession,
   createWorkOrder,
   findExistingProjectSlugUsage,
   getFleetExternalWaitsSummary,
   getFleetOrderbookSummary,
   getIdeasInboxCount,
   getStagedDocBundle,
+  getStandupSession,
   listExternalWaits,
   listIdeas,
   listProgressUpdates,
   listStagedDocBundles,
+  listStandupSessions,
   listWorkOrders,
   markIdeasIncorporatedForProject,
+  normalizeStandupPayloadForProject,
   parseSuperDocsBundle,
   pruneExpiredRecords,
   recordProgressUpdate,
+  recordStandupSessionPost,
+  revokeStandupSession,
   routeIdeaToNewProject,
   routeIdeaToWorkOrder,
   stageDocBundle,
@@ -243,17 +249,21 @@ async function checkProjectSlugAvailability(env, rawSlug) {
   return { slug, available: true, reason: '' };
 }
 
-function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '' }) {
+function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', standupToken = '' }) {
   const domain = cleanDomain(env.CF_DOMAIN) || 'mytunnels.fyi';
   const importUrl = `https://cc-dispatch-works.${domain}/import`;
+  const postUrl = standupToken ? `https://cc-dispatch-works.${domain}/api/standup/ingest/${standupToken}` : '';
   const cleanTitle = String(title || '').trim();
   const cleanNotes = String(notes || '').trim();
 
   const lines = [
-    'Stand up a new Project in CC Dispatch Works using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed). When I later send "generate bundle", output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.',
+    postUrl
+      ? 'Stand up a new Project in CC Dispatch Works using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed). Whenever docs are ready — and anytime I later ask you to revise or update them — POST the created/updated super-docs-bundle (Content-Type: text/markdown, or JSON {"files":[{"path":"northstar.md","content":"..."}]}) directly to STANDUP_POST_URL below (existing docs are automatically preserved with .r1.md/.r2.md revision suffixes). If your runtime cannot send HTTP POST requests, output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.'
+      : 'Stand up a new Project in CC Dispatch Works using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed). When I later send "generate bundle", output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.',
     '',
     '- Project slug: ' + projectSlug,
-    '- Dispatch import URL: ' + importUrl,
+    ...(postUrl ? ['- STANDUP_POST_URL: ' + postUrl] : []),
+    '- Dispatch import URL (fallback): ' + importUrl,
   ];
   if (cleanTitle) lines.push('- Seed idea: ' + cleanTitle);
   if (cleanNotes) lines.push('- Notes: ' + cleanNotes);
@@ -263,6 +273,8 @@ function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '' })
   const encoded = encodeURIComponent(plainPrompt);
   return {
     project_slug: projectSlug,
+    standupToken,
+    postUrl,
     importUrl,
     plainPrompt,
     geminiPrompt,
@@ -1502,7 +1514,14 @@ function renderSuggestionBoxHtml(env) {
       </form>
       <div id="np-result" style="display:none;flex-direction:column;gap:10px">
         <div id="np-result-msg" class="banner ok show" style="margin:0"></div>
-        <div style="font-size:12px;color:var(--muted)">Launch the Stand-Up interview (voice or typed, phone or desktop) with your idea pre-loaded. When you wrap up and paste the bundle at <strong>/import</strong>, the Project docs will be incorporated automatically:</div>
+        <div style="font-size:12px;color:var(--muted)">Launch the Stand-Up interview (voice or typed, phone or desktop) with your idea and unique post endpoint pre-loaded. Reposts automatically keep prior doc revisions (<code>.r1.md</code>, <code>.r2.md</code>):</div>
+        <div id="np-post-url-wrap" style="display:none;flex-direction:column;gap:4px">
+          <div style="font-size:11px;color:var(--muted);font-weight:600">Unique Stand-Up POST URL (scoped to this project only):</div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <input id="np-post-url" type="text" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:11.5px" />
+            <button type="button" id="np-copy-url-btn" class="subtle">Copy URL</button>
+          </div>
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" id="np-gemini-btn" class="primary">🎙️ Copy &amp; Open Gemini</button>
           <a id="np-claude-link" class="btn" href="#" target="_blank" rel="noopener noreferrer">Open in Claude ↗</a>
@@ -1635,6 +1654,17 @@ function renderSuggestionBoxHtml(env) {
       } catch {}
     });
 
+    document.getElementById('np-copy-url-btn').addEventListener('click', async () => {
+      if (!lastStandupLaunch?.postUrl) return;
+      const btn = document.getElementById('np-copy-url-btn');
+      try {
+        await navigator.clipboard.writeText(lastStandupLaunch.postUrl);
+        const orig = btn.textContent;
+        btn.textContent = '✓ Copied';
+        setTimeout(() => { btn.textContent = orig; }, 1600);
+      } catch {}
+    });
+
     npForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!activeNewProjectIdea) return;
@@ -1657,6 +1687,14 @@ function renderSuggestionBoxHtml(env) {
         npForm.style.display = 'none';
         npResult.style.display = 'flex';
         npResultMsg.textContent = '✓ Reserved "' + data.project_slug + '" and routed ' + activeNewProjectIdea.id + ' to Stand-Up.';
+        const urlWrap = document.getElementById('np-post-url-wrap');
+        const urlInput = document.getElementById('np-post-url');
+        if (data.postUrl) {
+          urlInput.value = data.postUrl;
+          urlWrap.style.display = 'flex';
+        } else {
+          urlWrap.style.display = 'none';
+        }
         npPromptBox.textContent = data.geminiPrompt || '';
         npClaudeLink.href = data.claudeUrl || 'https://claude.ai/new';
         npChatgptLink.href = data.chatgptUrl || 'https://chatgpt.com/';
@@ -2682,7 +2720,14 @@ function renderDashboardHtml(env) {
       </form>
       <div id="dnp-result" style="display:none;flex-direction:column;gap:10px">
         <div id="dnp-result-msg" style="padding:9px 12px;border-radius:8px;background:#052e16;border:1px solid #16a34a;color:#bbf7d0;font-size:13px"></div>
-        <div style="font-size:12px;color:var(--muted)">Launch the Stand-Up interview (voice or typed, phone or desktop) with your idea pre-loaded. When you finish and paste the bundle at <strong>/import</strong>, the Project docs are incorporated automatically:</div>
+        <div style="font-size:12px;color:var(--muted)">Launch the Stand-Up interview (voice or typed, phone or desktop) with your idea and unique post endpoint pre-loaded. Reposts automatically keep prior doc revisions (<code>.r1.md</code>, <code>.r2.md</code>):</div>
+        <div id="dnp-post-url-wrap" style="display:none;flex-direction:column;gap:4px">
+          <div style="font-size:11px;color:var(--muted);font-weight:600">Unique Stand-Up POST URL (scoped to this project only):</div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <input id="dnp-post-url" type="text" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:11.5px" />
+            <button type="button" id="dnp-copy-url-btn">Copy URL</button>
+          </div>
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" id="dnp-gemini-btn" class="primary">🎙️ Copy &amp; Open Gemini</button>
           <a id="dnp-claude-link" href="#" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;padding:7px 12px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:13px;font-weight:600">Open in Claude ↗</a>
@@ -4749,12 +4794,30 @@ function renderDashboardHtml(env) {
           dnpForm.style.display = 'none';
           dnpResult.style.display = 'flex';
           document.getElementById('dnp-result-msg').textContent = '✓ "' + data.project_slug + '" is ready for Stand-Up.';
+          const dUrlWrap = document.getElementById('dnp-post-url-wrap');
+          const dUrlInput = document.getElementById('dnp-post-url');
+          if (data.postUrl && dUrlWrap && dUrlInput) {
+            dUrlInput.value = data.postUrl;
+            dUrlWrap.style.display = 'flex';
+          } else if (dUrlWrap) {
+            dUrlWrap.style.display = 'none';
+          }
           document.getElementById('dnp-prompt-box').textContent = data.geminiPrompt || '';
           document.getElementById('dnp-claude-link').href = data.claudeUrl || 'https://claude.ai/new';
           document.getElementById('dnp-chatgpt-link').href = data.chatgptUrl || 'https://chatgpt.com/';
         } finally {
           dnpSubmitBtn.disabled = false;
         }
+      });
+      document.getElementById('dnp-copy-url-btn').addEventListener('click', async () => {
+        if (!dnpLastLaunch?.postUrl) return;
+        const btn = document.getElementById('dnp-copy-url-btn');
+        try {
+          await navigator.clipboard.writeText(dnpLastLaunch.postUrl);
+          const orig = btn.textContent;
+          btn.textContent = '✓ Copied';
+          setTimeout(() => { btn.textContent = orig; }, 1600);
+        } catch {}
       });
       document.getElementById('dnp-gemini-btn').addEventListener('click', async () => {
         if (!dnpLastLaunch) return;
@@ -4803,6 +4866,107 @@ export default {
 
     if (request.method === 'GET' && url.pathname === '/health') {
       return jsonResponse({ ok: true, service: 'cc-dispatch', d1: Boolean(env.DB), retentionDays: RETENTION_DAYS });
+    }
+
+    // Per-Stand-Up unique capability URL for posting/reposting docs directly to the bound Project
+    // (safe for a path-scoped Cloudflare Access Bypass on /api/standup/ingest/* — ignores CF Access
+    // headers and strictly validates the unique token against D1 standup_sessions, pinning all files
+    // inside projects/<session.project_slug>/ and preserving prior docs as <stem>.rN.md).
+    const standupIngestMatch = url.pathname.match(/^\/api\/standup\/ingest\/([A-Za-z0-9_-]{8,96})$/);
+    if (standupIngestMatch && request.method === 'POST') {
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const token = standupIngestMatch[1];
+      const session = await getStandupSession(env.DB, token, { includeRevoked: false });
+      if (!session) {
+        return jsonResponse({ ok: false, error: 'Forbidden: Invalid or revoked Stand-Up ingest URL.' }, 403);
+      }
+      try {
+        const rawText = await request.text();
+        const { parsed, rawBundle, title, stageOnly } = normalizeStandupPayloadForProject(
+          rawText,
+          request.headers.get('content-type') || '',
+          session.project_slug,
+          { crewSlug: session.crew_slug }
+        );
+        const wantDirect = canWriteSuperDocs(env) && !stageOnly;
+        const targetLabel = parsed.crewSlug
+          ? `project/${session.project_slug}/${parsed.crewSlug}`
+          : `project/${session.project_slug}`;
+
+        if (wantDirect) {
+          const commit = await commitFilesToSuperDocs(env, parsed.files, {
+            message: `super(${targetLabel}): post voice stand-up docs (${parsed.files.length} files, rev #${session.post_count + 1})`,
+            preserveRevisions: true,
+          });
+          let bundle = {
+            id: `direct_${commit.shortSha}`,
+            project_slug: session.project_slug,
+            crew_slug: parsed.crewSlug,
+            status: 'imported',
+            file_count: parsed.files.length,
+            file_paths: parsed.files.map((f) => f.path),
+            warnings: parsed.warnings,
+          };
+          try {
+            const stagedRow = await stageDocBundle(
+              env.DB,
+              {
+                raw_bundle: rawBundle,
+                project_slug: session.project_slug,
+                crew_slug: parsed.crewSlug,
+                title: title || session.title || '',
+                source: 'standup-webhook',
+              },
+              { actor: `standup:${session.project_slug}` }
+            );
+            bundle = await updateStagedDocBundleStatus(env.DB, stagedRow.id, 'imported', {
+              actor: `standup-direct:${commit.shortSha}`,
+            }) || stagedRow;
+          } catch {
+            // Non-fatal: GitHub commit already succeeded
+          }
+          const updatedSession = await recordStandupSessionPost(env.DB, token, { bundleId: commit.shortSha || bundle.id });
+          await markIdeasIncorporatedForProject(env.DB, session.project_slug, commit.shortSha || bundle.id);
+          return jsonResponse({
+            ok: true,
+            mode: 'direct_commit',
+            project_slug: session.project_slug,
+            post_count: updatedSession?.post_count ?? (session.post_count + 1),
+            revisions_archived: commit.revisionsArchived || [],
+            file_paths: parsed.files.map((f) => f.path),
+            warnings: parsed.warnings,
+            commit,
+            bundle,
+          }, 201);
+        }
+
+        const bundle = await stageDocBundle(
+          env.DB,
+          {
+            raw_bundle: rawBundle,
+            project_slug: session.project_slug,
+            crew_slug: parsed.crewSlug,
+            title: title || session.title || '',
+            source: 'standup-webhook',
+          },
+          { actor: `standup:${session.project_slug}` }
+        );
+        const updatedSession = await recordStandupSessionPost(env.DB, token, { bundleId: bundle.id });
+        await markIdeasIncorporatedForProject(env.DB, session.project_slug, bundle.id);
+        return jsonResponse({
+          ok: true,
+          mode: 'staged',
+          project_slug: session.project_slug,
+          post_count: updatedSession?.post_count ?? (session.post_count + 1),
+          revisions_archived: [],
+          file_paths: bundle.file_paths,
+          warnings: bundle.warnings,
+          bundle,
+        }, 201);
+      } catch (err) {
+        const status = err && typeof err.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 400;
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
+      }
     }
 
     if (!isAuthorizedRequest(request, env)) {
@@ -4927,10 +5091,16 @@ export default {
       try {
         const body = await parseJsonRequest(request);
         const projectSlug = String(body.project_slug || body.projectSlug || '').trim().toLowerCase();
-        const check = await checkProjectSlugAvailability(env, projectSlug);
-        if (!check.available) {
-          const code = VALID_SLUG_RE.test(projectSlug) ? 409 : 400;
-          return jsonResponse({ ok: false, error: check.reason || 'Project slug unavailable' }, code);
+        const crewSlug = String(body.crew_slug || body.crewSlug || '').trim().toLowerCase();
+        const allowExisting = body.allow_existing === true || body.allowExisting === true;
+        if (!allowExisting) {
+          const check = await checkProjectSlugAvailability(env, projectSlug);
+          if (!check.available) {
+            const code = VALID_SLUG_RE.test(projectSlug) ? 409 : 400;
+            return jsonResponse({ ok: false, error: check.reason || 'Project slug unavailable' }, code);
+          }
+        } else if (!VALID_SLUG_RE.test(projectSlug) || RESERVED_PROJECT_SLUGS.has(projectSlug)) {
+          return jsonResponse({ ok: false, error: 'Invalid or reserved project_slug' }, 400);
         }
 
         let idea = null;
@@ -4949,11 +5119,54 @@ export default {
           if (!finalNotes) finalNotes = idea.notes;
         }
 
-        const launch = buildStandupLaunchPayload(env, { projectSlug, title: finalTitle, notes: finalNotes });
-        return jsonResponse({ ok: true, ...launch, ...(idea ? { idea } : {}) }, 201);
+        let session = null;
+        if (env.DB) {
+          session = await createStandupSession(env.DB, {
+            projectSlug,
+            crewSlug,
+            title: finalTitle,
+            ideaId,
+            actor: auth.actor || 'operator',
+          });
+        }
+
+        const launch = buildStandupLaunchPayload(env, {
+          projectSlug,
+          title: finalTitle,
+          notes: finalNotes,
+          standupToken: session?.token || '',
+        });
+        return jsonResponse({
+          ok: true,
+          ...launch,
+          ...(session ? { session } : {}),
+          ...(idea ? { idea } : {}),
+        }, 201);
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
       }
+    }
+
+    if (url.pathname === '/api/standup/sessions' && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const sessions = await listStandupSessions(env.DB, {
+        projectSlug: url.searchParams.get('project') || '',
+        status: url.searchParams.get('status') || 'active',
+        limit: url.searchParams.get('limit') || '50',
+      });
+      return jsonResponse({ ok: true, count: sessions.length, sessions });
+    }
+
+    const standupRevokeMatch = url.pathname.match(/^\/api\/standup\/sessions\/([A-Za-z0-9_-]{8,96})\/revoke$/);
+    if (standupRevokeMatch && request.method === 'POST') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const revoked = await revokeStandupSession(env.DB, standupRevokeMatch[1]);
+      if (!revoked) return jsonResponse({ ok: false, error: 'Stand-up session not found' }, 404);
+      return jsonResponse({ ok: true, session: revoked });
     }
 
     const ideaItemMatch = url.pathname.match(/^\/api\/ideas\/([a-zA-Z0-9_-]{4,64})$/);

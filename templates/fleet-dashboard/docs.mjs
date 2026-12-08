@@ -384,12 +384,52 @@ export async function getWorkerDocContent(env = {}, slug = '', rawRelPath = '', 
 }
 
 /**
+ * Compute the next unused `<dir>/<stem>.r<N>.md` archive path for a doc
+ * being superseded, given the set of currently existing paths in the tree.
+ */
+export function computeNextRevisionPath(filePath, existingPaths = new Set()) {
+  const clean = String(filePath || '').trim().replace(/^\/+/, '');
+  const slashIdx = clean.lastIndexOf('/');
+  const dir = slashIdx >= 0 ? clean.slice(0, slashIdx) : '';
+  const base = slashIdx >= 0 ? clean.slice(slashIdx + 1) : clean;
+  const extMatch = base.match(/(\.[^.]+)$/);
+  const ext = extMatch ? extMatch[1] : '.md';
+  const stem = extMatch ? base.slice(0, -ext.length) : base;
+  const escapedStem = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedExt = ext.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const prefix = dir ? `${dir}/` : '';
+  const revRe = new RegExp(`^${escapedStem}\\.r(\\d+)${escapedExt}$`);
+
+  let maxRev = 0;
+  for (const p of existingPaths) {
+    if (prefix && !p.startsWith(prefix)) continue;
+    const rel = prefix ? p.slice(prefix.length) : p;
+    if (rel.includes('/')) continue;
+    const m = rel.match(revRe);
+    if (m) {
+      const n = Number.parseInt(m[1], 10);
+      if (Number.isFinite(n) && n > maxRev) maxRev = n;
+    }
+  }
+  const nextPath = `${prefix}${stem}.r${maxRev + 1}${ext}`;
+  if (existingPaths instanceof Set) existingPaths.add(nextPath);
+  return nextPath;
+}
+
+/**
  * Atomically commit one or more validated Markdown files into `SUPER_DOCS_REPO`
  * using the GitHub Git Data API (1 single commit for the whole bundle).
+ * When `preserveRevisions` is true (default), any existing file whose content
+ * changes is preserved alongside the new file as `<stem>.r1.md`, `<stem>.r2.md`,
+ * etc., using its existing Git blob SHA in the same atomic commit.
  * Requires `SUPER_DOCS_RW_TOKEN` (fine-grained PAT scoped strictly to `super-docs`
  * with Contents: Read & Write).
  */
-export async function commitFilesToSuperDocs(env = {}, files = [], { message = 'super: import voice stand-up bundle' } = {}) {
+export async function commitFilesToSuperDocs(
+  env = {},
+  files = [],
+  { message = 'super: import voice stand-up bundle', preserveRevisions = true } = {}
+) {
   const token = resolveDocsWriteToken(env);
   const candidates = resolveDocsRepoCandidates(env);
   if (!token) {
@@ -447,19 +487,56 @@ export async function commitFilesToSuperDocs(env = {}, files = [], { message = '
   const baseTreeSha = String(headCommit?.tree?.sha || '').trim();
   if (!baseTreeSha) throw new Error(`Could not resolve base tree sha for ${repo}@${headSha}`);
 
-  // 2. Create blobs for each file in parallel
-  const treeEntries = await Promise.all(files.map(async (f) => {
+  // 1b. Fetch existing recursive tree when preserving prior revisions
+  const existingBlobShas = new Map();
+  const existingPaths = new Set();
+  if (preserveRevisions) {
+    try {
+      const treeData = await ghJson(`/repos/${repo}/git/trees/${baseTreeSha}?recursive=1`);
+      for (const item of Array.isArray(treeData?.tree) ? treeData.tree : []) {
+        if (item && item.type === 'blob' && typeof item.path === 'string' && typeof item.sha === 'string') {
+          existingBlobShas.set(item.path, item.sha);
+          existingPaths.add(item.path);
+        }
+      }
+    } catch {
+      // Best-effort: if tree inspection fails, proceed without archiving
+    }
+  }
+
+  // 2. Create blobs for each file in parallel and archive any superseded existing docs
+  const createdBlobs = await Promise.all(files.map(async (f) => {
+    const content = String(f.content || '');
     const blob = await ghJson(`/repos/${repo}/git/blobs`, {
       method: 'POST',
-      body: { content: String(f.content || ''), encoding: 'utf-8' },
+      body: { content, encoding: 'utf-8' },
     });
-    return {
-      path: f.path,
+    return { path: f.path, sha: blob.sha };
+  }));
+
+  const treeEntries = [];
+  const revisionsArchived = [];
+  for (const item of createdBlobs) {
+    if (preserveRevisions && existingBlobShas.has(item.path)) {
+      const prevSha = existingBlobShas.get(item.path);
+      if (prevSha && prevSha !== item.sha) {
+        const revPath = computeNextRevisionPath(item.path, existingPaths);
+        treeEntries.push({
+          path: revPath,
+          mode: '100644',
+          type: 'blob',
+          sha: prevSha,
+        });
+        revisionsArchived.push(revPath);
+      }
+    }
+    treeEntries.push({
+      path: item.path,
       mode: '100644',
       type: 'blob',
-      sha: blob.sha,
-    };
-  }));
+      sha: item.sha,
+    });
+  }
 
   // 3. Create new tree & commit, then fast-forward branch ref
   const newTree = await ghJson(`/repos/${repo}/git/trees`, {
@@ -488,5 +565,6 @@ export async function commitFilesToSuperDocs(env = {}, files = [], { message = '
     commitUrl: `https://github.com/${repo}/commit/${newCommit.sha}`,
     fileCount: files.length,
     filePaths: files.map((f) => f.path),
+    revisionsArchived,
   };
 }

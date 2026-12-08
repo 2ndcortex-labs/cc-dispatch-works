@@ -980,16 +980,51 @@ const fs = require('node:fs');
 const path = require('node:path');
 const workDir = process.argv[1];
 const data = JSON.parse(fs.readFileSync(0, 'utf8'));
+
+function nextRevisionFilename(dirPath, baseName) {
+  const extMatch = baseName.match(/(\.[^.]+)$/);
+  const ext = extMatch ? extMatch[1] : '.md';
+  const stem = extMatch ? baseName.slice(0, -ext.length) : baseName;
+  const escapedStem = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedExt = ext.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const revRe = new RegExp(`^${escapedStem}\\.r(\\d+)${escapedExt}$`);
+  let maxRev = 0;
+  try {
+    for (const entry of fs.readdirSync(dirPath)) {
+      const m = entry.match(revRe);
+      if (m) {
+        const n = Number.parseInt(m[1], 10);
+        if (Number.isFinite(n) && n > maxRev) maxRev = n;
+      }
+    }
+  } catch {}
+  return `${stem}.r${maxRev + 1}${ext}`;
+}
+
+const writtenPaths = [];
 for (const f of data.files) {
   const full = path.join(workDir, f.path);
-  fs.mkdirSync(path.dirname(full), { recursive: true });
+  const dir = path.dirname(full);
+  fs.mkdirSync(dir, { recursive: true });
+  if (fs.existsSync(full)) {
+    const existing = fs.readFileSync(full, 'utf8');
+    if (existing.replace(/\r\n/g, '\n').trimEnd() !== String(f.content || '').replace(/\r\n/g, '\n').trimEnd()) {
+      const revName = nextRevisionFilename(dir, path.basename(full));
+      const revFull = path.join(dir, revName);
+      const revRel = path.posix.join(path.posix.dirname(f.path), revName);
+      fs.writeFileSync(revFull, existing, 'utf8');
+      writtenPaths.push(revRel);
+      console.error(`[super-docs] Archived previous revision: ${revRel}`);
+    }
+  }
   fs.writeFileSync(full, f.content, 'utf8');
+  writtenPaths.push(f.path);
 }
 for (const w of data.warnings || []) {
   console.error(`[super-docs] WARNING: ${w}`);
 }
-for (const f of data.files) {
-  console.log(f.path);
+for (const p of writtenPaths) {
+  console.log(p);
 }
 NODE_EOF
 

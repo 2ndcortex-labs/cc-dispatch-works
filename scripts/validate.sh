@@ -4111,4 +4111,248 @@ assert.equal(incorporatedIdea.routed_order_id, bundleJson.bundle.id);
 NODE_EOF
 echo "Suggestion Box & Route-to-Work-Order tests passed!"
 
+echo "34. Testing Per-Stand-Up Unique Ingest Endpoint (/api/standup/ingest/:token) & .rN.md Document Revisioning..."
+for vs_doc in templates/super-runtime/voice-standup/README.md templates/super-runtime/voice-standup/SKILL.md; do
+  grep -Fq "STANDUP_POST_URL" "${vs_doc}" || { echo "ERROR: ${vs_doc} missing STANDUP_POST_URL instructions" >&2; exit 1; }
+  grep -Fq ".r1.md" "${vs_doc}" || { echo "ERROR: ${vs_doc} missing revision archiving docs" >&2; exit 1; }
+done
+node --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import worker, { deriveWorkerToken } from './templates/fleet-dashboard/worker.mjs';
+import { commitFilesToSuperDocs, computeNextRevisionPath } from './templates/fleet-dashboard/docs.mjs';
+
+const schemaSql = fs.readFileSync('./templates/fleet-dashboard/schema.sql', 'utf8');
+const sqlite = new DatabaseSync(':memory:');
+sqlite.exec(schemaSql);
+const db = {
+  prepare(sql) {
+    let bound = [];
+    const stmt = {
+      bind(...args) { bound = args; return stmt; },
+      async first() { return sqlite.prepare(sql).get(...bound) ?? null; },
+      async all() { return { results: sqlite.prepare(sql).all(...bound) }; },
+      async run() { const info = sqlite.prepare(sql).run(...bound); return { success: true, meta: { changes: Number(info.changes || 0) } }; },
+    };
+    return stmt;
+  },
+};
+
+const baseSecret = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
+const adminTok = await deriveWorkerToken(baseSecret, 'orderbook-admin');
+const env = {
+  DB: db,
+  CF_DOMAIN: 'mytunnels.fyi',
+  ROSTER_NAME: '2ndcortex-labs',
+  MCP_BASE_SECRET: baseSecret,
+};
+
+// 1. Launch stand-up mints unique SQLite token -> project_slug mapping & embeds postUrl in prompts
+const rIdea = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ title: 'Voice ingest app', notes: 'Auto-versioned docs' }),
+}), env);
+assert.equal(rIdea.status, 201);
+const ideaId = (await rIdea.json()).idea.id;
+
+const rLaunch = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/launch', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ project_slug: 'voice-sync', title: 'Voice Sync', notes: 'Unique URL test', idea_id: ideaId }),
+}), env);
+assert.equal(rLaunch.status, 201);
+const launched = await rLaunch.json();
+assert.match(launched.standupToken, /^su_[a-f0-9]{32}$/);
+assert.equal(launched.postUrl, `https://cc-dispatch-works.mytunnels.fyi/api/standup/ingest/${launched.standupToken}`);
+assert.ok(launched.geminiPrompt.includes(launched.postUrl));
+assert.ok(launched.claudeUrl.includes(encodeURIComponent(launched.postUrl)));
+assert.ok(launched.chatgptUrl.includes(encodeURIComponent(launched.postUrl)));
+
+// 2. Reject invalid token (even with spoofed CF Access header)
+const rBadTok = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/ingest/su_00000000000000000000000000000000', {
+  method: 'POST',
+  headers: { 'Cf-Access-Jwt-Assertion': 'spoof.jwt', 'Content-Type': 'text/markdown' },
+  body: '=== FILE: northstar.md ===\n# Bad\n',
+}), env);
+assert.equal(rBadTok.status, 403);
+
+// 3. Reject cross-project path targeting another project (403)
+const rCross = await worker.fetch(new Request(launched.postUrl, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ files: [{ path: 'projects/other-proj/northstar.md', content: '# Hijack' }] }),
+}), env);
+assert.equal(rCross.status, 403);
+
+// 4. First POST as raw text/markdown bundle succeeds & auto-incorporates Suggestion Box idea
+const rPost1 = await worker.fetch(new Request(launched.postUrl, {
+  method: 'POST',
+  headers: { 'Content-Type': 'text/markdown' },
+  body: '<!-- super-docs-bundle project=voice-sync -->\n=== FILE: projects/voice-sync/northstar.md ===\n# Voice Sync v1\n',
+}), env);
+assert.equal(rPost1.status, 201);
+const post1 = await rPost1.json();
+assert.equal(post1.mode, 'staged');
+assert.equal(post1.project_slug, 'voice-sync');
+assert.equal(post1.post_count, 1);
+assert.deepEqual(post1.file_paths, ['projects/voice-sync/northstar.md']);
+
+// 5. Repost updated doc as structured JSON with shorthand relative path (auto-pinned to projects/voice-sync/)
+const rPost2 = await worker.fetch(new Request(launched.postUrl, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    files: [
+      { path: 'northstar.md', content: '# Voice Sync v2\nUpdated goals.' },
+      { path: 'crews/api/charter.md', content: '# Charter — api\nClean membrane.' },
+    ],
+  }),
+}), env);
+assert.equal(rPost2.status, 201);
+const post2 = await rPost2.json();
+assert.equal(post2.post_count, 2);
+assert.deepEqual(post2.file_paths, ['projects/voice-sync/northstar.md', 'projects/voice-sync/crews/api/charter.md']);
+
+// 6. List sessions & revoke token -> subsequent POST fails with 403
+const rSessList = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/sessions?project=voice-sync', {
+  headers: { Authorization: `Bearer ${adminTok}` },
+}), env);
+assert.equal(rSessList.status, 200);
+const sessList = await rSessList.json();
+assert.equal(sessList.count, 1);
+assert.equal(sessList.sessions[0].post_count, 2);
+
+const rRevoke = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/standup/sessions/${launched.standupToken}/revoke`, {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}` },
+}), env);
+assert.equal(rRevoke.status, 200);
+assert.equal((await rRevoke.json()).session.status, 'revoked');
+
+const rAfterRevoke = await worker.fetch(new Request(launched.postUrl, {
+  method: 'POST',
+  headers: { 'Content-Type': 'text/markdown' },
+  body: '=== FILE: northstar.md ===\n# Should fail\n',
+}), env);
+assert.equal(rAfterRevoke.status, 403);
+
+// 7. Test super-docs.sh import-bundle .r1.md / .r2.md revision preservation on a real Git repo
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-rev-test-'));
+try {
+  const bareDir = path.join(tmpRoot, 'super-docs.git');
+  const seedDir = path.join(tmpRoot, 'seed');
+  const homeDir = path.join(tmpRoot, 'home');
+  fs.mkdirSync(homeDir, { recursive: true });
+  execFileSync('git', ['init', '--bare', '-b', 'main', bareDir], { stdio: 'pipe' });
+  execFileSync('git', ['clone', bareDir, seedDir], { stdio: 'pipe' });
+  fs.mkdirSync(path.join(seedDir, 'shared'), { recursive: true });
+  fs.writeFileSync(path.join(seedDir, 'shared', 'PLAYBOOK.md'), '# Shared Playbook\n');
+  execFileSync('git', ['-C', seedDir, 'config', 'user.email', 'test@example.com']);
+  execFileSync('git', ['-C', seedDir, 'config', 'user.name', 'Test']);
+  execFileSync('git', ['-C', seedDir, 'add', '.']);
+  execFileSync('git', ['-C', seedDir, 'commit', '-m', 'init'], { stdio: 'pipe' });
+  execFileSync('git', ['-C', seedDir, 'push', 'origin', 'main'], { stdio: 'pipe' });
+
+  const scriptEnv = {
+    ...process.env,
+    HOME: homeDir,
+    SCL_ORG_NAME: 'rev-test',
+    SCL_SUPER_DOCS_REPO: bareDir,
+    GIT_AUTHOR_NAME: 'Test',
+    GIT_AUTHOR_EMAIL: 'test@example.com',
+    GIT_COMMITTER_NAME: 'Test',
+    GIT_COMMITTER_EMAIL: 'test@example.com',
+  };
+
+  const runImport = (bundleText) => {
+    const f = path.join(tmpRoot, 'bundle.md');
+    fs.writeFileSync(f, bundleText);
+    execFileSync('./scripts/super-docs.sh', ['import-bundle', '--file', f], { env: scriptEnv, stdio: 'pipe' });
+  };
+
+  const gitShow = (relPath) => execFileSync('git', ['--git-dir', bareDir, 'show', `main:${relPath}`], { encoding: 'utf8' }).trim();
+  const gitList = () => execFileSync('git', ['--git-dir', bareDir, 'ls-tree', '-r', '--name-only', 'main'], { encoding: 'utf8' }).trim().split('\n');
+
+  // v1 initial import
+  runImport('<!-- super-docs-bundle project=rev-proj -->\n=== FILE: projects/rev-proj/northstar.md ===\n# North Star v1\n');
+  // Identical v1 repost -> should NOT create .r1.md
+  runImport('<!-- super-docs-bundle project=rev-proj -->\n=== FILE: projects/rev-proj/northstar.md ===\n# North Star v1\n');
+
+  assert.equal(gitShow('projects/rev-proj/northstar.md'), '# North Star v1');
+  assert.equal(gitList().includes('projects/rev-proj/northstar.r1.md'), false);
+
+  // v2 update -> archives v1 to northstar.r1.md
+  runImport('<!-- super-docs-bundle project=rev-proj -->\n=== FILE: projects/rev-proj/northstar.md ===\n# North Star v2\n');
+  assert.equal(gitShow('projects/rev-proj/northstar.r1.md'), '# North Star v1');
+  assert.equal(gitShow('projects/rev-proj/northstar.md'), '# North Star v2');
+
+  // v3 update -> archives v2 to northstar.r2.md, keeps northstar.r1.md intact
+  runImport('<!-- super-docs-bundle project=rev-proj -->\n=== FILE: projects/rev-proj/northstar.md ===\n# North Star v3\n');
+  assert.equal(gitShow('projects/rev-proj/northstar.r1.md'), '# North Star v1');
+  assert.equal(gitShow('projects/rev-proj/northstar.r2.md'), '# North Star v2');
+  assert.equal(gitShow('projects/rev-proj/northstar.md'), '# North Star v3');
+} finally {
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+}
+
+// 8. Test commitFilesToSuperDocs direct GitHub API revision archiving (mocked fetch)
+assert.equal(
+  computeNextRevisionPath('projects/acme/northstar.md', new Set(['projects/acme/northstar.md', 'projects/acme/northstar.r1.md'])),
+  'projects/acme/northstar.r2.md'
+);
+const origFetch = globalThis.fetch;
+let capturedTreePayload = null;
+globalThis.fetch = async (url, init = {}) => {
+  const u = String(url);
+  if (u.endsWith('/repos/org/super-docs')) return new Response(JSON.stringify({ default_branch: 'main' }));
+  if (u.endsWith('/git/ref/heads/main')) return new Response(JSON.stringify({ object: { sha: 'head111' } }));
+  if (u.endsWith('/git/commits/head111')) return new Response(JSON.stringify({ tree: { sha: 'tree111' } }));
+  if (u.includes('/git/trees/tree111?recursive=1')) {
+    return new Response(JSON.stringify({
+      tree: [
+        { path: 'projects/acme/northstar.md', type: 'blob', sha: 'sha_v1' },
+        { path: 'projects/acme/northstar.r1.md', type: 'blob', sha: 'sha_v0' },
+        { path: 'projects/acme/manifesto.md', type: 'blob', sha: 'sha_same' },
+      ],
+    }));
+  }
+  if (u.endsWith('/git/blobs')) {
+    const body = JSON.parse(init.body || '{}');
+    const sha = body.content.includes('unchanged') ? 'sha_same' : 'sha_v2';
+    return new Response(JSON.stringify({ sha }));
+  }
+  if (u.endsWith('/git/trees') && init.method === 'POST') {
+    capturedTreePayload = JSON.parse(init.body || '{}');
+    return new Response(JSON.stringify({ sha: 'tree222' }));
+  }
+  if (u.endsWith('/git/commits') && init.method === 'POST') return new Response(JSON.stringify({ sha: 'commit222abc' }));
+  if (u.endsWith('/git/refs/heads/main') && init.method === 'PATCH') return new Response(JSON.stringify({ ref: 'refs/heads/main' }));
+  throw new Error('Unexpected fetch: ' + u);
+};
+try {
+  const res = await commitFilesToSuperDocs(
+    { SUPER_DOCS_REPO: 'org/super-docs', SUPER_DOCS_RW_TOKEN: 'tok_test' },
+    [
+      { path: 'projects/acme/northstar.md', content: '# Updated v2' },
+      { path: 'projects/acme/manifesto.md', content: '# unchanged' },
+    ],
+    { preserveRevisions: true }
+  );
+  assert.deepEqual(res.revisionsArchived, ['projects/acme/northstar.r2.md']);
+  const revEntry = capturedTreePayload.tree.find((t) => t.path === 'projects/acme/northstar.r2.md');
+  assert.ok(revEntry);
+  assert.equal(revEntry.sha, 'sha_v1');
+  const unchangedRev = capturedTreePayload.tree.find((t) => t.path.startsWith('projects/acme/manifesto.r'));
+  assert.equal(unchangedRev, undefined);
+} finally {
+  globalThis.fetch = origFetch;
+}
+NODE_EOF
+echo "Per-Stand-Up Unique Ingest Endpoint & Document Revisioning tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."
