@@ -1373,9 +1373,9 @@ try {
   assert.ok(html.includes('Priority 0 — Critical'));
   assert.ok(html.includes('mode-strip'));
   assert.ok(html.includes('id="tip-box"'));
-  assert.ok(html.includes('✦ 7 day usage'));
-  assert.ok(html.includes('All Claude'));
-  assert.ok(html.includes('Fable'));
+  assert.ok(html.includes('5h Window'));
+  assert.ok(html.includes('7d Usage'));
+  assert.ok(html.includes('7d Fable'));
   assert.ok(html.includes('Use +Work button to add work item'));
   assert.ok(html.includes('+ Work'));
   assert.ok(html.includes('+ New Crew'));
@@ -6019,5 +6019,132 @@ assert.ok(dashScript, 'Dashboard must include client script');
 new Function(dashScript[1]);
 NODE_EOF
 echo "Target/Reference Repo Pool & Encrypted FGT Vault tests passed!"
+
+echo "40. Testing Multi-Account Claude Identity, Grouped Top Bar, Per-Crew Usage Strip, & Conditional Fable Bar..."
+node --no-warnings --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const ocMod = await import('./templates/railway-worker/orchestration-control.mjs');
+const workerMod = await import('./templates/fleet-dashboard/worker.mjs');
+const worker = workerMod.default;
+
+// 1. detectWorkerBilling reads non-secret account identity (email + tier) and NEVER leaks OAuth tokens
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-acct-id-'));
+try {
+  fs.writeFileSync(path.join(tmpDir, '.claude.json'), JSON.stringify({
+    oauthAccount: {
+      accountUuid: 'acct-1111-2222-3333',
+      emailAddress: 'don@acme.com',
+      organizationName: 'Acme Corp',
+    },
+  }));
+  fs.writeFileSync(path.join(tmpDir, '.credentials.json'), JSON.stringify({
+    claudeAiOauth: {
+      accessToken: 'sk-ant-oat01-SUPER-SECRET-TOKEN',
+      refreshToken: 'sk-ant-ort01-SUPER-SECRET-REFRESH',
+      subscriptionType: 'max',
+      rateLimitTier: 'default_claude_max_20x',
+    },
+  }));
+  const bil = ocMod.detectWorkerBilling({}, tmpDir);
+  assert.equal(bil.mode, 'interactive');
+  assert.equal(bil.account.email, 'don@acme.com');
+  assert.equal(bil.account.label, 'don@acme.com');
+  assert.equal(bil.account.tier, 'Max 20x');
+  assert.equal(bil.account.id, 'claude:acct-1111-2222-3333');
+  const serialized = JSON.stringify(bil);
+  assert.ok(!serialized.includes('SUPER-SECRET'), 'detectWorkerBilling must never leak tokens');
+
+  // API key mode exposes only 4-char suffix, never full key
+  const apiBil = ocMod.detectWorkerBilling({ ANTHROPIC_API_KEY: 'sk-ant-api03-very-secret-key-9876' }, tmpDir);
+  assert.equal(apiBil.mode, 'anthropic-api');
+  assert.ok(apiBil.account.label.includes('9876'));
+  assert.ok(!JSON.stringify(apiBil).includes('very-secret-key'));
+} finally {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}
+
+// 2. /api/fleet groups multiple Claude accounts cleanly into fleetPlan.claudeAccounts
+const origFetch = globalThis.fetch;
+const baseSecret = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+globalThis.fetch = async (url) => {
+  const s = String(url);
+  if (s.includes('/cfd_tunnel')) {
+    return new Response(JSON.stringify({
+      success: true,
+      result: [
+        { id: 't1', name: 'rw-crew-a', status: 'healthy' },
+        { id: 't2', name: 'rw-crew-b', status: 'healthy' },
+        { id: 't3', name: 'rw-crew-c', status: 'healthy' },
+      ],
+    }), { status: 200 });
+  }
+  if (s.endsWith('/health')) return new Response(JSON.stringify({ status: 'ok' }), { status: 200 });
+  if (s.endsWith('/github-auth/status')) return new Response(JSON.stringify({ connected: true, account: 'bot' }), { status: 200 });
+  if (s.includes('crew-a.mytunnels.fyi/orchestration/status')) {
+    return new Response(JSON.stringify({
+      state: 'idle',
+      billing: { mode: 'interactive', isApiBilled: false, account: { id: 'claude:acct-a', label: 'don@acme.com', email: 'don@acme.com', tier: 'Max 20x' } },
+      telemetry: { claude: { model: 'Fable 5.2', planUsage: { fiveHourPct: 12, sevenDayPct: 44, fableSevenDayPct: null, updatedAt: '2026-12-08T15:00:00Z' } } },
+    }), { status: 200 });
+  }
+  if (s.includes('crew-b.mytunnels.fyi/orchestration/status')) {
+    return new Response(JSON.stringify({
+      state: 'idle',
+      billing: { mode: 'interactive', isApiBilled: false, account: { id: 'claude:acct-a', label: 'don@acme.com', email: 'don@acme.com', tier: 'Max 20x' } },
+      telemetry: { claude: { model: 'Sonnet 4', planUsage: { fiveHourPct: 18, sevenDayPct: 45, fableSevenDayPct: null, updatedAt: '2026-12-08T15:05:00Z' } } },
+    }), { status: 200 });
+  }
+  if (s.includes('crew-c.mytunnels.fyi/orchestration/status')) {
+    return new Response(JSON.stringify({
+      state: 'idle',
+      billing: { mode: 'interactive', isApiBilled: false, account: { id: 'claude:acct-b', label: 'ops@acme.com', email: 'ops@acme.com', tier: 'Pro' } },
+      telemetry: { claude: { model: 'Sonnet 4', planUsage: { fiveHourPct: 62, sevenDayPct: 71, fableSevenDayPct: null, updatedAt: '2026-12-08T15:03:00Z' } } },
+    }), { status: 200 });
+  }
+  return new Response('{}', { status: 404 });
+};
+try {
+  const fleetRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/fleet', {
+    headers: { 'Cf-Access-Jwt-Assertion': 'fake-jwt', 'X-Requested-With': 'fetch' },
+  }), {
+    CF_ACCOUNT_ID: 'acct-123',
+    CF_DOMAIN: 'mytunnels.fyi',
+    ORG_NAME: '2ndcortex-labs',
+    CF_API_TOKEN: 'cf-tok',
+    CF_ACCESS_CLIENT_ID: 'cid',
+    CF_ACCESS_CLIENT_SECRET: 'csec',
+    MCP_BASE_SECRET: baseSecret,
+  });
+  assert.equal(fleetRes.status, 200);
+  const fleet = await fleetRes.json();
+  assert.equal(fleet.fleetPlan.claudeAccounts.length, 2, 'Two distinct Claude accounts must produce 2 grouped entries');
+  const acctDon = fleet.fleetPlan.claudeAccounts.find((a) => a.email === 'don@acme.com');
+  const acctOps = fleet.fleetPlan.claudeAccounts.find((a) => a.email === 'ops@acme.com');
+  assert.ok(acctDon && acctOps);
+  assert.deepEqual(acctDon.crews.sort(), ['crew-a', 'crew-b']);
+  assert.equal(acctDon.planUsage.sevenDayPct, 45, 'Must pick freshest snapshot for shared account');
+  assert.deepEqual(acctOps.crews, ['crew-c']);
+  assert.equal(acctOps.planUsage.sevenDayPct, 71);
+} finally {
+  globalThis.fetch = origFetch;
+}
+
+// 3. Dashboard HTML renders grouped accounts, per-crew usage strip, and hides dead 0% Fable bar when null
+const dashRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'fake-jwt' },
+}), { CF_DOMAIN: 'mytunnels.fyi', ORG_NAME: '2ndcortex-labs' });
+const dashHtml = await dashRes.text();
+assert.ok(dashHtml.includes('crew-usage-strip'));
+assert.ok(dashHtml.includes('fp.claudeAccounts'));
+assert.ok(!dashHtml.includes('Awaiting quota %'), 'Dead 0% Fable placeholder must not render');
+const dashScript = dashHtml.match(/<script>([\s\S]*?)<\/script>/);
+assert.ok(dashScript);
+new Function(dashScript[1]);
+NODE_EOF
+echo "Multi-Account Claude Identity & Per-Crew Usage tests passed!"
 
 echo "VALIDATION PASSED SUCCESSFULLY."

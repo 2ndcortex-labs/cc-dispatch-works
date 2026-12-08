@@ -17,6 +17,105 @@ function getDefaultConfigDir() {
     || path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'claude');
 }
 
+function formatSubscriptionTier(subType = '', rateLimitTier = '') {
+  const rawSub = String(subType || '').trim().toLowerCase();
+  const rawTier = String(rateLimitTier || '').trim().toLowerCase();
+  const multMatch = rawTier.match(/(\d+x)\b/i);
+  const mult = multMatch ? ` ${multMatch[1]}` : '';
+  if (rawSub === 'max' || rawTier.includes('max')) return `Max${mult}`;
+  if (rawSub === 'pro' || rawTier.includes('pro')) return `Pro${mult}`;
+  if (rawSub === 'team' || rawTier.includes('team')) return `Team${mult}`;
+  if (rawSub === 'enterprise' || rawTier.includes('enterprise')) return `Enterprise${mult}`;
+  if (rawSub) return rawSub.charAt(0).toUpperCase() + rawSub.slice(1);
+  return '';
+}
+
+function readJsonQuiet(filePath) {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) return null;
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Extract strictly non-secret account identity metadata for this Crew so multi-account
+ * Works dashboards can label and group per-account usage without ever exposing tokens/keys.
+ */
+export function detectClaudeAccountIdentity(env = process.env, configDir = getDefaultConfigDir(), mode = 'interactive', providerHost = 'claude.ai') {
+  const explicitLabel = String(env.CLAUDE_ACCOUNT_LABEL || '').trim().slice(0, 80);
+  const isApiBilled = mode === 'openrouter' || mode === 'anthropic-api' || mode === 'custom-api';
+
+  if (isApiBilled) {
+    const secretVal = String(mode === 'anthropic-api' ? (env.ANTHROPIC_API_KEY || '') : (env.ANTHROPIC_AUTH_TOKEN || '')).trim();
+    const shortHash = secretVal
+      ? crypto.createHash('sha256').update(secretVal).digest('hex').slice(0, 8)
+      : 'unset';
+    const keyHint = secretVal.length >= 10 ? `…${secretVal.slice(-4)}` : '';
+    const defaultLabel = mode === 'openrouter'
+      ? `OpenRouter${keyHint ? ` (${keyHint})` : ''}`
+      : (mode === 'anthropic-api'
+          ? `Anthropic API${keyHint ? ` (${keyHint})` : ''}`
+          : `${providerHost || 'Custom API'}${keyHint ? ` (${keyHint})` : ''}`);
+    return {
+      id: `${mode}:${shortHash}`,
+      label: explicitLabel || defaultLabel,
+      email: '',
+      orgName: providerHost || '',
+      tier: mode === 'openrouter' ? 'OpenRouter' : 'API',
+      kind: mode,
+    };
+  }
+
+  // Interactive claude.ai OAuth / setup-token: read ONLY non-secret identity fields
+  const configCandidates = [
+    path.join(configDir, '.claude.json'),
+    path.join(os.homedir(), '.claude.json'),
+  ];
+  let email = '';
+  let orgName = '';
+  let accountUuid = '';
+  for (const cand of configCandidates) {
+    const cfg = readJsonQuiet(cand);
+    const oa = cfg?.oauthAccount && typeof cfg.oauthAccount === 'object' ? cfg.oauthAccount : null;
+    if (!oa) continue;
+    if (!email && typeof oa.emailAddress === 'string') email = oa.emailAddress.trim().slice(0, 120);
+    if (!orgName && typeof oa.organizationName === 'string') orgName = oa.organizationName.trim().slice(0, 120);
+    if (!accountUuid && typeof oa.accountUuid === 'string') accountUuid = oa.accountUuid.trim().slice(0, 64);
+    if (email || accountUuid) break;
+  }
+
+  let tier = '';
+  const creds = readJsonQuiet(path.join(configDir, '.credentials.json'));
+  const oauthBlock = creds?.claudeAiOauth && typeof creds.claudeAiOauth === 'object' ? creds.claudeAiOauth : null;
+  if (oauthBlock) {
+    tier = formatSubscriptionTier(oauthBlock.subscriptionType, oauthBlock.rateLimitTier);
+  }
+
+  const id = accountUuid
+    ? `claude:${accountUuid.toLowerCase()}`
+    : (email
+        ? `claude:${email.toLowerCase()}`
+        : (explicitLabel
+            ? `claude:${explicitLabel.toLowerCase()}`
+            : `claude:${mode}`));
+  const label = explicitLabel
+    || email
+    || orgName
+    || (accountUuid ? `Claude (${accountUuid.slice(0, 8)})` : 'Claude Sub');
+
+  return {
+    id,
+    label,
+    email,
+    orgName,
+    tier,
+    kind: 'claude-sub',
+  };
+}
+
 export function detectWorkerBilling(env = process.env, configDir = getDefaultConfigDir()) {
   const baseUrl = String(env.ANTHROPIC_BASE_URL || '').trim();
   const authToken = String(env.ANTHROPIC_AUTH_TOKEN || '').trim();
@@ -52,6 +151,7 @@ export function detectWorkerBilling(env = process.env, configDir = getDefaultCon
   const isApiBilled = mode === 'openrouter' || mode === 'anthropic-api' || mode === 'custom-api';
   const credentialsPresent = fs.existsSync(path.join(configDir, '.credentials.json'));
   const credentialsParked = fs.existsSync(path.join(configDir, '.credentials.json.paused'));
+  const account = detectClaudeAccountIdentity(env, configDir, mode, providerHost);
 
   return {
     mode,
@@ -60,6 +160,7 @@ export function detectWorkerBilling(env = process.env, configDir = getDefaultCon
     defaultModel,
     credentialsPresent,
     credentialsParked,
+    account,
   };
 }
 

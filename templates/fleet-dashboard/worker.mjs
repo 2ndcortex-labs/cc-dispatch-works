@@ -1279,7 +1279,8 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       return acc;
     }, { turns24h: 0, turns48h: 0, turns7d: 0, tokens24h: 0, tokens7d: 0 });
 
-    // Pick the freshest Claude planUsage & Orchestrator planUsage across active workers
+    // Group Claude subscription planUsage per unique Claude account (supporting multi-account Works)
+    // and also keep freshest fleetClaudePlan for backward compatibility.
     let fleetClaudePlan = null;
     let fleetClaudePlanTs = 0;
     let fleetOrchPlan = null;
@@ -1287,19 +1288,50 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
     let fleetPlanMode = 'normal';
     let fleetWeeklyPace = null;
     const fleetFableStats = { turns7d: 0, tokens7d: 0 };
+    const claudeAccountMap = new Map();
     for (const w of workers) {
       if (/fable/i.test(String(w.telemetry?.claude?.model || ''))) {
         fleetFableStats.turns7d += Number(w.telemetry?.rolling?.turns7d || 0);
         fleetFableStats.tokens7d += Number(w.telemetry?.rolling?.tokens7d || 0);
       }
       const cp = w.telemetry?.claude?.planUsage;
-      if (cp && (cp.fiveHourPct !== null || cp.sevenDayPct !== null || cp.fableSevenDayPct !== null)) {
+      const isApiBilled = Boolean(w.billing?.isApiBilled);
+      if (!isApiBilled && cp && (cp.fiveHourPct !== null || cp.sevenDayPct !== null || cp.fableSevenDayPct !== null)) {
         const ts = cp.updatedAt ? Date.parse(cp.updatedAt) : 1;
         if (ts >= fleetClaudePlanTs) {
           fleetClaudePlanTs = ts;
           fleetClaudePlan = cp;
           fleetPlanMode = w.rationing?.planMode || 'normal';
           fleetWeeklyPace = w.rationing?.weeklyPace || null;
+        }
+        const acct = w.billing?.account || {};
+        const acctId = String(acct.id || acct.email || acct.label || 'claude:interactive').trim().toLowerCase();
+        const acctLabel = String(acct.label || acct.email || 'Claude Sub').trim();
+        let entry = claudeAccountMap.get(acctId);
+        if (!entry) {
+          entry = {
+            id: acctId,
+            label: acctLabel,
+            email: String(acct.email || ''),
+            orgName: String(acct.orgName || ''),
+            tier: String(acct.tier || ''),
+            crews: [],
+            planUsage: cp,
+            planMode: w.rationing?.planMode || 'normal',
+            weeklyPace: w.rationing?.weeklyPace || null,
+            _ts: ts,
+          };
+          claudeAccountMap.set(acctId, entry);
+        }
+        if (!entry.crews.includes(w.slug)) entry.crews.push(w.slug);
+        if (ts >= entry._ts) {
+          entry._ts = ts;
+          entry.planUsage = cp;
+          entry.planMode = w.rationing?.planMode || 'normal';
+          entry.weeklyPace = w.rationing?.weeklyPace || null;
+          if (acctLabel && acctLabel !== 'Claude Sub') entry.label = acctLabel;
+          if (acct.tier) entry.tier = String(acct.tier);
+          if (acct.email) entry.email = String(acct.email);
         }
       }
       const op = w.telemetry?.orchestrator?.planUsage;
@@ -1311,6 +1343,9 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
         }
       }
     }
+    const claudeAccounts = Array.from(claudeAccountMap.values())
+      .map(({ _ts, ...rest }) => rest)
+      .sort((a, b) => a.label.localeCompare(b.label));
 
     return jsonResponse({
       ok: true,
@@ -1354,6 +1389,7 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       },
       fleetPlan: {
         claude: fleetClaudePlan,
+        claudeAccounts,
         planMode: fleetPlanMode,
         weeklyPace: fleetWeeklyPace,
         fableStats: fleetFableStats,
@@ -3047,6 +3083,49 @@ function renderDashboardHtml(env) {
       color: #6e7681;
       text-align: center;
     }
+    .crew-usage-strip {
+      background: #0d1117;
+      border: 1px solid #21262d;
+      border-radius: 8px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 11.5px;
+    }
+    .crew-usage-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      color: #c9d1d9;
+      font-weight: 600;
+    }
+    .crew-usage-acct {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: #e6edf3;
+    }
+    .crew-usage-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .crew-usage-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: #8b949e;
+      font-variant-numeric: tabular-nums;
+    }
     .session-footer {
       padding-top: 8px;
       border-top: 1px solid #21262d;
@@ -4546,9 +4625,13 @@ function renderDashboardHtml(env) {
 
     function renderPlanBar(data) {
       const fp = data.fleetPlan || {};
-      const cp = fp.claude;
+      const accounts = Array.isArray(fp.claudeAccounts) && fp.claudeAccounts.length > 0
+        ? fp.claudeAccounts
+        : (fp.claude && (fp.claude.fiveHourPct !== null || fp.claude.sevenDayPct !== null || fp.claude.fableSevenDayPct !== null)
+            ? [{ id: 'claude:default', label: 'Claude Sub', tier: '', crews: [], planUsage: fp.claude, planMode: fp.planMode || 'normal', weeklyPace: fp.weeklyPace || null }]
+            : []);
       const op = fp.orchestrator;
-      if (!cp && !op) {
+      if (accounts.length === 0 && !op) {
         planBarEl.className = 'plan-bar';
         planBarEl.innerHTML = '';
         return;
@@ -4560,60 +4643,68 @@ function renderDashboardHtml(env) {
         hard_cap: { cls: 'warn', label: '⛔ Hard Cap' },
         normal: { cls: 'blue', label: '✓ On Pace' },
       };
-      const pm = modeMap[fp.planMode || 'normal'] || modeMap.normal;
       const cells = [];
 
-      if (cp && cp.fiveHourPct !== null) {
-        const pct = Math.min(100, Math.max(0, Number(cp.fiveHourPct)));
-        const rem = Math.max(0, Math.round((100 - pct) * 10) / 10);
-        const fill = pct >= 85 ? 'high' : (pct >= 70 ? 'mid' : 'low');
-        cells.push(
-          '<div class="plan-cell">' +
-            '<div class="plan-head"><span>✦ Claude 5h Window</span><span>' + pct + '% used · ' + rem + '% left</span></div>' +
-            '<div class="meter-track"><div class="meter-fill ' + fill + '" style="width:' + pct + '%"></div></div>' +
-            '<div class="plan-sub"><span>Resets in ' + esc(fmtUntil(cp.fiveHourResetsAt)) + '</span><span>Rolling 5-hour quota</span></div>' +
-          '</div>'
-        );
-      }
+      for (const acct of accounts) {
+        const cp = acct.planUsage || {};
+        const pm = modeMap[acct.planMode || 'normal'] || modeMap.normal;
+        const bars = [];
 
-      if (cp && (cp.sevenDayPct !== null || cp.fableSevenDayPct !== null)) {
-        const allHasPct = cp.sevenDayPct !== null && cp.sevenDayPct !== undefined;
-        const allPct = allHasPct ? Math.min(100, Math.max(0, Number(cp.sevenDayPct))) : 0;
-        const allRem = Math.max(0, Math.round((100 - allPct) * 10) / 10);
-        const allFill = allPct >= 85 ? 'high' : (allPct >= 70 ? 'mid' : 'low');
-        const pace = fp.weeklyPace;
-        const paceStr = pace ? ('Pace: ' + (pace.deltaPct >= 0 ? '+' : '') + pace.deltaPct + '% vs week') : 'Weekly quota';
-        const allMetaText = allHasPct
-          ? (allPct + '% used · ' + allRem + '% left' + (cp.sevenDayResetsAt ? ' · resets ' + fmtUntil(cp.sevenDayResetsAt) : ''))
-          : 'Awaiting quota %';
-
-        const fableHasPct = cp.fableSevenDayPct !== null && cp.fableSevenDayPct !== undefined;
-        const fablePct = fableHasPct ? Math.min(100, Math.max(0, Number(cp.fableSevenDayPct))) : 0;
-        const fableRem = Math.max(0, Math.round((100 - fablePct) * 10) / 10);
-        const fableFill = fablePct >= 85 ? 'high' : (fablePct >= 70 ? 'mid' : 'low');
-        const fableStats = fp.fableStats || { turns7d: 0, tokens7d: 0 };
-        const fableResetIso = cp.fableSevenDayResetsAt || cp.sevenDayResetsAt || '';
-        const fableMetaText = fableHasPct
-          ? (fablePct + '% used · ' + fableRem + '% left' + (fableResetIso ? ' · resets ' + fmtUntil(fableResetIso) : ''))
-          : (fableStats.turns7d > 0
-              ? ('Awaiting quota % · 7d Works: ' + fableStats.turns7d + ' turn' + (fableStats.turns7d === 1 ? '' : 's') + (fableStats.tokens7d ? ' (' + fmtTokens(fableStats.tokens7d) + ' tok)' : ''))
-              : 'Awaiting quota %');
-        const fableTip = fableHasPct
-          ? 'Fable 7-day subscription quota reported by Claude Code statusLine.'
-          : 'Claude Code statusLine currently sends seven_day (All Claude) only; Fable % will auto-populate when exposed in statusLine rate_limits. Run /usage in Terminal to inspect exact Fable %.';
-
-        cells.push(
-          '<div class="plan-cell">' +
-            '<div class="plan-head"><span>✦ 7 day usage</span><span class="badge ' + pm.cls + '">' + pm.label + '</span></div>' +
+        if (cp.fiveHourPct !== null && cp.fiveHourPct !== undefined) {
+          const pct = Math.min(100, Math.max(0, Number(cp.fiveHourPct)));
+          const rem = Math.max(0, Math.round((100 - pct) * 10) / 10);
+          const fill = pct >= 85 ? 'high' : (pct >= 70 ? 'mid' : 'low');
+          const meta = pct + '% used · ' + rem + '% left' + (cp.fiveHourResetsAt ? ' · resets ' + fmtUntil(cp.fiveHourResetsAt) : '');
+          bars.push(
             '<div class="plan-bar-group">' +
-              '<div class="plan-bar-row"><span class="plan-bar-label">All Claude</span><span class="plan-bar-meta">' + esc(allMetaText) + '</span></div>' +
-              '<div class="meter-track' + (allHasPct ? '' : ' muted') + '"><div class="meter-fill ' + allFill + '" style="width:' + allPct + '%"></div></div>' +
-            '</div>' +
-            '<div class="plan-bar-group" data-tip="' + esc(fableTip) + '">' +
-              '<div class="plan-bar-row"><span class="plan-bar-label fable">Fable</span><span class="plan-bar-meta">' + esc(fableMetaText) + '</span></div>' +
-              '<div class="meter-track' + (fableHasPct ? '' : ' muted') + '"><div class="meter-fill ' + fableFill + '" style="width:' + fablePct + '%"></div></div>' +
-            '</div>' +
-            '<div class="plan-sub"><span>' + esc(paceStr) + '</span><span>All Claude · Fable</span></div>' +
+              '<div class="plan-bar-row"><span class="plan-bar-label">5h Window</span><span class="plan-bar-meta">' + esc(meta) + '</span></div>' +
+              '<div class="meter-track"><div class="meter-fill ' + fill + '" style="width:' + pct + '%"></div></div>' +
+            '</div>'
+          );
+        }
+
+        if (cp.sevenDayPct !== null && cp.sevenDayPct !== undefined) {
+          const allPct = Math.min(100, Math.max(0, Number(cp.sevenDayPct)));
+          const allRem = Math.max(0, Math.round((100 - allPct) * 10) / 10);
+          const allFill = allPct >= 85 ? 'high' : (allPct >= 70 ? 'mid' : 'low');
+          const allMeta = allPct + '% used · ' + allRem + '% left' + (cp.sevenDayResetsAt ? ' · resets ' + fmtUntil(cp.sevenDayResetsAt) : '');
+          bars.push(
+            '<div class="plan-bar-group">' +
+              '<div class="plan-bar-row"><span class="plan-bar-label">7d Usage</span><span class="plan-bar-meta">' + esc(allMeta) + '</span></div>' +
+              '<div class="meter-track"><div class="meter-fill ' + allFill + '" style="width:' + allPct + '%"></div></div>' +
+            '</div>'
+          );
+        }
+
+        // Only render Fable bar when Claude Code statusLine actually reports a real Fable quota %
+        if (cp.fableSevenDayPct !== null && cp.fableSevenDayPct !== undefined) {
+          const fablePct = Math.min(100, Math.max(0, Number(cp.fableSevenDayPct)));
+          const fableRem = Math.max(0, Math.round((100 - fablePct) * 10) / 10);
+          const fableFill = fablePct >= 85 ? 'high' : (fablePct >= 70 ? 'mid' : 'low');
+          const fableResetIso = cp.fableSevenDayResetsAt || cp.sevenDayResetsAt || '';
+          const fableMeta = fablePct + '% used · ' + fableRem + '% left' + (fableResetIso ? ' · resets ' + fmtUntil(fableResetIso) : '');
+          bars.push(
+            '<div class="plan-bar-group">' +
+              '<div class="plan-bar-row"><span class="plan-bar-label fable">7d Fable</span><span class="plan-bar-meta">' + esc(fableMeta) + '</span></div>' +
+              '<div class="meter-track"><div class="meter-fill ' + fableFill + '" style="width:' + fablePct + '%"></div></div>' +
+            '</div>'
+          );
+        }
+
+        if (bars.length === 0) continue;
+        const pace = acct.weeklyPace;
+        const paceStr = pace ? ('Pace: ' + (pace.deltaPct >= 0 ? '+' : '') + pace.deltaPct + '% vs week') : 'Subscription quota';
+        const crewList = Array.isArray(acct.crews) ? acct.crews : [];
+        const crewsLabel = crewList.length > 0
+          ? (crewList.length + ' crew' + (crewList.length === 1 ? '' : 's') + ': ' + crewList.join(', '))
+          : 'Claude Sub';
+        const acctTitle = '👤 ' + (acct.label || 'Claude Sub') + (acct.tier ? ' (' + acct.tier + ')' : '');
+
+        cells.push(
+          '<div class="plan-cell">' +
+            '<div class="plan-head"><span title="' + esc(acct.email || acct.label || '') + '">' + esc(acctTitle) + '</span><span class="badge ' + pm.cls + '">' + pm.label + '</span></div>' +
+            bars.join('') +
+            '<div class="plan-sub"><span>' + esc(paceStr) + '</span><span>' + esc(crewsLabel) + '</span></div>' +
           '</div>'
         );
       }
@@ -4899,14 +4990,72 @@ function renderDashboardHtml(env) {
         const costStr = (bil.sessionCostUsd !== null && bil.sessionCostUsd !== undefined && Number.isFinite(Number(bil.sessionCostUsd)))
           ? ' · $' + Number(bil.sessionCostUsd).toFixed(2)
           : '';
+        const acct = bil.account || {};
+        const acctLabel = String(acct.label || acct.email || '').trim();
+        const acctTier = String(acct.tier || '').trim();
         let billingBadgeHtml = '';
         if (w.fullStatusAvailable) {
           if (bil.mode === 'openrouter') {
-            billingBadgeHtml = '<span class="badge purple" data-tip="Billing: Pay-as-you-go via OpenRouter (' + esc(bil.providerHost || 'openrouter.ai') + (bil.defaultModel ? ' · ' + bil.defaultModel : '') + '). Consumer OAuth is parked.">🔀 OpenRouter' + esc(costStr) + '</span>';
+            billingBadgeHtml = '<span class="badge purple" data-tip="Billing: Pay-as-you-go via OpenRouter (' + esc(bil.providerHost || 'openrouter.ai') + (bil.defaultModel ? ' · ' + bil.defaultModel : '') + '). Consumer OAuth is parked.">🔀 ' + esc(acctLabel || 'OpenRouter') + esc(costStr) + '</span>';
           } else if (bil.mode === 'anthropic-api' || bil.mode === 'custom-api') {
-            billingBadgeHtml = '<span class="badge warn" data-tip="Billing: Pay-as-you-go API (' + esc(bil.providerHost || 'api.anthropic.com') + '). Consumer OAuth is parked.">💳 ' + (bil.mode === 'anthropic-api' ? 'Anthropic API' : esc(bil.providerHost || 'Custom API')) + esc(costStr) + '</span>';
+            billingBadgeHtml = '<span class="badge warn" data-tip="Billing: Pay-as-you-go API (' + esc(bil.providerHost || 'api.anthropic.com') + '). Consumer OAuth is parked.">💳 ' + esc(acctLabel || (bil.mode === 'anthropic-api' ? 'Anthropic API' : (bil.providerHost || 'Custom API'))) + esc(costStr) + '</span>';
           } else {
-            billingBadgeHtml = '<span class="pill" data-tip="Billing: Interactive claude.ai Pro/Max subscription (OAuth persisted on /workspace; Remote Control enabled).">🔑 Billing (claude sub)</span>';
+            const subLabel = acctLabel ? (acctLabel + (acctTier ? ' (' + acctTier + ')' : '')) : 'Claude Sub';
+            billingBadgeHtml = '<span class="pill" data-tip="Claude Account: ' + esc(subLabel) + ' (OAuth persisted on /workspace; Remote Control enabled).">👤 ' + esc(subLabel) + '</span>';
+          }
+        }
+        let crewUsageStripHtml = '';
+        if (w.fullStatusAvailable && !bil.isApiBilled) {
+          const wpu = cc.planUsage || {};
+          const uBars = [];
+          if (wpu.fiveHourPct !== null && wpu.fiveHourPct !== undefined) {
+            const p5 = Math.min(100, Math.max(0, Number(wpu.fiveHourPct)));
+            const f5 = p5 >= 85 ? 'high' : (p5 >= 70 ? 'mid' : 'low');
+            uBars.push(
+              '<div>' +
+                '<div class="crew-usage-row"><span>5h</span><span>' + p5 + '% used' + (wpu.fiveHourResetsAt ? ' · resets ' + esc(fmtUntil(wpu.fiveHourResetsAt)) : '') + '</span></div>' +
+                '<div class="meter-track"><div class="meter-fill ' + f5 + '" style="width:' + p5 + '%"></div></div>' +
+              '</div>'
+            );
+          }
+          if (wpu.sevenDayPct !== null && wpu.sevenDayPct !== undefined) {
+            const p7 = Math.min(100, Math.max(0, Number(wpu.sevenDayPct)));
+            const f7 = p7 >= 85 ? 'high' : (p7 >= 70 ? 'mid' : 'low');
+            uBars.push(
+              '<div>' +
+                '<div class="crew-usage-row"><span>7d</span><span>' + p7 + '% used' + (wpu.sevenDayResetsAt ? ' · resets ' + esc(fmtUntil(wpu.sevenDayResetsAt)) : '') + '</span></div>' +
+                '<div class="meter-track"><div class="meter-fill ' + f7 + '" style="width:' + p7 + '%"></div></div>' +
+              '</div>'
+            );
+          }
+          if (wpu.fableSevenDayPct !== null && wpu.fableSevenDayPct !== undefined) {
+            const pf = Math.min(100, Math.max(0, Number(wpu.fableSevenDayPct)));
+            const ff = pf >= 85 ? 'high' : (pf >= 70 ? 'mid' : 'low');
+            const fReset = wpu.fableSevenDayResetsAt || wpu.sevenDayResetsAt || '';
+            uBars.push(
+              '<div>' +
+                '<div class="crew-usage-row"><span style="color:#d2a8ff">7d Fable</span><span>' + pf + '% used' + (fReset ? ' · resets ' + esc(fmtUntil(fReset)) : '') + '</span></div>' +
+                '<div class="meter-track"><div class="meter-fill ' + ff + '" style="width:' + pf + '%"></div></div>' +
+              '</div>'
+            );
+          }
+          if (uBars.length > 0) {
+            const subTitle = (acctLabel || 'Claude Sub') + (acctTier ? ' (' + acctTier + ')' : '');
+            const wpmMap = {
+              sprint: { cls: 'ok', label: 'Sprint' },
+              conserve: { cls: 'warn', label: 'Conserve' },
+              hard_cap: { cls: 'warn', label: 'Cap' },
+              normal: { cls: 'blue', label: 'On Pace' },
+            };
+            const wpm = wpmMap[rat.planMode || 'normal'] || wpmMap.normal;
+            crewUsageStripHtml =
+              '<div class="crew-usage-strip">' +
+                '<div class="crew-usage-head">' +
+                  '<span class="crew-usage-acct" title="' + esc(acct.email || subTitle) + '">👤 ' + esc(subTitle) + '</span>' +
+                  '<span class="badge ' + wpm.cls + '" style="padding:1px 7px;font-size:10.5px">' + wpm.label + '</span>' +
+                '</div>' +
+                '<div class="crew-usage-bars">' + uBars.join('') + '</div>' +
+              '</div>';
           }
         }
         let railwayBadgeHtml = '';
@@ -5233,6 +5382,7 @@ function renderDashboardHtml(env) {
             '<div class="card-sec">' +
               '<div class="card-sec-label">Status</div>' +
               modeStripHtml +
+              crewUsageStripHtml +
               rationStripHtml +
               staleStripHtml +
               externalWaitsStripHtml +
