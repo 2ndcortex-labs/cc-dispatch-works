@@ -1460,7 +1460,9 @@ export async function handleWorkerAction(request, env, slug, action) {
         ? `https://${slug}.${domain}/orchestration/policy`
         : (action === 'prompt'
             ? `https://${slug}.${domain}/terminal/prompt`
-            : `https://${slug}.${domain}/orchestration/${action}`));
+            : (action === 'launch'
+                ? `https://${slug}.${domain}/terminal/launch`
+                : `https://${slug}.${domain}/orchestration/${action}`)));
 
   let payload = { source: 'fleet-dashboard' };
   if (action === 'feedback-reply') {
@@ -1482,6 +1484,11 @@ export async function handleWorkerAction(request, env, slug, action) {
       prompt: typeof bodyObj.prompt === 'string' ? bodyObj.prompt : '',
       preserveSuper: bodyObj.preserveSuper === true,
       force: Boolean(bodyObj.force),
+    };
+  } else if (action === 'launch') {
+    payload = {
+      mode: typeof bodyObj.mode === 'string' ? bodyObj.mode : 'auto',
+      resumeSessionId: typeof bodyObj.resumeSessionId === 'string' ? bodyObj.resumeSessionId : '',
     };
   }
 
@@ -3185,7 +3192,7 @@ function renderDashboardHtml(env) {
     button.session-exit-btn:hover { background: #d2992222; border-color: #e3b341; color: #f5d061; }
     button.session-exit-btn.update-ready { border-color: #f85149aa; color: #fca5a5; background: #450a0a44; }
     button.session-exit-btn.update-ready:hover { background: #b6232444; border-color: #f85149; color: #ffffff; }
-    a.session-resume-btn {
+    button.session-resume-btn, a.session-resume-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -3200,9 +3207,10 @@ function renderDashboardHtml(env) {
       font-weight: 600;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       text-decoration: none;
+      cursor: pointer;
       transition: background 0.12s ease, border-color 0.12s ease;
     }
-    a.session-resume-btn:hover { background: #1f6feb22; border-color: #58a6ff; color: #a5d6ff; }
+    button.session-resume-btn:hover, a.session-resume-btn:hover { background: #1f6feb22; border-color: #58a6ff; color: #a5d6ff; }
     .help-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; color: #c9d1d9; }
     .help-list li { display: flex; gap: 8px; align-items: baseline; }
     .help-key { flex-shrink: 0; font-weight: 600; color: #f0f6fc; background: #21262d; border: 1px solid #30363d; border-radius: 5px; padding: 1px 7px; font-size: 11px; white-space: nowrap; }
@@ -5351,8 +5359,8 @@ function renderDashboardHtml(env) {
         const exitPillHtml = (w.online && w.fullStatusAvailable)
           ? '<button type="button" class="session-exit-btn' + (anyUpdateReady ? ' update-ready' : '') + '" data-exit-crew="' + esc(w.slug) + '" data-crew-working="' + (isWorking ? '1' : '0') + '" data-tip="' + esc(anyUpdateReady ? 'Updates ready! Send /exit to Claude Code, then click ▶ Resume Session to auto-update and resume.' : 'Send /exit to cleanly exit the running Claude Code session in tmux.') + '">▶ /exit</button>'
           : '';
-        const resumePillHtml = w.lastSessionId
-          ? '<a class="session-resume-btn" href="' + esc(w.urls.terminal + '?resume=' + encodeURIComponent(w.lastSessionId)) + '" target="_blank" rel="noopener noreferrer" data-tip="Open Terminal, auto-apply any pending Corhub/CC updates, and resume Claude Code session ' + esc(w.lastSessionId) + '.">▶ Resume Session</a>'
+        const resumePillHtml = (w.online && w.fullStatusAvailable)
+          ? '<button type="button" class="session-resume-btn" data-resume-crew="' + esc(w.slug) + '" data-resume-session-id="' + esc(w.lastSessionId || '') + '" data-tip="' + esc(w.lastSessionId ? ('Auto-apply any pending Corhub/CC updates and resume Claude Code session ' + w.lastSessionId + ' directly in tmux (no new tab).') : 'Launch Claude Code directly in tmux (auto-applies any pending Corhub/CC updates first).') + '">▶ Resume Session</button>'
           : '';
         const sessionFooterHtml = (advisoryRowHtml || exitPillHtml || resumePillHtml)
           ? '<div class="session-footer">' +
@@ -5780,6 +5788,34 @@ function renderDashboardHtml(env) {
         } finally {
           exitCrewBtn.disabled = false;
           exitCrewBtn.textContent = origLabel;
+        }
+        return;
+      }
+
+      const resumeCrewBtn = e.target.closest('button[data-resume-crew]');
+      if (resumeCrewBtn) {
+        const crewSlug = resumeCrewBtn.dataset.resumeCrew;
+        const resumeSessionId = (resumeCrewBtn.dataset.resumeSessionId || '').trim();
+        const origLabel = resumeCrewBtn.textContent;
+        resumeCrewBtn.disabled = true;
+        resumeCrewBtn.textContent = '⏳ Resuming...';
+        try {
+          const res = await fetch('/api/workers/' + encodeURIComponent(crewSlug) + '/launch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({ mode: 'auto', resumeSessionId }),
+          });
+          const data = await res.json().catch(() => ({ ok: false }));
+          if (!res.ok || !data.ok) {
+            showBanner('err', data.error || ('Failed to resume session on ' + crewSlug));
+          } else {
+            showBanner('info', 'Launching cc-launch on ' + crewSlug + ' — applying any pending Corhub/CC updates and resuming session in tmux...');
+            setTimeout(() => loadFleet(true), 2500);
+            setTimeout(() => loadFleet(true), 16000);
+          }
+        } finally {
+          resumeCrewBtn.disabled = false;
+          resumeCrewBtn.textContent = origLabel;
         }
         return;
       }
@@ -9669,7 +9705,7 @@ export default {
       }
     }
 
-    const actionMatch = url.pathname.match(/^\/api\/workers\/([a-z0-9][a-z0-9-]{0,62})\/(pause|resume|feedback-reply|policy|prompt)$/);
+    const actionMatch = url.pathname.match(/^\/api\/workers\/([a-z0-9][a-z0-9-]{0,62})\/(pause|resume|feedback-reply|policy|prompt|launch)$/);
     if (request.method === 'POST' && actionMatch) {
       const auth = await authorizeAdmin(request, env, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);

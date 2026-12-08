@@ -107,7 +107,11 @@ NODE_EOF
 )"
       if [ "${needs_cc_update}" = "1" ]; then
         echo "[cc-launch] Updating Claude Code (v${cur_ver} -> v${latest_ver})..." >&2
-        npm install -g @anthropic-ai/claude-code@latest --no-audit --no-fund >/dev/null 2>&1 || echo "[cc-launch] WARN: Claude Code npm update failed (continuing with v${cur_ver})." >&2
+        if npm install -g @anthropic-ai/claude-code@latest --no-audit --no-fund; then
+          echo "[cc-launch] Updated Claude Code to v${latest_ver}." >&2
+        else
+          echo "[cc-launch] WARN: Claude Code npm update failed (continuing with v${cur_ver})." >&2
+        fi
       fi
     fi
   fi

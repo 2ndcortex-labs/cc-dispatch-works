@@ -1718,6 +1718,10 @@ export function maybeLaunchClaudeInTerminal({ mode = 'auto', trigger = 'auto-ope
   if (action === 'resume') {
     lastResumeLaunchAtMs = now;
   }
+  // Invalidate update-check cache shortly after launch so cc-launch auto-updates show up green on next poll
+  setTimeout(() => {
+    updatesCache.checkedAtMs = 0;
+  }, 15000).unref?.();
 
   return {
     launched: true,
@@ -1738,7 +1742,8 @@ function handleTerminalLaunch(req, res) {
   readJsonBody(req, res, 4096, (parsed) => {
     const rawMode = typeof parsed.mode === 'string' ? parsed.mode.trim() : 'auto';
     const mode = rawMode === 'fresh' || rawMode === 'login' ? rawMode : 'auto';
-    const result = maybeLaunchClaudeInTerminal({ mode, trigger: 'manual-button' });
+    const resumeSessionId = typeof parsed.resumeSessionId === 'string' ? parsed.resumeSessionId.trim() : '';
+    const result = maybeLaunchClaudeInTerminal({ mode, trigger: 'manual-button', resumeSessionId });
     if (!result.launched) {
       const slug = process.env.PROJECT_SLUG || 'claude-worker';
       const status = result.reason === 'claude_running' || result.reason === 'busy' ? 409 : 500;
@@ -4193,7 +4198,11 @@ export const server = http.createServer((req, res) => {
       return proxyRequest(req, res, { port: ttydPort, path: '/terminal/' });
     }
     const resumeSessionId = urlObj.searchParams.get('resume') || '';
-    const autoLaunch = maybeLaunchClaudeInTerminal({ mode: 'auto', trigger: 'auto-open', resumeSessionId });
+    const autoLaunch = maybeLaunchClaudeInTerminal({
+      mode: 'auto',
+      trigger: resumeSessionId ? 'explicit-resume' : 'auto-open',
+      resumeSessionId,
+    });
     res.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',

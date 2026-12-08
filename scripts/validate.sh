@@ -6204,6 +6204,7 @@ assert.equal(dashRes.status, 200);
 const dashHtml = await dashRes.text();
 assert.ok(dashHtml.includes('💡 Suggestion Box'));
 assert.ok(dashHtml.includes('▶ Resume Session'));
+assert.ok(dashHtml.includes('data-resume-crew='));
 assert.ok(dashHtml.includes('▶ /exit'));
 assert.ok(dashHtml.includes('data-exit-crew='));
 assert.ok(dashHtml.includes('update-advisory-row'));
@@ -6212,6 +6213,38 @@ assert.ok(dashHtml.includes('🔴 CC Update'));
 const dashScript = dashHtml.match(/<script>([\s\S]*?)<\/script>/);
 assert.ok(dashScript);
 new Function(dashScript[1]);
+
+// 2b. POST /api/workers/:slug/launch forwards mode + resumeSessionId to /terminal/launch
+const origFetch41 = globalThis.fetch;
+let launchForwarded = null;
+globalThis.fetch = async (url, init = {}) => {
+  if (String(url).endsWith('/terminal/launch')) {
+    launchForwarded = { url: String(url), body: JSON.parse(init.body) };
+    return new Response(JSON.stringify({ ok: true, launched: true, command: 'cc-launch --id sess-123' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  return origFetch41(url, init);
+};
+try {
+  const launchRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/workers/test-worker/launch', {
+    method: 'POST',
+    headers: { 'Cf-Access-Jwt-Assertion': 'fake-jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode: 'auto', resumeSessionId: 'sess-123' }),
+  }), {
+    CF_DOMAIN: 'mytunnels.fyi',
+    ORG_NAME: '2ndcortex-labs',
+    MCP_BASE_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+    CF_ACCESS_CLIENT_ID: 'cid',
+    CF_ACCESS_CLIENT_SECRET: 'csec',
+  });
+  assert.equal(launchRes.status, 200);
+  assert.equal(launchForwarded.url, 'https://test-worker.mytunnels.fyi/terminal/launch');
+  assert.equal(launchForwarded.body.resumeSessionId, 'sess-123');
+} finally {
+  globalThis.fetch = origFetch41;
+}
 
 // 3. cc-launch includes auto-update helper for clean corhub + Claude Code
 const ccLaunch = fs.readFileSync('./templates/railway-worker/cc-launch', 'utf8');
