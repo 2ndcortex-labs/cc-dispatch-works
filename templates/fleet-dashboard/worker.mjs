@@ -71,6 +71,10 @@ import {
   listGuidebookTemplates,
   parseGeometryPlanes,
 } from './docs.mjs';
+import {
+  getHippocampusMeta,
+  getHub,
+} from './hippocampus.mjs';
 
 const RESERVED_SLUGS = new Set(['cc-dispatch', 'dispatch', 'cc-orchestrations', 'www', 'api']);
 
@@ -371,7 +375,7 @@ async function ingestStandupDocsForSession(env, rawToken, rawText, contentType =
       // Non-fatal: GitHub commit already succeeded
     }
     const updatedSession = await recordStandupSessionPost(env.DB, token, { bundleId: commit.shortSha || bundle.id });
-    await markIdeasIncorporatedForProject(env.DB, session.project_slug, commit.shortSha || bundle.id);
+    await getHub(env).markIdeasIncorporatedForProject(session.project_slug, commit.shortSha || bundle.id);
     await upsertRoadProject(env.DB, {
       slug: session.project_slug,
       brief: title || session.title || '',
@@ -404,7 +408,7 @@ async function ingestStandupDocsForSession(env, rawToken, rawText, contentType =
     { actor: `standup:${session.project_slug}` }
   );
   const updatedSession = await recordStandupSessionPost(env.DB, token, { bundleId: bundle.id });
-  await markIdeasIncorporatedForProject(env.DB, session.project_slug, bundle.id);
+  await getHub(env).markIdeasIncorporatedForProject(session.project_slug, bundle.id);
   await upsertRoadProject(env.DB, {
     slug: session.project_slug,
     brief: title || session.title || '',
@@ -1088,18 +1092,26 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
   }
 
   try {
-    const [tunnels, obSummary, waitsSummary, pendingBundles, ideasInboxCount, rwUsage, docsSummary, crewProjectMap] = await Promise.all([
+    const hub = getHub(env);
+    const emptyHubSummary = {
+      orderbook: { byWorker: new Map(), totalQueued: 0, totalActive: 0 },
+      ideasInboxCount: 0,
+      entries: { total: 0, byKind: {} },
+      retentionDays: RETENTION_DAYS,
+    };
+    const [tunnels, hubSummary, waitsSummary, pendingBundles, rwUsage, docsSummary, crewProjectMap] = await Promise.all([
       listWorkerTunnels(env),
-      env.DB ? getFleetOrderbookSummary(env.DB).catch(() => ({ byWorker: new Map(), totalQueued: 0, totalActive: 0 })) : Promise.resolve({ byWorker: new Map(), totalQueued: 0, totalActive: 0 }),
+      hub.available ? hub.getSummary().catch(() => emptyHubSummary) : Promise.resolve(emptyHubSummary),
       env.DB ? getFleetExternalWaitsSummary(env.DB).catch(() => ({ byWorker: new Map(), totalOpen: 0 })) : Promise.resolve({ byWorker: new Map(), totalOpen: 0 }),
       env.DB ? listStagedDocBundles(env.DB, { status: 'pending', limit: 20, includeContent: false }).catch(() => []) : Promise.resolve([]),
-      env.DB ? getIdeasInboxCount(env.DB).catch(() => 0) : Promise.resolve(0),
       env.RAILWAY_API_TOKEN
         ? getFleetRailwayUsage(env, { forceFresh }).catch((err) => ({ enabled: true, error: err instanceof Error ? err.message : String(err), bySlug: {} }))
         : Promise.resolve({ enabled: false, error: '', bySlug: {} }),
       listFleetWorkerDocs(env, { forceFresh }).catch((err) => ({ enabled: false, needsToken: false, repo: '', bySlug: {}, error: err instanceof Error ? err.message : String(err) })),
       env.DB ? getCrewProjectMap(env.DB).catch(() => ({})) : Promise.resolve({}),
     ]);
+    const obSummary = hubSummary.orderbook || emptyHubSummary.orderbook;
+    const ideasInboxCount = Number(hubSummary.ideasInboxCount || 0);
     const roadProjects = await buildMergedRoadProjects(env, { docsSummary });
     const superDocsRepo = cleanSuperDocsRepo(env.SUPER_DOCS_REPO);
     const activeDocsRepo = docsSummary?.repo || superDocsRepo;
@@ -1205,14 +1217,23 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       workingCount,
       fleetRolling,
       fleetOrderbook: {
-        enabled: Boolean(env.DB),
+        enabled: Boolean(hub.available),
+        backend: hub.mode,
         totalQueued: obSummary.totalQueued,
         totalActive: obSummary.totalActive,
-        retentionDays: RETENTION_DAYS,
+        retentionDays: hubSummary.retentionDays || RETENTION_DAYS,
       },
       suggestionBox: {
-        enabled: Boolean(env.DB),
+        enabled: Boolean(hub.available),
+        backend: hub.mode,
         inboxCount: ideasInboxCount,
+      },
+      hippocampus: {
+        enabled: hub.mode === 'hippocampus',
+        url: hub.url || '',
+        namespace: hub.namespace || 'default',
+        entriesCount: Number(hubSummary.entries?.total || 0),
+        entriesByKind: hubSummary.entries?.byKind || {},
       },
       guidebookTemplates: {
         enabled: Boolean(docsSummary?.enabled),
@@ -1438,8 +1459,9 @@ export async function handleProvisionWorker(request, env) {
         planeName,
       });
     }
-    if (initialWorkTitle && env.DB) {
-      const created = await createWorkOrder(env.DB, {
+    const provisionHub = getHub(env);
+    if (initialWorkTitle && provisionHub.available) {
+      const created = await provisionHub.createWorkOrder({
         worker_slug: slug,
         title: initialWorkTitle,
         priority: priorityNum,
@@ -3304,6 +3326,7 @@ function renderDashboardHtml(env) {
       <span id="fleet-turns-pill" class="pill" style="display:none"></span>
       <span id="fleet-orders-pill" class="pill" style="display:none"></span>
       <button id="guidebooks-pill-btn" type="button" class="pill" style="cursor:pointer;display:none" title="Works-wide Roadwork Guidebook Templates (super-docs/guidebooks/)">📚 Guidebooks (0)</button>
+      <a id="hippocampus-pill-link" href="#" target="_blank" rel="noopener noreferrer" class="pill" style="display:none;text-decoration:none;color:#9ecbff" title="Connected standalone Hippocampus hub (Work Orders, Ideas, Context &amp; News)">🧠 Hippocampus</a>
       <span id="heartbeat-pill" class="pill"><span class="dot green pulse"></span>Live</span>
       <button id="refresh-btn" type="button" style="margin-left:auto;padding:3px 10px;font-size:11.5px;border-radius:999px">🔄 Refresh</button>
     </div>
@@ -4275,6 +4298,17 @@ function renderDashboardHtml(env) {
         const gbCnt = Number(data.guidebookTemplates.count || 0);
         gbPillBtn.style.display = 'inline-flex';
         gbPillBtn.textContent = '📚 Guidebooks (' + gbCnt + ')';
+      }
+      const hippoLink = document.getElementById('hippocampus-pill-link');
+      if (hippoLink) {
+        if (data.hippocampus && data.hippocampus.enabled && data.hippocampus.url) {
+          const entCnt = Number(data.hippocampus.entriesCount || 0);
+          hippoLink.href = data.hippocampus.url;
+          hippoLink.textContent = entCnt > 0 ? ('🧠 Hippocampus (' + entCnt + ')') : '🧠 Hippocampus';
+          hippoLink.style.display = 'inline-flex';
+        } else {
+          hippoLink.style.display = 'none';
+        }
       }
       const standupLinkEl = document.getElementById('standup-import-link');
       if (standupLinkEl) {
@@ -6799,10 +6833,11 @@ export default {
       if (!(await isValidIdeasIngestBearer(request, env))) {
         return jsonResponse({ ok: false, error: 'Forbidden: Valid ingest Bearer token required.' }, 403);
       }
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook/Ideas backend configured (D1 or Hippocampus)' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const res = await createIdea(env.DB, { ...body, source: body.source || 'webhook' });
+        const res = await hub.createIdea({ ...body, source: body.source || 'webhook' });
         return jsonResponse({ ok: true, ...res }, res.created ? 201 : 200);
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
@@ -6836,8 +6871,9 @@ export default {
     if (url.pathname === '/api/ideas' && request.method === 'GET') {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
-      const res = await listIdeas(env.DB, {
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook/Ideas backend configured (D1 or Hippocampus)' }, 503);
+      const res = await hub.listIdeas({
         status: url.searchParams.get('status') || 'inbox',
         limit: url.searchParams.get('limit') || '100',
       });
@@ -6847,10 +6883,11 @@ export default {
     if (url.pathname === '/api/ideas' && request.method === 'POST') {
       const auth = await authorizeAdmin(request, env, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook/Ideas backend configured (D1 or Hippocampus)' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const res = await createIdea(env.DB, { ...body, source: body.source || auth.actor });
+        const res = await hub.createIdea({ ...body, source: body.source || auth.actor });
         return jsonResponse({ ok: true, ...res }, res.created ? 201 : 200);
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
@@ -6862,10 +6899,11 @@ export default {
       const ideaId = ideaRouteMatch[1];
       const auth = await authorizeAdmin(request, env, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook/Ideas backend configured (D1 or Hippocampus)' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const res = await routeIdeaToWorkOrder(env.DB, ideaId, {
+        const res = await hub.routeIdeaToWorkOrder(ideaId, {
           workerSlug: body.worker_slug || body.workerSlug || '',
           priority: body.priority,
           title: body.title,
@@ -7085,8 +7123,9 @@ export default {
         let finalTitle = String(body.title || '').trim();
         let finalNotes = String(body.notes || '').trim();
         const ideaId = String(body.idea_id || body.ideaId || '').trim();
-        if (ideaId && env.DB) {
-          idea = await routeIdeaToNewProject(env.DB, ideaId, {
+        const standupHub = getHub(env);
+        if (ideaId && standupHub.available) {
+          idea = await standupHub.routeIdeaToNewProject(ideaId, {
             projectSlug,
             title: finalTitle,
             notes: finalNotes,
@@ -7163,10 +7202,11 @@ export default {
       const ideaId = ideaItemMatch[1];
       const auth = await authorizeAdmin(request, env, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook/Ideas backend configured (D1 or Hippocampus)' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const idea = await updateIdea(env.DB, ideaId, body);
+        const idea = await hub.updateIdea(ideaId, body);
         if (!idea) return jsonResponse({ ok: false, error: 'Idea not found' }, 404);
         return jsonResponse({ ok: true, idea });
       } catch (err) {
@@ -7210,7 +7250,7 @@ export default {
               // Non-fatal: GitHub commit already succeeded
             }
             if (parsed.projectSlug) {
-              await markIdeasIncorporatedForProject(env.DB, parsed.projectSlug, commit.shortSha || bundle.id);
+              await getHub(env).markIdeasIncorporatedForProject(parsed.projectSlug, commit.shortSha || bundle.id);
               await upsertRoadProject(env.DB, {
                 slug: parsed.projectSlug,
                 status: 'active',
@@ -7218,6 +7258,8 @@ export default {
                 actor: auth.actor || 'operator',
               }).catch(() => {});
             }
+          } else if (parsed.projectSlug) {
+            await getHub(env).markIdeasIncorporatedForProject(parsed.projectSlug, commit.shortSha || bundle.id);
           }
           return jsonResponse({ ok: true, mode: 'direct_commit', commit, bundle }, 201);
         }
@@ -7225,7 +7267,7 @@ export default {
         if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured (and SUPER_DOCS_RW_TOKEN not set)' }, 503);
         const bundle = await stageDocBundle(env.DB, body, { actor: auth.actor || 'operator' });
         if (bundle.project_slug) {
-          await markIdeasIncorporatedForProject(env.DB, bundle.project_slug, bundle.id);
+          await getHub(env).markIdeasIncorporatedForProject(bundle.project_slug, bundle.id);
           await upsertRoadProject(env.DB, {
             slug: bundle.project_slug,
             status: 'active',
@@ -7314,10 +7356,11 @@ export default {
       if (!(await isValidIngestBearer(request, env))) {
         return jsonResponse({ ok: false, error: 'Forbidden: Valid ORDERBOOK_INGEST_TOKEN Bearer token required.' }, 403);
       }
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook backend configured (D1 or Hippocampus)' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const res = await createWorkOrder(env.DB, body);
+        const res = await hub.createWorkOrder(body);
         return jsonResponse({ ok: true, ...res }, res.created ? 201 : 200);
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
@@ -7331,7 +7374,8 @@ export default {
       if (!hasAccess) {
         return jsonResponse({ ok: false, error: 'Forbidden: Cloudflare Access session or Service Token required.' }, 403);
       }
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook backend configured (D1 or Hippocampus)' }, 503);
       try {
         const body = await parseJsonRequest(request);
         const sourceId = String(body.source_id || body.sourceId || request.headers.get('x-super-source-id') || '').trim();
@@ -7342,10 +7386,10 @@ export default {
         const mergedPayload = (rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload))
           ? { source_id: sourceId, ...rawPayload }
           : { source_id: sourceId, data: rawPayload };
-        const res = await createWorkOrder(env.DB, { ...body, payload: mergedPayload });
+        const res = await hub.createWorkOrder({ ...body, payload: mergedPayload });
         if (res.created && res.order) {
           const authorLabel = sourceId.startsWith('super:') ? sourceId : `super:${sourceId}`;
-          await recordProgressUpdate(env.DB, res.order.worker_slug, {
+          await hub.recordProgressUpdate(res.order.worker_slug, {
             order_id: res.order.id,
             phase: 'queued',
             summary: `Enqueued by ${sourceId}: ${res.order.title}`,
@@ -7361,8 +7405,9 @@ export default {
     if (url.pathname === '/api/orders' && request.method === 'GET') {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
-      const orders = await listWorkOrders(env.DB, {
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook backend configured (D1 or Hippocampus)' }, 503);
+      const orders = await hub.listWorkOrders({
         workerSlug: url.searchParams.get('worker_slug') || '',
         status: url.searchParams.get('status') || '',
         limit: url.searchParams.get('limit') || '50',
@@ -7373,10 +7418,11 @@ export default {
     if (url.pathname === '/api/orders' && request.method === 'POST') {
       const auth = await authorizeAdmin(request, env, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook backend configured (D1 or Hippocampus)' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const res = await createWorkOrder(env.DB, body);
+        const res = await hub.createWorkOrder(body);
         return jsonResponse({ ok: true, ...res }, res.created ? 201 : 200);
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
@@ -7386,8 +7432,9 @@ export default {
     if (url.pathname === '/api/progress' && request.method === 'GET') {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
-      const progress = await listProgressUpdates(env.DB, {
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook backend configured (D1 or Hippocampus)' }, 503);
+      const progress = await hub.listProgressUpdates({
         workerSlug: url.searchParams.get('worker_slug') || '',
         orderId: url.searchParams.get('order_id') || '',
         phase: url.searchParams.get('phase') || '',
@@ -7403,8 +7450,9 @@ export default {
       const slug = workerOrdersMatch[1];
       const auth = await authorizeWorkerOrAdmin(request, env, slug, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
-      const orders = await listWorkOrders(env.DB, {
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook backend configured (D1 or Hippocampus)' }, 503);
+      const orders = await hub.listWorkOrders({
         workerSlug: slug,
         status: url.searchParams.get('status') || '',
         limit: url.searchParams.get('limit') || '50',
@@ -7416,10 +7464,11 @@ export default {
       const slug = workerOrdersMatch[1];
       const auth = await authorizeWorkerOrAdmin(request, env, slug, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook backend configured (D1 or Hippocampus)' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const res = await createWorkOrder(env.DB, { ...body, worker_slug: slug });
+        const res = await hub.createWorkOrder({ ...body, worker_slug: slug });
         return jsonResponse({ ok: true, ...res }, res.created ? 201 : 200);
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
@@ -7431,10 +7480,11 @@ export default {
       const slug = claimMatch[1];
       const auth = await authorizeWorkerOrAdmin(request, env, slug, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook backend configured (D1 or Hippocampus)' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const order = await claimNextWorkOrder(env.DB, slug, body.claimed_by || body.claimedBy || auth.actor);
+        const order = await hub.claimNextWorkOrder(slug, body.claimed_by || body.claimedBy || auth.actor);
         return jsonResponse({ ok: true, worker_slug: slug, order });
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
@@ -7447,10 +7497,11 @@ export default {
       if (!VALID_ORDER_ID_RE.test(orderId)) return jsonResponse({ ok: false, error: 'Invalid orderId' }, 400);
       const auth = await authorizeWorkerOrAdmin(request, env, slug, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook backend configured (D1 or Hippocampus)' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const order = await updateWorkOrder(env.DB, slug, orderId, { ...body, author: body.author || auth.actor });
+        const order = await hub.updateWorkOrder(slug, orderId, { ...body, author: body.author || auth.actor });
         if (!order) return jsonResponse({ ok: false, error: 'Work order not found for this worker' }, 404);
         return jsonResponse({ ok: true, order });
       } catch (err) {
@@ -7463,8 +7514,9 @@ export default {
       const slug = workerProgressMatch[1];
       const auth = await authorizeWorkerOrAdmin(request, env, slug, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
-      const progress = await listProgressUpdates(env.DB, {
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook backend configured (D1 or Hippocampus)' }, 503);
+      const progress = await hub.listProgressUpdates({
         workerSlug: slug,
         orderId: url.searchParams.get('order_id') || '',
         phase: url.searchParams.get('phase') || '',
@@ -7478,10 +7530,11 @@ export default {
       const slug = workerProgressMatch[1];
       const auth = await authorizeWorkerOrAdmin(request, env, slug, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const hub = getHub(env);
+      if (!hub.available) return jsonResponse({ ok: false, error: 'No Orderbook backend configured (D1 or Hippocampus)' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const entry = await recordProgressUpdate(env.DB, slug, { ...body, author: body.author || auth.actor });
+        const entry = await hub.recordProgressUpdate(slug, { ...body, author: body.author || auth.actor });
         return jsonResponse({ ok: true, progress: entry }, 201);
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
@@ -7563,7 +7616,8 @@ export default {
   },
 
   async scheduled(_event, env, ctx) {
-    if (!env.DB) return;
-    ctx.waitUntil(pruneExpiredRecords(env.DB, RETENTION_DAYS));
+    const hub = getHub(env);
+    if (!hub.available && !env.DB) return;
+    ctx.waitUntil(hub.pruneExpired(RETENTION_DAYS));
   },
 };

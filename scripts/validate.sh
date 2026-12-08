@@ -4988,4 +4988,236 @@ try {
 NODE_EOF
 echo "Works Guidebook Templates (skill, super-docs.sh, & public Bearer-only API) tests passed!"
 
+echo "36. Testing Hippocampus Standalone Hub Adapter (HIPPOCAMPUS_URL + HIPPOCAMPUS_TOKEN delegation, 1-hop /api/summary, & D1 fallback)..."
+node --no-warnings --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+
+const workerMod = await import('./templates/fleet-dashboard/worker.mjs');
+const hippoMod = await import('./templates/fleet-dashboard/hippocampus.mjs');
+const worker = workerMod.default;
+
+assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('hippocampus.mjs'));
+assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('HIPPOCAMPUS_URL'));
+assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('HIPPOCAMPUS_TOKEN'));
+assert.ok(fs.readFileSync('./scripts/org-setup-gsm.sh', 'utf8').includes('SCL_HIPPOCAMPUS_URL'));
+
+// Verify D1 fallback when HIPPOCAMPUS_URL is unset
+assert.equal(hippoMod.isHippocampusConfigured({}), false);
+assert.equal(hippoMod.getHub({}).mode, 'd1');
+
+// Spin up a real local HTTP server mimicking Hippocampus standalone container
+const HIPPO_TOKEN = 'hippo_admin_live_test_token_999';
+const state = {
+  orders: [],
+  progress: [],
+  ideas: [],
+  entriesTotal: 7,
+  incorporatedCalls: [],
+};
+
+const hippoServer = http.createServer(async (req, res) => {
+  const auth = req.headers.authorization || '';
+  if (auth !== `Bearer ${HIPPO_TOKEN}`) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ ok: false, error: 'Forbidden' }));
+  }
+  const u = new URL(req.url, 'http://127.0.0.1');
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  const body = raw ? JSON.parse(raw) : {};
+  const send = (obj, code = 200) => {
+    res.writeHead(code, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(obj));
+  };
+
+  if (req.method === 'GET' && u.pathname === '/api/summary') {
+    const byWorker = {};
+    for (const o of state.orders) {
+      if (!byWorker[o.worker_slug]) byWorker[o.worker_slug] = { queuedCount: 0, activeCount: 0, activeOrder: null, items: [], latestProgress: null };
+      if (o.status === 'queued') byWorker[o.worker_slug].queuedCount += 1;
+      else if (o.status === 'claimed' || o.status === 'in_progress') {
+        byWorker[o.worker_slug].activeCount += 1;
+        byWorker[o.worker_slug].activeOrder = o;
+      }
+      byWorker[o.worker_slug].items.push(o);
+    }
+    return send({
+      ok: true,
+      retentionDays: 60,
+      orderbook: {
+        byWorker,
+        totalQueued: state.orders.filter((o) => o.status === 'queued').length,
+        totalActive: state.orders.filter((o) => o.status === 'claimed' || o.status === 'in_progress').length,
+      },
+      ideas: { inboxCount: state.ideas.filter((i) => i.status === 'inbox').length },
+      entries: { total: state.entriesTotal, byKind: { news: 5, context: 2 } },
+    });
+  }
+
+  if (req.method === 'POST' && u.pathname === '/api/orders') {
+    const order = {
+      id: `ord_${state.orders.length + 1}`,
+      worker_slug: body.worker_slug,
+      title: body.title,
+      priority: body.priority ?? 2,
+      status: 'queued',
+      payload: body.payload || {},
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    state.orders.push(order);
+    return send({ ok: true, created: true, deduplicated: false, order }, 201);
+  }
+
+  if (req.method === 'GET' && u.pathname === '/api/orders') {
+    return send({ ok: true, count: state.orders.length, orders: state.orders });
+  }
+
+  const claimM = u.pathname.match(/^\/api\/workers\/([^/]+)\/orders\/claim$/);
+  if (req.method === 'POST' && claimM) {
+    const slug = claimM[1];
+    const next = state.orders.find((o) => o.worker_slug === slug && o.status === 'queued') || null;
+    if (next) next.status = 'claimed';
+    return send({ ok: true, worker_slug: slug, order: next });
+  }
+
+  const progM = u.pathname.match(/^\/api\/workers\/([^/]+)\/progress$/);
+  if (req.method === 'POST' && progM) {
+    const entry = { id: state.progress.length + 1, worker_slug: progM[1], ...body, created_at: new Date().toISOString() };
+    state.progress.push(entry);
+    return send({ ok: true, progress: entry }, 201);
+  }
+
+  if (req.method === 'POST' && u.pathname === '/api/ideas') {
+    const idea = {
+      id: `idea_${state.ideas.length + 1}`,
+      title: body.title,
+      notes: body.notes || '',
+      source: body.source || 'manual',
+      status: 'inbox',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    state.ideas.push(idea);
+    return send({ ok: true, created: true, deduplicated: false, idea }, 201);
+  }
+
+  if (req.method === 'GET' && u.pathname === '/api/ideas') {
+    return send({
+      ok: true,
+      ideas: state.ideas,
+      counts: { inbox: state.ideas.filter((i) => i.status === 'inbox').length, routed: state.ideas.filter((i) => i.status === 'routed').length, archived: 0, total: state.ideas.length },
+    });
+  }
+
+  const routeM = u.pathname.match(/^\/api\/ideas\/([^/]+)\/route$/);
+  if (req.method === 'POST' && routeM) {
+    const idea = state.ideas.find((i) => i.id === routeM[1]);
+    if (!idea) return send({ ok: false, error: 'Idea not found' }, 404);
+    idea.status = 'routed';
+    idea.routed_worker_slug = body.worker_slug;
+    const order = { id: `ord_${state.orders.length + 1}`, worker_slug: body.worker_slug, title: idea.title, priority: body.priority ?? 2, status: 'queued' };
+    state.orders.push(order);
+    idea.routed_order_id = order.id;
+    return send({ ok: true, idea, order, deduplicated: false }, 201);
+  }
+
+  if (req.method === 'POST' && u.pathname === '/api/ideas/incorporate') {
+    state.incorporatedCalls.push(body);
+    return send({ ok: true, updated: 1 });
+  }
+
+  return send({ ok: false, error: `Unhandled ${req.method} ${u.pathname}` }, 404);
+});
+
+await new Promise((resolve) => hippoServer.listen(0, '127.0.0.1', resolve));
+const { port } = hippoServer.address();
+const hippoUrl = `http://127.0.0.1:${port}`;
+
+try {
+  const baseSecret = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  const adminTok = await workerMod.deriveWorkerToken(baseSecret, 'orderbook-admin');
+  const workerTok = await workerMod.deriveWorkerToken(baseSecret, 'api-core');
+  const ingestTok = 'ccw_ingest_hippo_test_tok';
+
+  // Notice DB is intentionally null! All Orders, Progress & Ideas work purely via Hippocampus!
+  const env = {
+    DB: null,
+    CF_ACCOUNT_ID: 'acct-123',
+    CF_DOMAIN: 'mytunnels.fyi',
+    ORG_NAME: '2ndcortex-labs',
+    CF_API_TOKEN: 'cf-tok',
+    CF_ACCESS_CLIENT_ID: 'cid',
+    CF_ACCESS_CLIENT_SECRET: 'csec',
+    MCP_BASE_SECRET: baseSecret,
+    ORDERBOOK_INGEST_TOKEN: ingestTok,
+    HIPPOCAMPUS_URL: hippoUrl,
+    HIPPOCAMPUS_TOKEN: HIPPO_TOKEN,
+    HIPPOCAMPUS_NAMESPACE: '2ndcortex-labs',
+  };
+
+  // 1. Works ingest webhook forwards straight to Hippocampus
+  const rIngOrd = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/orders/ingest', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${ingestTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ worker_slug: 'api-core', title: 'External task via Hippocampus', priority: 1 }),
+  }), env);
+  assert.equal(rIngOrd.status, 201);
+  assert.equal((await rIngOrd.json()).order.id, 'ord_1');
+
+  // 2. Worker-scoped claim + progress go through Hippocampus
+  const rClaim = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/workers/api-core/orders/claim', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${workerTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ claimed_by: 'super-api' }),
+  }), env);
+  assert.equal(rClaim.status, 200);
+  assert.equal((await rClaim.json()).order.status, 'claimed');
+
+  const rProg = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/workers/api-core/progress', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${workerTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ order_id: 'ord_1', phase: 'building', percent: 40, summary: 'Working via Hippocampus' }),
+  }), env);
+  assert.equal(rProg.status, 201);
+  assert.equal(state.progress.length, 1);
+
+  // 3. Ideas ingest + route-to-order go through Hippocampus
+  const rIdea = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas/ingest', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${ingestTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Add webhook retries' }),
+  }), env);
+  assert.equal(rIdea.status, 201);
+  const ideaId = (await rIdea.json()).idea.id;
+
+  const rRoute = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/ideas/${ideaId}/route`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ worker_slug: 'api-core', priority: 2 }),
+  }), env);
+  assert.equal(rRoute.status, 201);
+  assert.equal((await rRoute.json()).idea.status, 'routed');
+
+  // 4. Hub summary reflects Hippocampus live counts including entriesCount
+  const hubSummary = await hippoMod.getHub(env).getSummary();
+  assert.equal(hubSummary.orderbook.totalActive, 1);
+  assert.equal(hubSummary.orderbook.totalQueued, 1);
+  assert.equal(hubSummary.entries.total, 7);
+
+  // 5. Dashboard HTML includes hippocampus-pill-link
+  const rHtml = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
+    headers: { Authorization: `Bearer ${adminTok}` },
+  }), env);
+  assert.equal(rHtml.status, 200);
+  assert.ok((await rHtml.text()).includes('hippocampus-pill-link'));
+} finally {
+  await new Promise((resolve) => hippoServer.close(resolve));
+}
+NODE_EOF
+echo "Hippocampus Standalone Hub Adapter tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."

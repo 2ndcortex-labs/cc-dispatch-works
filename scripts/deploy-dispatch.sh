@@ -68,11 +68,14 @@ ZONE_ID="${SCL_CF_ZONE_ID:-}"
 ORG_LOWER="$(printf '%s' "${ORG_LABEL}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9._-')"
 WORKER_IMAGE_LABEL="${SCL_RAILWAY_WORKER_IMAGE:-${ORG_LOWER:+ghcr.io/${ORG_LOWER}/cc-railway-worker:latest}}"
 RAILWAY_WORKSPACE_LABEL="${SCL_RAILWAY_WORKSPACE_ID:-}"
+HIPPOCAMPUS_URL_LABEL="$(printf '%s' "${SCL_HIPPOCAMPUS_URL:-}" | tr -d '\r\n ' | sed -E 's#/*$##')"
+HIPPOCAMPUS_NS_LABEL="$(printf '%s' "${SCL_HIPPOCAMPUS_NAMESPACE:-}" | tr -d '\r\n ')"
 
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "${STAGE_DIR}"' EXIT
 cp "${REPO_ROOT}/templates/fleet-dashboard/worker.mjs" "${STAGE_DIR}/worker.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/orderbook.mjs" "${STAGE_DIR}/orderbook.mjs"
+cp "${REPO_ROOT}/templates/fleet-dashboard/hippocampus.mjs" "${STAGE_DIR}/hippocampus.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/railway.mjs" "${STAGE_DIR}/railway.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/docs.mjs" "${STAGE_DIR}/docs.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/schema.sql" "${STAGE_DIR}/schema.sql"
@@ -136,9 +139,9 @@ if [ -z "${D1_ID}" ]; then
 fi
 echo "[deploy-dispatch] Using D1 database '${D1_NAME}' (${D1_ID})."
 
-node - "${STAGE_DIR}/wrangler.jsonc" "${SUBDOMAIN}" "${ACCOUNT_ID}" "${CLEAN_DOMAIN}" "${HOSTNAME}" "${ORG_LABEL}" "${D1_NAME}" "${D1_ID}" "${CLEAN_SUPER_DOCS_REPO}" "${GCP_PROJECT_LABEL}" "${SUPER_RUNTIME_REPO_LABEL}" "${ZONE_ID}" "${WORKER_IMAGE_LABEL}" "${RAILWAY_WORKSPACE_LABEL}" << 'NODE_EOF'
+node - "${STAGE_DIR}/wrangler.jsonc" "${SUBDOMAIN}" "${ACCOUNT_ID}" "${CLEAN_DOMAIN}" "${HOSTNAME}" "${ORG_LABEL}" "${D1_NAME}" "${D1_ID}" "${CLEAN_SUPER_DOCS_REPO}" "${GCP_PROJECT_LABEL}" "${SUPER_RUNTIME_REPO_LABEL}" "${ZONE_ID}" "${WORKER_IMAGE_LABEL}" "${RAILWAY_WORKSPACE_LABEL}" "${HIPPOCAMPUS_URL_LABEL}" "${HIPPOCAMPUS_NS_LABEL}" << 'NODE_EOF'
 const fs = require('node:fs');
-const [outPath, name, accountId, domain, hostname, orgName, d1Name, d1Id, superDocsRepo, gcpProjectId, superRuntimeRepo, zoneId, workerImage, railwayWorkspaceId] = process.argv.slice(2);
+const [outPath, name, accountId, domain, hostname, orgName, d1Name, d1Id, superDocsRepo, gcpProjectId, superRuntimeRepo, zoneId, workerImage, railwayWorkspaceId, hippocampusUrl, hippocampusNs] = process.argv.slice(2);
 const cfg = {
   name,
   main: 'worker.mjs',
@@ -173,6 +176,8 @@ const cfg = {
     ...(superRuntimeRepo ? { SUPER_RUNTIME_REPO: superRuntimeRepo } : {}),
     ...(workerImage ? { RAILWAY_WORKER_IMAGE: workerImage } : {}),
     ...(railwayWorkspaceId ? { RAILWAY_WORKSPACE_ID: railwayWorkspaceId } : {}),
+    ...(hippocampusUrl ? { HIPPOCAMPUS_URL: hippocampusUrl } : {}),
+    ...(hippocampusNs ? { HIPPOCAMPUS_NAMESPACE: hippocampusNs } : {}),
   },
 };
 fs.writeFileSync(outPath, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
@@ -185,8 +190,8 @@ echo "[deploy-dispatch] Deploying Cloudflare Worker '${SUBDOMAIN}' to https://${
 (cd "${STAGE_DIR}" && npx -y wrangler deploy --config "${STAGE_DIR}/wrangler.jsonc")
 
 echo "[deploy-dispatch] Syncing encrypted Worker secrets in memory (never written to disk)..."
-SECRETS_JSON="$(node - "${CLEAN_CF_API_TOKEN}" "${SCL_CF_ACCESS_CLIENT_ID:?SCL_CF_ACCESS_CLIENT_ID required}" "${SCL_CF_ACCESS_CLIENT_SECRET:?SCL_CF_ACCESS_CLIENT_SECRET required}" "${SCL_MCP_BASE_SECRET:-}" "${SCL_ORDERBOOK_INGEST_TOKEN:-}" "${SCL_GUIDEBOOK_TEMPLATES_TOKEN:-}" "${SCL_RAILWAY_API_TOKEN:-}" "${SCL_GHCR_TOKEN:-}" "${SCL_GHCR_USERNAME:-}" "${SUPER_DOCS_RO_TOKEN_VAL}" "${SUPER_DOCS_RW_TOKEN_VAL}" "${LITE_MODE}" << 'NODE_EOF'
-const [cfToken, cid, csec, baseSecret, ingestTok, gbTemplatesTok, railwayTok, ghcrTok, ghcrUser, docsRoTok, docsRwTok, liteRaw] = process.argv.slice(2);
+SECRETS_JSON="$(node - "${CLEAN_CF_API_TOKEN}" "${SCL_CF_ACCESS_CLIENT_ID:?SCL_CF_ACCESS_CLIENT_ID required}" "${SCL_CF_ACCESS_CLIENT_SECRET:?SCL_CF_ACCESS_CLIENT_SECRET required}" "${SCL_MCP_BASE_SECRET:-}" "${SCL_ORDERBOOK_INGEST_TOKEN:-}" "${SCL_GUIDEBOOK_TEMPLATES_TOKEN:-}" "${SCL_HIPPOCAMPUS_TOKEN:-}" "${SCL_RAILWAY_API_TOKEN:-}" "${SCL_GHCR_TOKEN:-}" "${SCL_GHCR_USERNAME:-}" "${SUPER_DOCS_RO_TOKEN_VAL}" "${SUPER_DOCS_RW_TOKEN_VAL}" "${LITE_MODE}" << 'NODE_EOF'
+const [cfToken, cid, csec, baseSecret, ingestTok, gbTemplatesTok, hippoTok, railwayTok, ghcrTok, ghcrUser, docsRoTok, docsRwTok, liteRaw] = process.argv.slice(2);
 const payload = {
   CF_API_TOKEN: cfToken,
   CF_ACCESS_CLIENT_ID: cid,
@@ -200,6 +205,9 @@ if (ingestTok) {
 }
 if (gbTemplatesTok) {
   payload.GUIDEBOOK_TEMPLATES_TOKEN = gbTemplatesTok;
+}
+if (hippoTok) {
+  payload.HIPPOCAMPUS_TOKEN = hippoTok;
 }
 if (railwayTok) {
   payload.RAILWAY_API_TOKEN = railwayTok;

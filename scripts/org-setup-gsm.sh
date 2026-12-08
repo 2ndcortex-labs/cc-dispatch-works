@@ -294,6 +294,13 @@ case "${DO_ADMIN}" in
       GB_TEMPLATES_TOK="gbt_$(openssl rand -hex 32)"
       echo "  [OK] Auto-generated fresh SCL_GUIDEBOOK_TEMPLATES_TOKEN."
     fi
+    echo "  (Optional — connect a standalone Hippocampus hub for Work Orders, Ideas, Context & News; press Enter to skip and use local D1)"
+    HIPPO_URL="$(prompt_plain "SCL_HIPPOCAMPUS_URL (optional, e.g. https://hippocampus.example.com — Enter to skip)" "" "1")"
+    HIPPO_URL="$(printf '%s' "${HIPPO_URL}" | tr -d '\r\n ' | sed -E 's#/*$##')"
+    HIPPO_TOK=""
+    if [ -n "${HIPPO_URL}" ]; then
+      HIPPO_TOK="$(prompt_secret "SCL_HIPPOCAMPUS_TOKEN (Hippocampus admin Bearer token)")"
+    fi
     echo "  (Optional — press Enter to skip! Default is persistent interactive 'claude auth login' per crew, which enables Remote Control.)"
     CLAUDE_TOK="$(prompt_secret "SCL_CLAUDE_CODE_OAUTH_TOKEN (optional headless fallback from 'claude setup-token')" "1")"
     ANTHROPIC_KEY="$(prompt_secret "SCL_ANTHROPIC_API_KEY (optional direct Anthropic API key for pay-as-you-go crews)" "1")"
@@ -323,8 +330,14 @@ case "${DO_ADMIN}" in
     if [ -n "${SUPER_DOCS_RO_TOK}" ]; then
       ADMIN_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_RO_TOKEN=%s' "${ADMIN_PAYLOAD}" "${SUPER_DOCS_RO_TOK}")"
     fi
+    if [ -n "${HIPPO_URL}" ]; then
+      ADMIN_PAYLOAD="$(printf '%s\nSCL_HIPPOCAMPUS_URL=%s' "${ADMIN_PAYLOAD}" "${HIPPO_URL}")"
+    fi
+    if [ -n "${HIPPO_TOK}" ]; then
+      ADMIN_PAYLOAD="$(printf '%s\nSCL_HIPPOCAMPUS_TOKEN=%s' "${ADMIN_PAYLOAD}" "${HIPPO_TOK}")"
+    fi
     upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "cce-orchestrator-admin" "${ADMIN_PAYLOAD}"
-    unset RAILWAY_TOK CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE INGEST_TOK GB_TEMPLATES_TOK CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RW_TOK SUPER_DOCS_RO_TOK ADMIN_PAYLOAD
+    unset RAILWAY_TOK CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE INGEST_TOK GB_TEMPLATES_TOK HIPPO_URL HIPPO_TOK CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RW_TOK SUPER_DOCS_RO_TOK ADMIN_PAYLOAD
     ;;
 esac
 
