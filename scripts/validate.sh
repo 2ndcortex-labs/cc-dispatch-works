@@ -4573,6 +4573,84 @@ assert.ok(proj2);
 assert.equal(proj2.supers.length, 1);
 assert.equal(proj2.crews.length, 1);
 assert.equal(proj2.crews[0].slug, 'api-crew');
+
+// 12. Test Edit/Archive Road Project, End Super shift, geometry.md Plane Picker, & org-setup SCL_ORDERBOOK_INGEST_TOKEN
+const rEndSup = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one/supers/${addSuperJson.super.id}`, {
+  method: 'PATCH',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ status: 'ended' }),
+}), env);
+assert.equal(rEndSup.status, 200);
+assert.equal((await rEndSup.json()).super.status, 'ended');
+
+const rEditRp = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one', {
+  method: 'PATCH',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ name: 'Highway One', brief: 'Updated brief', status: 'paused' }),
+}), env);
+assert.equal(rEditRp.status, 200);
+const editedRp = (await rEditRp.json()).project;
+assert.equal(editedRp.name, 'Highway One');
+assert.equal(editedRp.brief, 'Updated brief');
+assert.equal(editedRp.status, 'paused');
+
+const rArchRp = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one', {
+  method: 'PATCH',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ status: 'archived' }),
+}), env);
+assert.equal(rArchRp.status, 200);
+const rAfterArch = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects', {
+  headers: { Authorization: `Bearer ${adminTok}` },
+}), env);
+assert.equal((await rAfterArch.json()).projects.some((p) => p.slug === 'highway-one'), false);
+
+// Test geometry.md Plane Picker parser & GET /api/projects/:slug/planes
+const { parseGeometryPlanes } = await import('./templates/fleet-dashboard/docs.mjs');
+const sampleGeom = [
+  '# Geometry — highway-one',
+  '### Plane: API Core',
+  '- **Crew Slug:** `api-crew`',
+  '- **Crew Type:** `Roadwork`',
+  '- **Owns:** Core HTTP API and D1 schema.',
+  '',
+  '### Plane: Ops Helper',
+  '- **Crew Slug:** `ops-helper`',
+  '- **Crew Type:** `Utility`',
+  '- **Owns:** One-off migrations.',
+].join('\n');
+const parsedPlanes = parseGeometryPlanes(sampleGeom);
+assert.equal(parsedPlanes.length, 2);
+assert.equal(parsedPlanes[0].slug, 'api-crew');
+assert.equal(parsedPlanes[0].crewType, 'roadwork');
+assert.equal(parsedPlanes[1].slug, 'ops-helper');
+assert.equal(parsedPlanes[1].crewType, 'utility');
+
+const origFetchPlanes = globalThis.fetch;
+globalThis.fetch = async (u) => {
+  if (String(u).includes('/contents/projects/highway-one/geometry.md')) {
+    return new Response(sampleGeom, { status: 200 });
+  }
+  return new Response('Not found', { status: 404 });
+};
+try {
+  const rPlanes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one/planes', {
+    headers: { Authorization: `Bearer ${adminTok}` },
+  }), { ...env, SUPER_DOCS_REPO: '2ndcortex-labs/super-docs', SUPER_DOCS_RO_TOKEN: 'tok' });
+  assert.equal(rPlanes.status, 200);
+  const planesJson = await rPlanes.json();
+  assert.equal(planesJson.hasGeometry, true);
+  assert.equal(planesJson.planes.length, 2);
+  assert.equal(planesJson.planes[0].alreadyProvisioned, true);
+  assert.equal(planesJson.planes[1].alreadyProvisioned, false);
+} finally {
+  globalThis.fetch = origFetchPlanes;
+}
+
+assert.ok(dashUiHtml.includes('rp-edit-modal'));
+assert.ok(dashUiHtml.includes('rp-supers-modal'));
+assert.ok(dashUiHtml.includes('nw-planes-wrap'));
+assert.ok(fs.readFileSync('./scripts/org-setup-gsm.sh', 'utf8').includes('SCL_ORDERBOOK_INGEST_TOKEN'));
 NODE_EOF
 echo "Per-Stand-Up Unique Ingest Endpoint & Document Revisioning tests passed!"
 

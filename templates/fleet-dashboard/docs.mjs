@@ -384,6 +384,119 @@ export async function getWorkerDocContent(env = {}, slug = '', rawRelPath = '', 
 }
 
 /**
+ * Fetch a project-level Markdown doc (`projects/<projectSlug>/<fileName>`) from `SUPER_DOCS_REPO`.
+ * Returns `null` cleanly if not configured or 404.
+ */
+export async function getProjectDocContent(env = {}, projectSlug = '', fileName = 'geometry.md', { forceFresh = false, nowMs = Date.now() } = {}) {
+  const cleanProj = String(projectSlug || '').trim().toLowerCase();
+  const cleanFile = String(fileName || '').trim().replace(/^\/+/, '');
+  if (!VALID_SLUG_RE.test(cleanProj) || !/^[A-Za-z0-9._-]+\.md$/i.test(cleanFile)) return null;
+  const candidates = resolveDocsRepoCandidates(env);
+  if (!candidates.length) return null;
+  const repo = candidates[0];
+  const token = resolveDocsToken(env);
+  const fullPath = `projects/${cleanProj}/${cleanFile}`;
+  const cacheKey = `proj:${repo}:${fullPath}`;
+  const cached = contentCache.get(cacheKey);
+  if (!forceFresh && cached && (nowMs - cached.fetchedAtMs) < CONTENT_CACHE_TTL_MS) {
+    return cached.data;
+  }
+  try {
+    const res = await fetch(`${GITHUB_API_BASE}/repos/${repo}/contents/${encodePathSegments(fullPath)}?ref=main`, {
+      headers: githubHeaders(token, 'application/vnd.github.raw+json'),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const content = await res.text();
+    const result = {
+      ok: true,
+      projectSlug: cleanProj,
+      path: fullPath,
+      htmlUrl: `https://github.com/${repo}/blob/main/${encodePathSegments(fullPath)}`,
+      content,
+    };
+    if (contentCache.size > 100) {
+      const firstKey = contentCache.keys().next().value;
+      if (firstKey) contentCache.delete(firstKey);
+    }
+    contentCache.set(cacheKey, { fetchedAtMs: nowMs, data: result });
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+function normalizePlaneCrewType(raw) {
+  const s = String(raw || '').toLowerCase();
+  if (/\b(utility|bare|solo|express)\b/.test(s)) return 'utility';
+  if (/\b(roadwork|corhub|coach)\b/.test(s)) return 'roadwork';
+  return 'roadwork';
+}
+
+/**
+ * Parse plane definitions (`slug`, `name`, `crewType`, `owns`) from a project's `geometry.md`.
+ * Supports `### Plane: <name>` sections (matching voice-standup & project-factory.sh) as well
+ * as summary Markdown tables.
+ */
+export function parseGeometryPlanes(markdown = '') {
+  const text = String(markdown || '').replace(/\r\n/g, '\n');
+  const bySlug = new Map();
+
+  // 1. Parse `### Plane: <name>` sections
+  const sectionRe = /^#{2,4}\s+Plane:\s*(.+?)\s*$/gim;
+  const matches = [];
+  let m;
+  while ((m = sectionRe.exec(text)) !== null) {
+    matches.push({ name: m[1].trim(), start: m.index + m[0].length, headerStart: m.index });
+  }
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    const end = i + 1 < matches.length ? matches[i + 1].headerStart : text.length;
+    const block = text.slice(cur.start, end);
+    const slugMatch = block.match(/^\s*[-*]\s*\*?\*?Crew\s+Slug:?\*?\*?\s*`?([a-z0-9][a-z0-9-]{0,62})`?/im);
+    const rawSlug = slugMatch ? slugMatch[1].toLowerCase() : cur.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    if (!VALID_SLUG_RE.test(rawSlug)) continue;
+    const typeMatch = block.match(/^\s*[-*]\s*\*?\*?Crew\s+Type:?\*?\*?\s*(.+)$/im);
+    const ownsMatch = block.match(/^\s*[-*]\s*\*?\*?Owns:?\*?\*?\s*(.+)$/im);
+    bySlug.set(rawSlug, {
+      slug: rawSlug,
+      name: cur.name.replace(/`/g, ''),
+      crewType: normalizePlaneCrewType(typeMatch ? typeMatch[1] : ''),
+      owns: ownsMatch ? ownsMatch[1].trim().slice(0, 140) : '',
+    });
+  }
+
+  // 2. Fallback: parse Markdown tables containing a `Crew Slug` column
+  if (bySlug.size === 0) {
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length - 2; i++) {
+      if (!lines[i].includes('|') || !/crew\s*slug/i.test(lines[i])) continue;
+      const headers = lines[i].split('|').map((c) => c.trim().toLowerCase()).filter(Boolean);
+      const slugIdx = headers.findIndex((h) => h.includes('slug'));
+      const typeIdx = headers.findIndex((h) => h.includes('type'));
+      const nameIdx = headers.findIndex((h) => h.includes('plane') || h.includes('name'));
+      const ownsIdx = headers.findIndex((h) => h.includes('own') || h.includes('scope'));
+      if (slugIdx < 0) continue;
+      for (let j = i + 2; j < lines.length; j++) {
+        if (!lines[j].includes('|')) break;
+        const cells = lines[j].split('|').map((c) => c.trim()).filter((_, idx, arr) => !(idx === 0 && arr[0] === '') && !(idx === arr.length - 1 && arr[arr.length - 1] === ''));
+        const rawSlug = String(cells[slugIdx] || '').replace(/`/g, '').trim().toLowerCase();
+        if (!VALID_SLUG_RE.test(rawSlug)) continue;
+        bySlug.set(rawSlug, {
+          slug: rawSlug,
+          name: String((nameIdx >= 0 ? cells[nameIdx] : '') || rawSlug).replace(/`/g, '').trim(),
+          crewType: normalizePlaneCrewType(typeIdx >= 0 ? cells[typeIdx] : ''),
+          owns: String((ownsIdx >= 0 ? cells[ownsIdx] : '') || '').slice(0, 140),
+        });
+      }
+      break;
+    }
+  }
+
+  return Array.from(bySlug.values());
+}
+
+/**
  * Compute the next unused `<dir>/<stem>.r<N>.md` archive path for a doc
  * being superseded, given the set of currently existing paths in the tree.
  */

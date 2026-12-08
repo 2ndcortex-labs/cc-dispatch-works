@@ -64,8 +64,10 @@ import {
 import {
   canWriteSuperDocs,
   commitFilesToSuperDocs,
+  getProjectDocContent,
   getWorkerDocContent,
   listFleetWorkerDocs,
+  parseGeometryPlanes,
 } from './docs.mjs';
 
 const RESERVED_SLUGS = new Set(['cc-dispatch', 'dispatch', 'cc-orchestrations', 'www', 'api']);
@@ -987,9 +989,14 @@ function workerUrgencyRank(w) {
 
 async function buildMergedRoadProjects(env, { docsSummary = null, includeArchived = false } = {}) {
   const bySlug = new Map();
+  const archivedSlugs = new Set();
   if (env.DB) {
-    const dbProjects = await listRoadProjects(env.DB, { includeArchived }).catch(() => []);
+    const dbProjects = await listRoadProjects(env.DB, { includeArchived: true }).catch(() => []);
     for (const p of dbProjects) {
+      if (p.status === 'archived') {
+        archivedSlugs.add(p.slug);
+        if (!includeArchived) continue;
+      }
       bySlug.set(p.slug, {
         ...p,
         docs: [],
@@ -999,6 +1006,7 @@ async function buildMergedRoadProjects(env, { docsSummary = null, includeArchive
     // Include any historical project slugs referenced in standup_sessions/bundles/ideas
     const legacySlugs = await listKnownProjectSlugs(env.DB).catch(() => []);
     for (const slug of legacySlugs) {
+      if (!includeArchived && archivedSlugs.has(slug)) continue;
       if (!bySlug.has(slug)) {
         bySlug.set(slug, {
           slug,
@@ -1017,6 +1025,7 @@ async function buildMergedRoadProjects(env, { docsSummary = null, includeArchive
   const activeDocs = docsSummary || await listFleetWorkerDocs(env, { forceFresh: false }).catch(() => ({ enabled: false, projects: {} }));
   if (activeDocs?.enabled && activeDocs.projects) {
     for (const [slug, info] of Object.entries(activeDocs.projects)) {
+      if (!includeArchived && archivedSlugs.has(slug)) continue;
       const docsList = Array.isArray(info?.docs) ? info.docs : [];
       const docCrews = Array.isArray(info?.crews) ? info.crews : [];
       if (bySlug.has(slug)) {
@@ -3480,6 +3489,61 @@ function renderDashboardHtml(env) {
     </div>
   </div>
 
+  <!-- Edit / Archive Road Project Modal -->
+  <div id="rp-edit-modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="rp-edit-title">⚙️ Edit Road Project</h2>
+        <button type="button" data-close-modal="rp-edit-modal">✕</button>
+      </div>
+      <form id="rp-edit-form" style="display:flex;flex-direction:column;gap:12px">
+        <input id="rpe-slug" type="hidden" />
+        <div class="field">
+          <label for="rpe-name">Display Name</label>
+          <input id="rpe-name" type="text" required autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="rpe-brief">Project Brief / Summary</label>
+          <textarea id="rpe-brief" placeholder="Short summary shown in the Road Project header..."></textarea>
+        </div>
+        <div class="field">
+          <label for="rpe-status">Status</label>
+          <select id="rpe-status">
+            <option value="briefing">Briefing</option>
+            <option value="active">Active</option>
+            <option value="paused">Paused</option>
+            <option value="archived">Archived (hidden from Dashboard)</option>
+          </select>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <button type="button" id="rpe-archive-btn" style="border-color:#991b1b;color:#fca5a5">🗄️ Archive Road Project</button>
+          <div style="display:flex;gap:8px">
+            <button type="button" data-close-modal="rp-edit-modal">Cancel</button>
+            <button type="submit" id="rpe-save-btn" class="primary">Save Changes</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Inspect / Manage Road Project Supers Modal -->
+  <div id="rp-supers-modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h2 id="rp-supers-title">👷 Supers</h2>
+        <button type="button" data-close-modal="rp-supers-modal">✕</button>
+      </div>
+      <div style="font-size:12px;color:#8b949e">
+        Each Super ID doubles as the <code>--source</code> identifier for Super-to-Super Dispatch work orders (<code>/api/orders/super</code>). Mark shifts ended when a Super session wraps up.
+      </div>
+      <div id="rp-supers-list" style="display:flex;flex-direction:column;gap:8px;max-height:320px;overflow-y:auto"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px;border-top:1px solid #21262d">
+        <button type="button" id="rp-supers-add-btn" class="primary">👷 + New Super</button>
+        <button type="button" data-close-modal="rp-supers-modal">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Provision New Crew Modal -->
   <div id="new-worker-modal" class="modal-backdrop">
     <div class="modal">
@@ -3507,6 +3571,10 @@ function renderDashboardHtml(env) {
             <option value="">Loading Road Projects...</option>
           </select>
           <div id="nw-project-super-hint" style="font-size:11.5px;min-height:16px;color:#8b949e"></div>
+        </div>
+        <div id="nw-planes-wrap" class="field" style="display:none">
+          <label>Planes from <code>geometry.md</code> (click to auto-fill Crew Slug &amp; Type)</label>
+          <div id="nw-planes-chips" style="display:flex;gap:6px;flex-wrap:wrap"></div>
         </div>
         <div class="form-grid">
           <div class="field">
@@ -4596,7 +4664,7 @@ function renderDashboardHtml(env) {
           : (rp.status === 'active'
               ? '<span class="badge blue">Active</span>'
               : '<span class="badge warn">Briefing</span>');
-        const supersPill = '<span class="pill" data-tip="Superintendent sessions registered on this Road Project.">👷 ' + activeSupers.length + ' Super' + (activeSupers.length === 1 ? '' : 's') + '</span>';
+        const supersPill = '<button type="button" class="pill" style="cursor:pointer" data-rp-supers="' + esc(rp.slug) + '" data-tip="Inspect Supers on ' + esc(rp.slug) + ', copy source_id, or end finished shifts.">👷 ' + activeSupers.length + ' Super' + (activeSupers.length === 1 ? '' : 's') + '</button>';
         const crewsPill = '<span class="pill">🛠️ ' + rpWorkers.length + ' Crew' + (rpWorkers.length === 1 ? '' : 's') + '</span>';
         const docsChips = rpDocs.map((d) =>
           '<a class="doc-link" href="' + esc(d.htmlUrl || '#') + '" target="_blank" rel="noopener noreferrer">📄 ' + esc(String(d.relPath || '').replace(new RegExp('\\.md$', 'i'), '')) + '</a>'
@@ -4610,7 +4678,7 @@ function renderDashboardHtml(env) {
             + '<div class="rp-header">'
               + '<div class="rp-title-group">'
                 + '<div class="rp-title-row">'
-                  + '<h2 class="rp-title">🛣️ ' + esc(rp.slug) + '</h2>'
+                  + '<h2 class="rp-title">🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + '</h2>'
                   + statusBadge
                   + supersPill
                   + crewsPill
@@ -4619,6 +4687,7 @@ function renderDashboardHtml(env) {
                 + (docsChips ? '<div class="rp-docs">' + docsChips + '</div>' : '')
               + '</div>'
               + '<div class="rp-actions">'
+                + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
                 + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Revise this Road Project brief / docs via Voice Stand-Up.">✏️ Brief</button>'
                 + '<button type="button" data-rp-new-super="' + esc(rp.slug) + '" data-tip="Assign a Superintendent (Super) to ' + esc(rp.slug) + '.">👷 + Super</button>'
                 + '<button type="button" data-rp-new-crew="' + esc(rp.slug) + '" class="primary" data-tip="Provision a new Crew under ' + esc(rp.slug) + '.">🛠️ + Crew</button>'
@@ -4792,6 +4861,18 @@ function renderDashboardHtml(env) {
         } finally {
           clearWaitBtn.disabled = false;
         }
+        return;
+      }
+
+      const rpEditBtn = e.target.closest('button[data-rp-edit]');
+      if (rpEditBtn) {
+        openRpEditModal(rpEditBtn.dataset.rpEdit);
+        return;
+      }
+
+      const rpSupersBtn = e.target.closest('button[data-rp-supers]');
+      if (rpSupersBtn) {
+        openRpSupersModal(rpSupersBtn.dataset.rpSupers);
         return;
       }
 
@@ -5298,7 +5379,48 @@ function renderDashboardHtml(env) {
     }
     const nwProjectSelect = document.getElementById('nw-project-select');
     const nwProjectSuperHint = document.getElementById('nw-project-super-hint');
+    const nwPlanesWrap = document.getElementById('nw-planes-wrap');
+    const nwPlanesChips = document.getElementById('nw-planes-chips');
     let nwCachedProjects = [];
+
+    async function loadNewWorkerPlanes(projectSlug) {
+      if (!nwPlanesWrap || !nwPlanesChips) return;
+      if (!projectSlug) {
+        nwPlanesWrap.style.display = 'none';
+        nwPlanesChips.innerHTML = '';
+        return;
+      }
+      nwPlanesWrap.style.display = 'none';
+      nwPlanesChips.innerHTML = '';
+      try {
+        const res = await fetch('/api/projects/' + encodeURIComponent(projectSlug) + '/planes', {
+          headers: { 'X-Requested-With': 'fetch' },
+        });
+        const data = await res.json();
+        if ((nwProjectSelect?.value || '').trim() !== projectSlug) return;
+        const planes = Array.isArray(data?.planes) ? data.planes : [];
+        if (planes.length === 0) return;
+        nwPlanesChips.innerHTML = planes.map((p) => {
+          const icon = p.crewType === 'utility' ? '🔧' : '🚧';
+          const dim = p.alreadyProvisioned ? 'opacity:0.55;' : '';
+          const tip = (p.owns ? (p.owns + ' · ') : '') + (p.alreadyProvisioned ? 'Already provisioned' : 'Click to fill Crew Slug & Type');
+          return '<button type="button" data-plane-slug="' + esc(p.slug) + '" data-plane-type="' + esc(p.crewType) + '" data-tip="' + esc(tip) + '" style="padding:4px 9px;font-size:11.5px;' + dim + '">'
+            + icon + ' ' + esc(p.slug) + (p.alreadyProvisioned ? ' ✓' : '')
+            + '</button>';
+        }).join('');
+        nwPlanesWrap.style.display = 'flex';
+      } catch {}
+    }
+
+    if (nwPlanesChips) {
+      nwPlanesChips.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-plane-slug]');
+        if (!btn) return;
+        if (nwSlugEl) nwSlugEl.value = btn.dataset.planeSlug || '';
+        if (nwFlavorEl) nwFlavorEl.value = btn.dataset.planeType === 'utility' ? 'utility' : 'roadwork';
+        updateNewWorkerPreview();
+      });
+    }
 
     function updateNewWorkerProjectHint() {
       if (!nwProjectSelect || !nwProjectSuperHint) return;
@@ -5307,6 +5429,7 @@ function renderDashboardHtml(env) {
         nwProjectSuperHint.style.color = '#fca5a5';
         nwProjectSuperHint.innerHTML = 'No Road Projects exist yet — create one via <strong>📋 + Project Brief</strong> first.';
         if (nwSubmitBtn) nwSubmitBtn.disabled = true;
+        loadNewWorkerPlanes('');
         return;
       }
       if (nwSubmitBtn) nwSubmitBtn.disabled = false;
@@ -5326,6 +5449,7 @@ function renderDashboardHtml(env) {
           });
         }
       }
+      loadNewWorkerPlanes(slug);
     }
 
     async function loadNewWorkerProjects(preselectSlug = '') {
@@ -6153,6 +6277,171 @@ function renderDashboardHtml(env) {
       });
     }
 
+    const rpEditModal = document.getElementById('rp-edit-modal');
+    const rpEditForm = document.getElementById('rp-edit-form');
+    const rpeSlugInput = document.getElementById('rpe-slug');
+    const rpeNameInput = document.getElementById('rpe-name');
+    const rpeBriefInput = document.getElementById('rpe-brief');
+    const rpeStatusSelect = document.getElementById('rpe-status');
+    const rpeSaveBtn = document.getElementById('rpe-save-btn');
+    const rpeArchiveBtn = document.getElementById('rpe-archive-btn');
+    const rpSupersModal = document.getElementById('rp-supers-modal');
+    const rpSupersTitle = document.getElementById('rp-supers-title');
+    const rpSupersList = document.getElementById('rp-supers-list');
+    const rpSupersAddBtn = document.getElementById('rp-supers-add-btn');
+    let activeSupersProjectSlug = '';
+
+    function openRpEditModal(slug) {
+      if (!rpEditModal) return;
+      const rp = (Array.isArray(latestData?.roadProjects) ? latestData.roadProjects : []).find((p) => p.slug === slug);
+      if (!rp) return;
+      document.getElementById('rp-edit-title').textContent = '⚙️ Edit Road Project — ' + rp.slug;
+      rpeSlugInput.value = rp.slug;
+      rpeNameInput.value = rp.name || rp.slug;
+      rpeBriefInput.value = rp.brief || '';
+      rpeStatusSelect.value = rp.status || 'briefing';
+      rpEditModal.classList.add('open');
+      rpeNameInput.focus();
+    }
+
+    async function saveRoadProjectPatch(slug, payload) {
+      const res = await fetch('/api/projects/' + encodeURIComponent(slug), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({ ok: false, error: 'Failed to update Road Project' }));
+      if (!res.ok || !data.ok) {
+        showBanner('err', data.error || 'Failed to update Road Project');
+        return false;
+      }
+      if (rpEditModal) rpEditModal.classList.remove('open');
+      showBanner('info', payload.status === 'archived'
+        ? ('Archived Road Project "' + slug + '".')
+        : ('Updated Road Project "' + slug + '".'));
+      await loadFleet(true);
+      return true;
+    }
+
+    if (rpEditModal) {
+      rpEditModal.addEventListener('click', (e) => { if (e.target === rpEditModal) rpEditModal.classList.remove('open'); });
+    }
+    if (rpEditForm) {
+      rpEditForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const slug = (rpeSlugInput?.value || '').trim();
+        if (!slug) return;
+        if (rpeSaveBtn) rpeSaveBtn.disabled = true;
+        try {
+          await saveRoadProjectPatch(slug, {
+            name: (rpeNameInput?.value || '').trim() || slug,
+            brief: (rpeBriefInput?.value || '').trim(),
+            status: (rpeStatusSelect?.value || 'active').trim(),
+          });
+        } finally {
+          if (rpeSaveBtn) rpeSaveBtn.disabled = false;
+        }
+      });
+    }
+    if (rpeArchiveBtn) {
+      rpeArchiveBtn.addEventListener('click', async () => {
+        const slug = (rpeSlugInput?.value || '').trim();
+        if (!slug) return;
+        rpeArchiveBtn.disabled = true;
+        try {
+          await saveRoadProjectPatch(slug, { status: 'archived' });
+        } finally {
+          rpeArchiveBtn.disabled = false;
+        }
+      });
+    }
+
+    function renderRpSupersModalContent(slug) {
+      if (!rpSupersList) return;
+      const rp = (Array.isArray(latestData?.roadProjects) ? latestData.roadProjects : []).find((p) => p.slug === slug);
+      const supers = Array.isArray(rp?.supers) ? rp.supers : [];
+      if (rpSupersTitle) rpSupersTitle.textContent = '👷 Supers on ' + slug + ' (' + supers.filter((s) => s.status !== 'ended').length + ' active)';
+      if (supers.length === 0) {
+        rpSupersList.innerHTML = '<div style="padding:12px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px;text-align:center">No Supers registered on <strong>' + esc(slug) + '</strong> yet.</div>';
+        return;
+      }
+      rpSupersList.innerHTML = supers.map((s) => {
+        const isActive = s.status !== 'ended';
+        const statusStyle = isActive
+          ? 'background:#052e16;border:1px solid #16a34a;color:#86efac'
+          : 'background:#21262d;border:1px solid #30363d;color:#8b949e';
+        const nextStatus = isActive ? 'ended' : 'active';
+        const toggleLabel = isActive ? 'End Shift' : 'Reactivate';
+        return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 11px;border-radius:8px;background:#0d1117;border:1px solid #30363d">'
+          + '<div style="min-width:0;flex:1">'
+            + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'
+              + '<strong style="font-size:13px;color:#e6edf3">' + esc(s.label || s.id) + '</strong>'
+              + '<span style="font-size:10.5px;padding:1px 6px;border-radius:999px;' + statusStyle + '">' + esc(s.status || 'active') + '</span>'
+              + '<span style="font-size:11px;color:#8b949e">' + esc(s.machine === 'other' ? 'other machine' : 'same machine') + '</span>'
+            + '</div>'
+            + '<div style="font-family:ui-monospace,monospace;font-size:11px;color:#8b949e;margin-top:2px">' + esc(s.id) + '</div>'
+          + '</div>'
+          + '<div style="display:flex;gap:6px;flex-shrink:0">'
+            + '<button type="button" data-copy-super-id="' + esc(s.id) + '" style="padding:4px 8px;font-size:11.5px">📋 Copy ID</button>'
+            + '<button type="button" data-toggle-super-id="' + esc(s.id) + '" data-next-status="' + nextStatus + '" style="padding:4px 8px;font-size:11.5px' + (isActive ? ';border-color:#991b1b;color:#fca5a5' : '') + '">' + toggleLabel + '</button>'
+          + '</div>'
+        + '</div>';
+      }).join('');
+    }
+
+    function openRpSupersModal(slug) {
+      if (!rpSupersModal) return;
+      activeSupersProjectSlug = slug;
+      renderRpSupersModalContent(slug);
+      rpSupersModal.classList.add('open');
+    }
+
+    if (rpSupersModal) {
+      rpSupersModal.addEventListener('click', (e) => { if (e.target === rpSupersModal) rpSupersModal.classList.remove('open'); });
+    }
+    if (rpSupersAddBtn) {
+      rpSupersAddBtn.addEventListener('click', () => {
+        if (rpSupersModal) rpSupersModal.classList.remove('open');
+        openNewSuperModalForProject(activeSupersProjectSlug);
+      });
+    }
+    if (rpSupersList) {
+      rpSupersList.addEventListener('click', async (e) => {
+        const copyBtn = e.target.closest('button[data-copy-super-id]');
+        if (copyBtn) {
+          try {
+            await navigator.clipboard.writeText(copyBtn.dataset.copySuperId || '');
+            const orig = copyBtn.textContent;
+            copyBtn.textContent = '✓ Copied';
+            setTimeout(() => { copyBtn.textContent = orig; }, 1400);
+          } catch {}
+          return;
+        }
+        const togBtn = e.target.closest('button[data-toggle-super-id]');
+        if (togBtn) {
+          const sid = togBtn.dataset.toggleSuperId;
+          const nextStatus = togBtn.dataset.nextStatus || 'ended';
+          togBtn.disabled = true;
+          try {
+            const res = await fetch('/api/projects/' + encodeURIComponent(activeSupersProjectSlug) + '/supers/' + encodeURIComponent(sid), {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+              body: JSON.stringify({ status: nextStatus }),
+            });
+            const data = await res.json().catch(() => ({ ok: false }));
+            if (res.ok && data.ok) {
+              await loadFleet(true);
+              renderRpSupersModalContent(activeSupersProjectSlug);
+            } else {
+              showBanner('err', data.error || 'Failed to update Super status');
+            }
+          } finally {
+            togBtn.disabled = false;
+          }
+        }
+      });
+    }
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (docPreviewModal && docPreviewModal.classList.contains('open')) closeDocPreview();
@@ -6160,6 +6449,8 @@ function renderDashboardHtml(env) {
         if (dashNewProjModal && dashNewProjModal.classList.contains('open')) dashNewProjModal.classList.remove('open');
         if (newSuperModal && newSuperModal.classList.contains('open')) newSuperModal.classList.remove('open');
         if (worksHelpModal && worksHelpModal.classList.contains('open')) worksHelpModal.classList.remove('open');
+        if (rpEditModal && rpEditModal.classList.contains('open')) rpEditModal.classList.remove('open');
+        if (rpSupersModal && rpSupersModal.classList.contains('open')) rpSupersModal.classList.remove('open');
       }
     });
 
@@ -6359,9 +6650,71 @@ export default {
       if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const updated = await updateRoadProject(env.DB, projectPatchMatch[1], body);
+        let updated = await updateRoadProject(env.DB, projectPatchMatch[1], body);
+        if (!updated) {
+          // If project originated from super-docs before being stored in road_projects, upsert it first
+          const merged = await buildMergedRoadProjects(env).catch(() => []);
+          const known = merged.find((p) => p.slug === projectPatchMatch[1]);
+          if (known) {
+            await upsertRoadProject(env.DB, {
+              slug: projectPatchMatch[1],
+              name: known.name || projectPatchMatch[1],
+              brief: known.brief || '',
+              status: known.status || 'active',
+              superDocsReady: Boolean(known.super_docs_ready),
+              actor: auth.actor || 'operator',
+            });
+            updated = await updateRoadProject(env.DB, projectPatchMatch[1], body);
+          }
+        }
         if (!updated) return jsonResponse({ ok: false, error: 'Road Project not found' }, 404);
         return jsonResponse({ ok: true, project: updated });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
+    }
+
+    const projectPlanesMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/planes$/);
+    if (projectPlanesMatch && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      const projectSlug = projectPlanesMatch[1];
+      const geomDoc = await getProjectDocContent(env, projectSlug, 'geometry.md', {
+        forceFresh: url.searchParams.get('refresh') === '1',
+      });
+      if (!geomDoc || !geomDoc.content) {
+        return jsonResponse({ ok: true, project_slug: projectSlug, hasGeometry: false, planes: [] });
+      }
+      const crewMap = env.DB ? await getCrewProjectMap(env.DB).catch(() => ({})) : {};
+      const planes = parseGeometryPlanes(geomDoc.content).map((p) => ({
+        ...p,
+        alreadyProvisioned: Boolean(crewMap[p.slug]),
+      }));
+      return jsonResponse({
+        ok: true,
+        project_slug: projectSlug,
+        hasGeometry: true,
+        htmlUrl: geomDoc.htmlUrl || '',
+        planes,
+      });
+    }
+
+    const projectSuperPatchMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/supers\/([A-Za-z0-9_-]{4,80})$/);
+    if (projectSuperPatchMatch && request.method === 'PATCH') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const nextStatus = String(body.status || '').trim().toLowerCase();
+        if (nextStatus !== 'active' && nextStatus !== 'ended') {
+          return jsonResponse({ ok: false, error: 'status must be "active" or "ended"' }, 400);
+        }
+        const updated = await updateProjectSuperStatus(env.DB, projectSuperPatchMatch[2], nextStatus);
+        if (!updated || updated.project_slug !== projectSuperPatchMatch[1]) {
+          return jsonResponse({ ok: false, error: 'Super not found on this Road Project' }, 404);
+        }
+        return jsonResponse({ ok: true, super: updated });
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
       }

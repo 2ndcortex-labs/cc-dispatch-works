@@ -282,6 +282,12 @@ case "${DO_ADMIN}" in
       MCP_BASE="$(openssl rand -hex 32)"
       echo "  [OK] Auto-generated fresh 64-char hex SCL_MCP_BASE_SECRET."
     fi
+    echo "  (Press Enter on SCL_ORDERBOOK_INGEST_TOKEN to auto-generate a fresh Bearer token for public /api/orders/ingest & /api/ideas/ingest webhooks)"
+    INGEST_TOK="$(prompt_secret "SCL_ORDERBOOK_INGEST_TOKEN" "1")"
+    if [ -z "${INGEST_TOK}" ]; then
+      INGEST_TOK="ccw_$(openssl rand -hex 32)"
+      echo "  [OK] Auto-generated fresh SCL_ORDERBOOK_INGEST_TOKEN."
+    fi
     echo "  (Optional — press Enter to skip! Default is persistent interactive 'claude auth login' per crew, which enables Remote Control.)"
     CLAUDE_TOK="$(prompt_secret "SCL_CLAUDE_CODE_OAUTH_TOKEN (optional headless fallback from 'claude setup-token')" "1")"
     ANTHROPIC_KEY="$(prompt_secret "SCL_ANTHROPIC_API_KEY (optional direct Anthropic API key for pay-as-you-go crews)" "1")"
@@ -294,8 +300,8 @@ case "${DO_ADMIN}" in
       SUPER_DOCS_RO_TOK="$(prompt_secret "SCL_SUPER_DOCS_RO_TOKEN (optional read-only GitHub PAT for super-docs)" "1")"
     fi
 
-    ADMIN_PAYLOAD="$(printf 'SCL_RAILWAY_API_TOKEN=%s\nSCL_CF_API_TOKEN=%s\nSCL_CF_ACCOUNT_ID=%s\nSCL_CF_ZONE_ID=%s\nSCL_MCP_BASE_SECRET=%s' \
-      "${RAILWAY_TOK}" "${CF_API_TOK}" "${CF_ACCT_ID}" "${CF_ZONE_ID}" "${MCP_BASE}")"
+    ADMIN_PAYLOAD="$(printf 'SCL_RAILWAY_API_TOKEN=%s\nSCL_CF_API_TOKEN=%s\nSCL_CF_ACCOUNT_ID=%s\nSCL_CF_ZONE_ID=%s\nSCL_MCP_BASE_SECRET=%s\nSCL_ORDERBOOK_INGEST_TOKEN=%s' \
+      "${RAILWAY_TOK}" "${CF_API_TOK}" "${CF_ACCT_ID}" "${CF_ZONE_ID}" "${MCP_BASE}" "${INGEST_TOK}")"
     if [ -n "${CLAUDE_TOK}" ]; then
       ADMIN_PAYLOAD="$(printf '%s\nSCL_CLAUDE_CODE_OAUTH_TOKEN=%s' "${ADMIN_PAYLOAD}" "${CLAUDE_TOK}")"
     fi
@@ -312,7 +318,7 @@ case "${DO_ADMIN}" in
       ADMIN_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_RO_TOKEN=%s' "${ADMIN_PAYLOAD}" "${SUPER_DOCS_RO_TOK}")"
     fi
     upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "cce-orchestrator-admin" "${ADMIN_PAYLOAD}"
-    unset RAILWAY_TOK CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RW_TOK SUPER_DOCS_RO_TOK ADMIN_PAYLOAD
+    unset RAILWAY_TOK CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE INGEST_TOK CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RW_TOK SUPER_DOCS_RO_TOK ADMIN_PAYLOAD
     ;;
 esac
 
