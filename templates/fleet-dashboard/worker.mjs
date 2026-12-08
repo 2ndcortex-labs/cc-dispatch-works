@@ -4769,7 +4769,8 @@ function renderDashboardHtml(env) {
                     ' data-doc-slug="' + esc(w.slug) + '"' +
                     ' data-doc-path="' + esc(f.relPath) + '"' +
                     ' data-doc-label="' + esc(f.label) + '"' +
-                    ' data-doc-edit="' + esc(f.editUrl) + '">' +
+                    ' data-doc-edit="' + esc(f.editUrl) + '"' +
+                    ' data-tip="Click to preview ' + esc(f.label) + ' (Cmd/Ctrl-click to open on GitHub)">' +
                     esc(f.label) +
                   '</a>'
                 )).join('') +
@@ -4962,8 +4963,6 @@ function renderDashboardHtml(env) {
             '<div class="card-sec">' +
               '<div class="card-sec-label">Controls / Docs</div>' +
               '<div class="actions-row">' +
-                '<button type="button" data-copy-pickup="' + esc(w.slug) + '" data-tip="Copies &quot;Super, take the lead on ' + esc(w.slug) + '.&quot; for cc-super (new machine? click ? at top right of card).">👷 Assign Super</button>' +
-                '<a class="btn" href="' + esc(w.urls.control) + '" target="_blank" rel="noopener noreferrer" data-tip="Open the /control page for this crew.">Control</a>' +
                 (w.urls.secrets ? '<a class="btn" href="' + esc(w.urls.secrets) + '" target="_blank" rel="noopener noreferrer" data-tip="Open password-masked /tooling-secrets form (dev/CLI tooling keys only; zero restart).">🔑 Secrets</a>' : '') +
                 prioSelectHtml +
               '</div>' +
@@ -6086,40 +6085,19 @@ function renderDashboardHtml(env) {
         if (e.target === docPreviewModal) closeDocPreview();
       });
     }
-    if (docPreviewBox) {
-      docPreviewBox.addEventListener('pointerenter', () => {
-        if (docCloseTimer) { clearTimeout(docCloseTimer); docCloseTimer = null; }
-      });
-      docPreviewBox.addEventListener('pointerleave', scheduleCloseDocPreview);
-      docPreviewBox.addEventListener('pointerdown', (e) => {
-        if (!e.target.closest('button, a')) setDocPin(true);
-      });
+    if (docPinBtn) {
+      docPinBtn.style.display = 'none';
     }
-    gridEl.addEventListener('pointerover', (e) => {
-      const link = e.target && e.target.closest ? e.target.closest('a.doc-md-link[data-doc-preview="1"]') : null;
-      if (!link) return;
-      if (docCloseTimer) { clearTimeout(docCloseTimer); docCloseTimer = null; }
-      if (docHoverTimer) clearTimeout(docHoverTimer);
-      docHoverTimer = setTimeout(() => {
-        openDocPreview(link.dataset.docSlug, link.dataset.docPath, link.href, link.dataset.docEdit);
-      }, 450);
-    });
-    gridEl.addEventListener('pointerout', (e) => {
-      const from = e.target && e.target.closest ? e.target.closest('a.doc-md-link[data-doc-preview="1"]') : null;
-      const to = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest('a.doc-md-link[data-doc-preview="1"]') : null;
-      if (from && from !== to) {
-        if (docHoverTimer) { clearTimeout(docHoverTimer); docHoverTimer = null; }
-        if (docPreviewModal && docPreviewModal.classList.contains('open')) {
-          scheduleCloseDocPreview();
-        }
-      }
-    });
     gridEl.addEventListener('click', (e) => {
       const link = e.target && e.target.closest ? e.target.closest('a.doc-md-link') : null;
-      if (link) {
-        if (docHoverTimer) { clearTimeout(docHoverTimer); docHoverTimer = null; }
-        openGitHubDocPopup(e, link.href);
+      if (!link) return;
+      if (link.dataset.docPreview === '1' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+        e.preventDefault();
+        hideTip();
+        openDocPreview(link.dataset.docSlug, link.dataset.docPath, link.href, link.dataset.docEdit);
+        return;
       }
+      openGitHubDocPopup(e, link.href);
     });
     const dashNewProjModal = document.getElementById('new-project-modal');
     const dashNewProjBtn = document.getElementById('open-new-project-btn');

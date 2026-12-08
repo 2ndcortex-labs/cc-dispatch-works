@@ -5231,6 +5231,8 @@ try {
   assert.ok(dashHtml.includes('card-top-pills'));
   assert.ok(dashHtml.includes('card-top-pill chat-pill'));
   assert.ok(dashHtml.includes('card-top-pill term-pill'));
+  assert.ok(!dashHtml.includes('Open the /control page for this crew.'), 'Control button must be removed from crew cards');
+  assert.ok(!dashHtml.includes("addEventListener('pointerleave', scheduleCloseDocPreview)"), 'doc preview modal must be click-to-open, not hover');
   assert.ok(dashHtml.includes('href="/monitor/\' + esc(encodeURIComponent(rp.slug))'));
   assert.ok(dashHtml.includes('href="/monitor/\' + esc(encodeURIComponent(w.projectSlug))'));
   assert.ok(dashHtml.includes('href="/chat/\' + esc(encodeURIComponent(w.slug))'));
