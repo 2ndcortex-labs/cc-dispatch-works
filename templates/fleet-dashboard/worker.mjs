@@ -2491,7 +2491,7 @@ function renderDashboardHtml(env) {
       border-bottom: 1px solid #21262d;
     }
     h1 { font-size: 22px; margin: 0 0 8px; letter-spacing: -0.015em; display: flex; align-items: center; gap: 10px; }
-    .title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
+    .title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; }
     .title-row h1 { margin: 0; }
     .works-create-bar {
       display: inline-flex;
@@ -2502,6 +2502,17 @@ function renderDashboardHtml(env) {
       border: 1px solid #30363d;
       border-radius: 10px;
       background: #161b22;
+    }
+    .top-info-row {
+      font-size: 13px;
+      color: #8b949e;
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+      align-items: center;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid #21262d;
     }
     .sub { font-size: 13px; color: #8b949e; display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
     .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -3259,25 +3270,23 @@ function renderDashboardHtml(env) {
 </head>
 <body>
   <div class="wrap">
+    <div class="top-info-row sub">
+      ${org ? `<span class="pill">Works: ${escapeHtml(org)}</span>` : ''}
+      <span class="pill">Domain: ${escapeHtml(domain)}</span>
+      <span id="summary-pill" class="pill">Loading Works...</span>
+      <span id="fleet-railway-pill" class="pill" style="display:none"></span>
+      <span id="fleet-turns-pill" class="pill" style="display:none"></span>
+      <span id="fleet-orders-pill" class="pill" style="display:none"></span>
+      <span id="heartbeat-pill" class="pill"><span class="dot green pulse"></span>Live</span>
+    </div>
     <header>
-      <div>
-        <div class="title-row">
-          <h1>CC Dispatch Works <span id="attention-badge" class="badge warn" style="display:none"></span></h1>
-          <div class="works-create-bar" aria-label="Create and help actions">
-            <button id="open-new-project-btn" class="primary" type="button" data-tip="Create a Road Project Brief (and launch Voice Stand-Up), revise an existing Road Project, or manage active Stand-Up links.">📋 + Project Brief</button>
-            <button id="open-new-super-btn" type="button" data-tip="Assign a Superintendent (Super) to an existing Road Project (create a Project Brief first).">👷 + New Super</button>
-            <button id="open-new-worker-btn" type="button" data-tip="Provision an isolated Crew under an existing Road Project (Cloudflare Tunnel + Railway container + /workspace volume).">🛠️ + New Crew</button>
-            <button id="open-works-help-btn" type="button" class="help-circle" data-tip="CC Dispatch Works guide — how Road Projects, Supers, Crews, Suggestion Box, and Stand-Up fit together." aria-label="CC Dispatch Works Help">?</button>
-          </div>
-        </div>
-        <div class="sub">
-          ${org ? `<span class="pill">Works: ${escapeHtml(org)}</span>` : ''}
-          <span class="pill">Domain: ${escapeHtml(domain)}</span>
-          <span id="summary-pill" class="pill">Loading Works...</span>
-          <span id="fleet-railway-pill" class="pill" style="display:none"></span>
-          <span id="fleet-turns-pill" class="pill" style="display:none"></span>
-          <span id="fleet-orders-pill" class="pill" style="display:none"></span>
-          <span id="heartbeat-pill" class="pill"><span class="dot green pulse"></span>Live</span>
+      <div class="title-row">
+        <h1>CC Dispatch Works <span id="attention-badge" class="badge warn" style="display:none"></span></h1>
+        <div class="works-create-bar" aria-label="Create and help actions">
+          <button id="open-new-project-btn" class="primary" type="button" data-tip="Create a Road Project Brief (and launch Voice Stand-Up), revise an existing Road Project, or manage active Stand-Up links.">📋 + Project Brief</button>
+          <button id="open-new-super-btn" type="button" data-tip="Assign a Superintendent (Super) to an existing Road Project (create a Project Brief first).">👷 + New Super</button>
+          <button id="open-new-worker-btn" type="button" data-tip="Provision an isolated Crew under an existing Road Project (Cloudflare Tunnel + Railway container + /workspace volume).">🛠️ + New Crew</button>
+          <button id="open-works-help-btn" type="button" class="help-circle" data-tip="CC Dispatch Works guide — how Road Projects, Supers, Crews, Suggestion Box, and Stand-Up fit together." aria-label="CC Dispatch Works Help">?</button>
         </div>
       </div>
       <div class="controls">
