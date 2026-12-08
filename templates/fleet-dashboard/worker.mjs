@@ -2734,6 +2734,53 @@ function renderDashboardHtml(env) {
     .card.state-idle { border-top-color: #58a6ff; }
     .card.state-offline { opacity: 0.68; border-top-color: #484f58; }
 
+    .card-top-pills {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      width: 100%;
+    }
+    .card-top-pills a.card-top-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+      border: 1px solid #30363d;
+      background: #21262d;
+      color: #e6edf3;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .card-top-pills a.card-top-pill:hover {
+      background: #30363d;
+      border-color: #8b949e;
+    }
+    .card-top-pills a.card-top-pill.chat-pill {
+      background: #1f6feb26;
+      border-color: #388bfd88;
+      color: #a5d6ff;
+    }
+    .card-top-pills a.card-top-pill.chat-pill:hover {
+      background: #1f6feb44;
+      border-color: #58a6ff;
+      color: #ffffff;
+    }
+    .card-top-pills a.card-top-pill.term-pill {
+      background: #1f6feb;
+      border-color: #388bfd;
+      color: #ffffff;
+    }
+    .card-top-pills a.card-top-pill.term-pill:hover {
+      background: #388bfd;
+      border-color: #58a6ff;
+    }
+
     .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
     .worker-name { font-size: 17px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; flex-shrink: 0; }
     .card-head-right { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; }
@@ -4756,8 +4803,17 @@ function renderDashboardHtml(env) {
             + '</div>'
           : '';
 
+        const topChatPillHtml = w.projectSlug
+          ? '<a class="card-top-pill chat-pill" href="/monitor/' + esc(encodeURIComponent(w.projectSlug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(w.projectSlug) + ' Monitor" data-tip="Open the ' + esc(w.projectSlug) + ' Road Project monitor (all Crews) in a modal over the Dashboard.">💬 Chat</a>'
+          : '<a class="card-top-pill chat-pill" href="/chat/' + esc(encodeURIComponent(w.slug)) + '" data-open-monitor-modal="1" data-modal-title="💬 ' + esc(w.slug) + ' — Direct Chat" data-tip="Open direct chat for ' + esc(w.slug) + ' in a modal over the Dashboard.">💬 Chat</a>';
+        const topTermPillHtml = '<a class="card-top-pill term-pill" href="' + esc(w.urls.terminal) + '" target="_blank" rel="noopener noreferrer" data-tip="Open context-aware web terminal (auto-launches Claude if shell is idle).">💻 Terminal</a>';
+
         return (
           '<section class="card ' + st.cardCls + '">' +
+            '<div class="card-top-pills">' +
+              topChatPillHtml +
+              topTermPillHtml +
+            '</div>' +
             '<div class="card-head">' +
               '<div class="worker-name"><span class="dot ' + st.dotCls + '"></span>' + esc(w.slug) + '</div>' +
               '<div class="card-head-right">' +
@@ -4785,11 +4841,7 @@ function renderDashboardHtml(env) {
             '<div class="card-sec">' +
               '<div class="card-sec-label">Controls / Docs</div>' +
               '<div class="actions-row">' +
-                (w.projectSlug
-                  ? '<a class="btn" href="/monitor/' + esc(encodeURIComponent(w.projectSlug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(w.projectSlug) + ' Monitor" data-tip="Open the ' + esc(w.projectSlug) + ' Road Project monitor (all Crews) in a modal over the Dashboard.">💬 Monitor</a>'
-                  : '<a class="btn" href="/chat/' + esc(encodeURIComponent(w.slug)) + '" data-open-monitor-modal="1" data-modal-title="💬 ' + esc(w.slug) + ' — Direct Chat" data-tip="Open exclusive direct chat for unassigned Crew ' + esc(w.slug) + ' in a modal over the Dashboard.">💬 Chat</a>') +
                 '<button type="button" data-copy-pickup="' + esc(w.slug) + '" data-tip="Copies &quot;Super, take the lead on ' + esc(w.slug) + '.&quot; for cc-super (new machine? click ? at top right of card).">👷 Assign Super</button>' +
-                '<a class="btn primary" href="' + esc(w.urls.terminal) + '" target="_blank" rel="noopener noreferrer" data-tip="Open context-aware web terminal (auto-launches Claude if shell is idle).">Terminal</a>' +
                 '<a class="btn" href="' + esc(w.urls.control) + '" target="_blank" rel="noopener noreferrer" data-tip="Open the /control page for this crew.">Control</a>' +
                 (w.urls.secrets ? '<a class="btn" href="' + esc(w.urls.secrets) + '" target="_blank" rel="noopener noreferrer" data-tip="Open password-masked /tooling-secrets form (dev/CLI tooling keys only; zero restart).">🔑 Secrets</a>' : '') +
                 prioSelectHtml +

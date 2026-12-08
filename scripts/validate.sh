@@ -5222,6 +5222,9 @@ try {
   assert.ok(dashHtml.includes('id="monitor-modal"'));
   assert.ok(dashHtml.includes('id="monitor-modal-frame"'));
   assert.ok(dashHtml.includes('data-open-monitor-modal="1"'));
+  assert.ok(dashHtml.includes('card-top-pills'));
+  assert.ok(dashHtml.includes('card-top-pill chat-pill'));
+  assert.ok(dashHtml.includes('card-top-pill term-pill'));
   assert.ok(dashHtml.includes('href="/monitor/\' + esc(encodeURIComponent(rp.slug))'));
   assert.ok(dashHtml.includes('href="/monitor/\' + esc(encodeURIComponent(w.projectSlug))'));
   assert.ok(dashHtml.includes('href="/chat/\' + esc(encodeURIComponent(w.slug))'));
