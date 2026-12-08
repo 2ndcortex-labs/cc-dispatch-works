@@ -2479,7 +2479,7 @@ function renderDashboardHtml(env) {
       margin: 0;
       padding: 24px 16px 56px;
     }
-    .wrap { max-width: 1180px; margin: 0 auto; }
+    .wrap { max-width: 1250px; margin: 0 auto; }
     header {
       display: flex;
       justify-content: space-between;
