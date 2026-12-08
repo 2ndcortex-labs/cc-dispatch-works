@@ -3884,7 +3884,7 @@ try {
 NODE_EOF
 echo "Works Admin vs Superintendent session boundary tests passed!"
 
-echo "33. Testing Sparks Inbox (/sparks UI, Bearer-only /api/sparks/ingest, & Route-to-Work-Order)..."
+echo "33. Testing Suggestion Box (/suggestion-box UI, Bearer-only /api/ideas/ingest, & Route-to-Work-Order)..."
 node --input-type=module << 'NODE_EOF'
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -3908,7 +3908,7 @@ const db = {
 };
 
 const baseSecret = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
-const ingestTok = 'sparks_webhook_secret_42';
+const ingestTok = 'ideas_webhook_secret_42';
 const adminTok = await deriveWorkerToken(baseSecret, 'orderbook-admin');
 const env = {
   DB: db,
@@ -3918,32 +3918,38 @@ const env = {
   ORDERBOOK_INGEST_TOKEN: ingestTok,
 };
 
-// 1. /sparks HTML auth gate + Dashboard link check
-const rSparksAnon = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/sparks'), env);
-assert.equal(rSparksAnon.status, 403);
-const rSparksHtml = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/sparks', {
+// 1. /suggestion-box & /ideas HTML auth gate + Dashboard link check
+const rBoxAnon = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/suggestion-box'), env);
+assert.equal(rBoxAnon.status, 403);
+const rBoxHtml = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/suggestion-box', {
   headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt' },
 }), env);
-assert.equal(rSparksHtml.status, 200);
-const sparksHtml = await rSparksHtml.text();
-assert.ok(sparksHtml.includes('Route to Project / Crew'));
-assert.ok(sparksHtml.includes('/api/sparks/ingest'));
+assert.equal(rBoxHtml.status, 200);
+const boxHtml = await rBoxHtml.text();
+assert.ok(boxHtml.includes('Suggestion Box'));
+assert.ok(boxHtml.includes('Route to Project / Crew'));
+assert.ok(boxHtml.includes('/api/ideas/ingest'));
+
+const rIdeasAlias = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/ideas', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt' },
+}), env);
+assert.equal(rIdeasAlias.status, 200);
 
 const rDash = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
   headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt' },
 }), env);
 assert.equal(rDash.status, 200);
-assert.ok((await rDash.text()).includes('href="/sparks"'));
+assert.ok((await rDash.text()).includes('href="/suggestion-box"'));
 
-// 2. Public-internet Bearer-only /api/sparks/ingest: rejects spoofed JWT & wrong token, fails closed 503 if unset
-const rSpoof = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/sparks/ingest', {
+// 2. Public-internet Bearer-only /api/ideas/ingest: rejects spoofed JWT & wrong token, fails closed 503 if unset
+const rSpoof = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas/ingest', {
   method: 'POST',
   headers: { 'Cf-Access-Jwt-Assertion': 'spoof.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
-  body: JSON.stringify({ title: 'Spoofed spark' }),
+  body: JSON.stringify({ title: 'Spoofed idea' }),
 }), env);
 assert.equal(rSpoof.status, 403);
 
-const rUnset = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/sparks/ingest', {
+const rUnset = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas/ingest', {
   method: 'POST',
   headers: { Authorization: `Bearer ${ingestTok}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ title: 'No secret' }),
@@ -3951,18 +3957,18 @@ const rUnset = await worker.fetch(new Request('https://cc-dispatch-works.mytunne
 assert.equal(rUnset.status, 503);
 
 // 3. Valid ingest with shorthand text + external_ref idempotency
-const rIngest = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/sparks/ingest', {
+const rIngest = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas/ingest', {
   method: 'POST',
   headers: { Authorization: `Bearer ${ingestTok}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ text: 'Add dark-mode toggle\nPersist choice in localStorage', source: 'ios-shortcut', tags: ['ui', 'ux'], external_ref: 'sc-77' }),
 }), env);
 assert.equal(rIngest.status, 201);
 const ingested = await rIngest.json();
-assert.equal(ingested.spark.title, 'Add dark-mode toggle');
-assert.equal(ingested.spark.notes, 'Persist choice in localStorage');
-assert.equal(ingested.spark.status, 'inbox');
+assert.equal(ingested.idea.title, 'Add dark-mode toggle');
+assert.equal(ingested.idea.notes, 'Persist choice in localStorage');
+assert.equal(ingested.idea.status, 'inbox');
 
-const rDup = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/sparks/ingest', {
+const rDup = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas/ingest', {
   method: 'POST',
   headers: { Authorization: `Bearer ${ingestTok}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ title: 'Add dark-mode toggle', external_ref: 'sc-77' }),
@@ -3970,20 +3976,20 @@ const rDup = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels
 assert.equal(rDup.status, 200);
 assert.equal((await rDup.json()).deduplicated, true);
 
-// 4. Route spark to a Crew work order via POST /api/sparks/:id/route
-const rRoute = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/sparks/${ingested.spark.id}/route`, {
+// 4. Route idea to a Crew work order via POST /api/ideas/:id/route
+const rRoute = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/ideas/${ingested.idea.id}/route`, {
   method: 'POST',
   headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ worker_slug: 'web-app', priority: 1 }),
 }), env);
 assert.equal(rRoute.status, 201);
 const routed = await rRoute.json();
-assert.equal(routed.spark.status, 'routed');
-assert.equal(routed.spark.routed_worker_slug, 'web-app');
-assert.equal(routed.spark.routed_order_id, routed.order.id);
+assert.equal(routed.idea.status, 'routed');
+assert.equal(routed.idea.routed_worker_slug, 'web-app');
+assert.equal(routed.idea.routed_order_id, routed.order.id);
 assert.equal(routed.order.worker_slug, 'web-app');
 assert.equal(routed.order.priority, 1);
-assert.equal(routed.order.payload.spark_id, ingested.spark.id);
+assert.equal(routed.order.payload.idea_id, ingested.idea.id);
 assert.equal(routed.order.payload.notes, 'Persist choice in localStorage');
 
 const orders = await listWorkOrders(db, { workerSlug: 'web-app' });
@@ -3991,24 +3997,24 @@ assert.equal(orders.length, 1);
 const prog = await listProgressUpdates(db, { workerSlug: 'web-app', orderId: routed.order.id });
 assert.equal(prog.length, 1);
 
-// 5. Browser add + archive + restore
-const rAdd = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/sparks', {
+// 5. Browser add + archive
+const rAdd = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas', {
   method: 'POST',
   headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
   body: JSON.stringify({ title: 'Try passkey login', notes: 'WebAuthn' }),
 }), env);
 assert.equal(rAdd.status, 201);
-const addedId = (await rAdd.json()).spark.id;
+const addedId = (await rAdd.json()).idea.id;
 
-const rArch = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/sparks/${addedId}`, {
+const rArch = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/ideas/${addedId}`, {
   method: 'PATCH',
   headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
   body: JSON.stringify({ status: 'archived' }),
 }), env);
 assert.equal(rArch.status, 200);
-assert.equal((await rArch.json()).spark.status, 'archived');
+assert.equal((await rArch.json()).idea.status, 'archived');
 
-const rList = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/sparks?status=all', {
+const rList = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas?status=all', {
   headers: { Authorization: `Bearer ${adminTok}` },
 }), env);
 assert.equal(rList.status, 200);
@@ -4017,6 +4023,6 @@ assert.equal(listed.counts.routed, 1);
 assert.equal(listed.counts.archived, 1);
 assert.equal(listed.counts.inbox, 0);
 NODE_EOF
-echo "Sparks Inbox & Route-to-Work-Order tests passed!"
+echo "Suggestion Box & Route-to-Work-Order tests passed!"
 
 echo "VALIDATION PASSED SUCCESSFULLY."

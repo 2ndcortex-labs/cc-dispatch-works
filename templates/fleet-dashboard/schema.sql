@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS staged_doc_bundles (
 CREATE INDEX IF NOT EXISTS idx_staged_doc_bundles_status_time
   ON staged_doc_bundles(status, created_at DESC);
 
-CREATE TABLE IF NOT EXISTS sparks (
+CREATE TABLE IF NOT EXISTS ideas (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
   notes TEXT NOT NULL DEFAULT '',
@@ -111,9 +111,9 @@ CREATE TABLE IF NOT EXISTS sparks (
   updated_at TEXT NOT NULL
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_sparks_external_ref
-  ON sparks(external_ref)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ideas_external_ref
+  ON ideas(external_ref)
   WHERE external_ref IS NOT NULL AND external_ref != '';
 
-CREATE INDEX IF NOT EXISTS idx_sparks_status_time
-  ON sparks(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ideas_status_time
+  ON ideas(status, created_at DESC);

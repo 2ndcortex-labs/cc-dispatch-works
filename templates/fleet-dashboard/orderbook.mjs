@@ -980,19 +980,19 @@ export async function updateStagedDocBundleStatus(db, id, status, { actor = 'sup
 }
 
 // =============================================================================
-// Sparks (Quick-Capture Ideas Inbox -> Route to Crew Work Orders)
+// Suggestion Box (Quick-Capture Ideas Inbox -> Route to Crew Work Orders)
 // =============================================================================
 
-export const VALID_SPARK_STATUSES = new Set(['inbox', 'routed', 'archived']);
+export const VALID_IDEA_STATUSES = new Set(['inbox', 'routed', 'archived']);
 
-function generateSparkId() {
+function generateIdeaId() {
   const bytes = new Uint8Array(6);
   crypto.getRandomValues(bytes);
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `spk_${hex}`;
+  return `idea_${hex}`;
 }
 
-function formatSparkRow(row) {
+function formatIdeaRow(row) {
   if (!row) return null;
   return {
     id: row.id,
@@ -1010,7 +1010,7 @@ function formatSparkRow(row) {
   };
 }
 
-export async function createSpark(db, input = {}) {
+export async function createIdea(db, input = {}) {
   let rawTitle = String(input.title || input.idea || '').trim();
   let rawNotes = String(input.notes || input.body || input.details || '').trim();
   // Forgiving shorthand: {"text": "First line title\nOptional extra notes"}
@@ -1033,30 +1033,30 @@ export async function createSpark(db, input = {}) {
 
   if (externalRef) {
     const existing = await db.prepare(
-      'SELECT * FROM sparks WHERE external_ref = ? LIMIT 1'
+      'SELECT * FROM ideas WHERE external_ref = ? LIMIT 1'
     ).bind(externalRef).first();
     if (existing) {
-      return { created: false, deduplicated: true, spark: formatSparkRow(existing) };
+      return { created: false, deduplicated: true, idea: formatIdeaRow(existing) };
     }
   }
 
-  const id = generateSparkId();
+  const id = generateIdeaId();
   await db.prepare(
-    `INSERT INTO sparks (
+    `INSERT INTO ideas (
       id, title, notes, source, tags, external_ref, status, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, 'inbox', ?, ?)`
   ).bind(id, title, notes, source, tags, externalRef || null, now, now).run();
 
-  const created = await db.prepare('SELECT * FROM sparks WHERE id = ?').bind(id).first();
-  return { created: true, deduplicated: false, spark: formatSparkRow(created) };
+  const created = await db.prepare('SELECT * FROM ideas WHERE id = ?').bind(id).first();
+  return { created: true, deduplicated: false, idea: formatIdeaRow(created) };
 }
 
-export async function listSparks(db, { status = 'inbox', limit = 100 } = {}) {
+export async function listIdeas(db, { status = 'inbox', limit = 100 } = {}) {
   const lim = Math.min(Math.max(Number.parseInt(String(limit || '100'), 10) || 100, 1), 200);
   const where = [];
   const binds = [];
   if (status && status !== 'all') {
-    const parts = String(status).split(',').map((s) => s.trim()).filter((s) => VALID_SPARK_STATUSES.has(s));
+    const parts = String(status).split(',').map((s) => s.trim()).filter((s) => VALID_IDEA_STATUSES.has(s));
     if (parts.length === 1) {
       where.push('status = ?');
       binds.push(parts[0]);
@@ -1068,9 +1068,9 @@ export async function listSparks(db, { status = 'inbox', limit = 100 } = {}) {
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const [rowsRes, countsRes] = await Promise.all([
     db.prepare(
-      `SELECT * FROM sparks ${whereSql} ORDER BY CASE WHEN status = 'inbox' THEN 0 WHEN status = 'routed' THEN 1 ELSE 2 END, created_at DESC LIMIT ?`
+      `SELECT * FROM ideas ${whereSql} ORDER BY CASE WHEN status = 'inbox' THEN 0 WHEN status = 'routed' THEN 1 ELSE 2 END, created_at DESC LIMIT ?`
     ).bind(...binds, lim).all(),
-    db.prepare('SELECT status, COUNT(*) AS cnt FROM sparks GROUP BY status').all(),
+    db.prepare('SELECT status, COUNT(*) AS cnt FROM ideas GROUP BY status').all(),
   ]);
   const counts = { inbox: 0, routed: 0, archived: 0, total: 0 };
   for (const r of (countsRes.results || [])) {
@@ -1079,18 +1079,18 @@ export async function listSparks(db, { status = 'inbox', limit = 100 } = {}) {
     counts.total += c;
   }
   return {
-    sparks: (rowsRes.results || []).map(formatSparkRow),
+    ideas: (rowsRes.results || []).map(formatIdeaRow),
     counts,
   };
 }
 
-export async function getSparksInboxCount(db) {
-  const row = await db.prepare("SELECT COUNT(*) AS cnt FROM sparks WHERE status = 'inbox'").first();
+export async function getIdeasInboxCount(db) {
+  const row = await db.prepare("SELECT COUNT(*) AS cnt FROM ideas WHERE status = 'inbox'").first();
   return Number(row?.cnt || 0);
 }
 
-export async function routeSparkToWorkOrder(db, sparkId, { workerSlug = '', priority = 2, title = '', notes = '', author = 'operator' } = {}) {
-  const existing = await db.prepare('SELECT * FROM sparks WHERE id = ? LIMIT 1').bind(String(sparkId || '').trim()).first();
+export async function routeIdeaToWorkOrder(db, ideaId, { workerSlug = '', priority = 2, title = '', notes = '', author = 'operator' } = {}) {
+  const existing = await db.prepare('SELECT * FROM ideas WHERE id = ? LIMIT 1').bind(String(ideaId || '').trim()).first();
   if (!existing) return null;
 
   const targetSlug = String(workerSlug || '').trim().toLowerCase();
@@ -1104,7 +1104,7 @@ export async function routeSparkToWorkOrder(db, sparkId, { workerSlug = '', prio
     : (existing.notes || '');
 
   const payload = {
-    spark_id: existing.id,
+    idea_id: existing.id,
     source: existing.source || 'manual',
   };
   if (existing.tags) payload.tags = existing.tags;
@@ -1114,7 +1114,7 @@ export async function routeSparkToWorkOrder(db, sparkId, { workerSlug = '', prio
     worker_slug: targetSlug,
     title: finalTitle,
     priority,
-    external_ref: `spark:${existing.id}`,
+    external_ref: `idea:${existing.id}`,
     payload,
   });
 
@@ -1122,42 +1122,42 @@ export async function routeSparkToWorkOrder(db, sparkId, { workerSlug = '', prio
     await recordProgressUpdate(db, targetSlug, {
       order_id: orderRes.order.id,
       phase: 'queued',
-      summary: `Routed spark ${existing.id}: ${finalTitle}`,
+      summary: `Routed idea ${existing.id}: ${finalTitle}`,
       author: String(author || 'operator').slice(0, 80),
     });
   }
 
   const now = new Date().toISOString();
   await db.prepare(
-    `UPDATE sparks
+    `UPDATE ideas
      SET status = 'routed', title = ?, notes = ?, routed_worker_slug = ?, routed_order_id = ?, routed_at = ?, updated_at = ?
      WHERE id = ?`
   ).bind(finalTitle, finalNotes, targetSlug, orderRes.order.id, now, now, existing.id).run();
 
-  const refreshed = await db.prepare('SELECT * FROM sparks WHERE id = ?').bind(existing.id).first();
+  const refreshed = await db.prepare('SELECT * FROM ideas WHERE id = ?').bind(existing.id).first();
   return {
-    spark: formatSparkRow(refreshed),
+    idea: formatIdeaRow(refreshed),
     order: orderRes.order,
     deduplicated: orderRes.deduplicated,
   };
 }
 
-export async function updateSpark(db, sparkId, updates = {}) {
-  const existing = await db.prepare('SELECT * FROM sparks WHERE id = ? LIMIT 1').bind(String(sparkId || '').trim()).first();
+export async function updateIdea(db, ideaId, updates = {}) {
+  const existing = await db.prepare('SELECT * FROM ideas WHERE id = ? LIMIT 1').bind(String(ideaId || '').trim()).first();
   if (!existing) return null;
 
   let nextStatus = existing.status;
   if (typeof updates.status === 'string' && updates.status.trim()) {
     const s = updates.status.trim();
-    if (!VALID_SPARK_STATUSES.has(s)) {
-      throw new Error(`Invalid spark status '${s}'`);
+    if (!VALID_IDEA_STATUSES.has(s)) {
+      throw new Error(`Invalid idea status '${s}'`);
     }
     nextStatus = s;
   }
   const nextTitle = updates.title !== undefined
     ? redactText(String(updates.title || '').trim(), 240)
     : existing.title;
-  if (!nextTitle) throw new Error('Spark title cannot be empty');
+  if (!nextTitle) throw new Error('Idea title cannot be empty');
   const nextNotes = updates.notes !== undefined
     ? redactText(String(updates.notes || '').trim(), 4000)
     : existing.notes;
@@ -1167,11 +1167,11 @@ export async function updateSpark(db, sparkId, updates = {}) {
 
   const now = new Date().toISOString();
   await db.prepare(
-    `UPDATE sparks
+    `UPDATE ideas
      SET title = ?, notes = ?, tags = ?, status = ?, updated_at = ?
      WHERE id = ?`
   ).bind(nextTitle, nextNotes, nextTags, nextStatus, now, existing.id).run();
 
-  const refreshed = await db.prepare('SELECT * FROM sparks WHERE id = ?').bind(existing.id).first();
-  return formatSparkRow(refreshed);
+  const refreshed = await db.prepare('SELECT * FROM ideas WHERE id = ?').bind(existing.id).first();
+  return formatIdeaRow(refreshed);
 }

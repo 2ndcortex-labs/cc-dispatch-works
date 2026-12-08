@@ -16,23 +16,23 @@ import {
   RETENTION_DAYS,
   claimNextWorkOrder,
   clearExternalWaitById,
-  createSpark,
+  createIdea,
   createWorkOrder,
   getFleetExternalWaitsSummary,
   getFleetOrderbookSummary,
-  getSparksInboxCount,
+  getIdeasInboxCount,
   getStagedDocBundle,
   listExternalWaits,
+  listIdeas,
   listProgressUpdates,
-  listSparks,
   listStagedDocBundles,
   listWorkOrders,
   parseSuperDocsBundle,
   pruneExpiredRecords,
   recordProgressUpdate,
-  routeSparkToWorkOrder,
+  routeIdeaToWorkOrder,
   stageDocBundle,
-  updateSpark,
+  updateIdea,
   updateStagedDocBundleStatus,
   updateWorkOrder,
   upsertExternalWait,
@@ -165,8 +165,8 @@ async function isValidIngestBearer(request, env) {
   return timingSafeEqualStr(token, expected);
 }
 
-async function isValidSparksIngestBearer(request, env) {
-  const expected = String(env.SPARKS_INGEST_TOKEN || env.ORDERBOOK_INGEST_TOKEN || '').trim();
+async function isValidIdeasIngestBearer(request, env) {
+  const expected = String(env.IDEAS_INGEST_TOKEN || env.ORDERBOOK_INGEST_TOKEN || '').trim();
   if (!expected) return false;
   const token = extractBearerToken(request);
   if (!token) return false;
@@ -492,12 +492,12 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
   }
 
   try {
-    const [tunnels, obSummary, waitsSummary, pendingBundles, sparksInboxCount, rwUsage, docsSummary] = await Promise.all([
+    const [tunnels, obSummary, waitsSummary, pendingBundles, ideasInboxCount, rwUsage, docsSummary] = await Promise.all([
       listWorkerTunnels(env),
       env.DB ? getFleetOrderbookSummary(env.DB).catch(() => ({ byWorker: new Map(), totalQueued: 0, totalActive: 0 })) : Promise.resolve({ byWorker: new Map(), totalQueued: 0, totalActive: 0 }),
       env.DB ? getFleetExternalWaitsSummary(env.DB).catch(() => ({ byWorker: new Map(), totalOpen: 0 })) : Promise.resolve({ byWorker: new Map(), totalOpen: 0 }),
       env.DB ? listStagedDocBundles(env.DB, { status: 'pending', limit: 20, includeContent: false }).catch(() => []) : Promise.resolve([]),
-      env.DB ? getSparksInboxCount(env.DB).catch(() => 0) : Promise.resolve(0),
+      env.DB ? getIdeasInboxCount(env.DB).catch(() => 0) : Promise.resolve(0),
       env.RAILWAY_API_TOKEN
         ? getFleetRailwayUsage(env, { forceFresh }).catch((err) => ({ enabled: true, error: err instanceof Error ? err.message : String(err), bySlug: {} }))
         : Promise.resolve({ enabled: false, error: '', bySlug: {} }),
@@ -609,9 +609,9 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
         totalActive: obSummary.totalActive,
         retentionDays: RETENTION_DAYS,
       },
-      sparks: {
+      suggestionBox: {
         enabled: Boolean(env.DB),
-        inboxCount: sparksInboxCount,
+        inboxCount: ideasInboxCount,
       },
       fleetPlan: {
         claude: fleetClaudePlan,
@@ -1155,18 +1155,18 @@ function renderStandupImportHtml(env) {
 </html>`;
 }
 
-function renderSparksHtml(env) {
+function renderSuggestionBoxHtml(env) {
   const domain = cleanDomain(env.CF_DOMAIN) || 'mytunnels.fyi';
   const org = String(env.ROSTER_NAME || env.ORG_NAME || '').trim();
-  const hasIngestToken = Boolean(String(env.SPARKS_INGEST_TOKEN || env.ORDERBOOK_INGEST_TOKEN || '').trim());
-  const ingestUrl = `https://cc-dispatch-works.${domain}/api/sparks/ingest`;
+  const hasIngestToken = Boolean(String(env.IDEAS_INGEST_TOKEN || env.ORDERBOOK_INGEST_TOKEN || '').trim());
+  const ingestUrl = `https://cc-dispatch-works.${domain}/api/ideas/ingest`;
 
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sparks — CC Dispatch Works${org ? ` (${escapeHtml(org)})` : ''}</title>
+  <title>Suggestion Box — CC Dispatch Works${org ? ` (${escapeHtml(org)})` : ''}</title>
   <style>
     :root {
       --bg: #0b0e14;
@@ -1262,9 +1262,9 @@ function renderSparksHtml(env) {
       color: var(--muted); font-weight: 600;
     }
     tr:last-child td { border-bottom: none; }
-    .spark-title { font-weight: 600; font-size: 14px; color: var(--text); }
-    .spark-notes { color: #b7c2d0; font-size: 13px; margin-top: 4px; white-space: pre-wrap; }
-    .spark-meta {
+    .idea-title { font-weight: 600; font-size: 14px; color: var(--text); }
+    .idea-notes { color: #b7c2d0; font-size: 13px; margin-top: 4px; white-space: pre-wrap; }
+    .idea-meta {
       display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
       margin-top: 6px; font-size: 11px; color: var(--muted);
     }
@@ -1303,29 +1303,29 @@ function renderSparksHtml(env) {
   <div class="wrap">
     <header>
       <div>
-        <h1>⚡ Sparks</h1>
+        <h1>💡 Suggestion Box</h1>
         <div class="sub">
           ${org ? `<span class="pill">Works: ${escapeHtml(org)}</span>` : ''}
-          <span class="pill" id="sparks-counts-pill">Loading...</span>
+          <span class="pill" id="ideas-counts-pill">Loading...</span>
         </div>
       </div>
       <div style="display:flex;gap:8px;align-items:center">
         <a class="btn" href="/">← Dashboard</a>
-        <button id="refresh-sparks-btn" type="button">Refresh</button>
+        <button id="refresh-ideas-btn" type="button">Refresh</button>
       </div>
     </header>
 
     <div id="banner" class="banner" role="status"></div>
 
     <section class="card">
-      <form id="add-spark-form">
+      <form id="add-idea-form">
         <div class="add-grid">
-          <input id="spark-title" type="text" required placeholder="Capture a spark / idea..." autocomplete="off" />
-          <button type="submit" class="primary">+ Add Spark</button>
+          <input id="idea-title" type="text" required placeholder="Drop an idea into the Suggestion Box..." autocomplete="off" />
+          <button type="submit" class="primary">+ Add Idea</button>
         </div>
         <div class="add-extra">
-          <input id="spark-notes" type="text" placeholder="Optional notes or link..." autocomplete="off" />
-          <input id="spark-tags" type="text" placeholder="Optional tags (comma-separated)" autocomplete="off" />
+          <input id="idea-notes" type="text" placeholder="Optional notes or link..." autocomplete="off" />
+          <input id="idea-tags" type="text" placeholder="Optional tags (comma-separated)" autocomplete="off" />
         </div>
       </form>
     </section>
@@ -1343,19 +1343,19 @@ function renderSparksHtml(env) {
         <table>
           <thead>
             <tr>
-              <th>Spark</th>
+              <th>Idea</th>
               <th class="route-col">Route to Project / Crew</th>
             </tr>
           </thead>
-          <tbody id="sparks-tbody">
-            <tr><td colspan="2" class="empty">Loading sparks...</td></tr>
+          <tbody id="ideas-tbody">
+            <tr><td colspan="2" class="empty">Loading ideas...</td></tr>
           </tbody>
         </table>
       </div>
     </section>
 
     <section class="card webhook-box">
-      <div><strong>Ingest Webhook</strong> (${hasIngestToken ? 'Bearer token active' : 'Set <code>SCL_ORDERBOOK_INGEST_TOKEN</code> + path-scoped CF Access Bypass on <code>/api/sparks/ingest</code>'})</div>
+      <div><strong>Ingest Webhook</strong> (${hasIngestToken ? 'Bearer token active' : 'Set <code>SCL_ORDERBOOK_INGEST_TOKEN</code> + path-scoped CF Access Bypass on <code>/api/ideas/ingest</code>'})</div>
       <code>curl -X POST ${escapeHtml(ingestUrl)} \\
   -H "Authorization: Bearer &lt;INGEST_TOKEN&gt;" \\
   -H "Content-Type: application/json" \\
@@ -1364,10 +1364,10 @@ function renderSparksHtml(env) {
   </div>
 
   <script>
-    const tbody = document.getElementById('sparks-tbody');
+    const tbody = document.getElementById('ideas-tbody');
     const bannerEl = document.getElementById('banner');
-    const countsPill = document.getElementById('sparks-counts-pill');
-    const addForm = document.getElementById('add-spark-form');
+    const countsPill = document.getElementById('ideas-counts-pill');
+    const addForm = document.getElementById('add-idea-form');
     let activeTab = 'inbox';
     let crewOptions = [];
 
@@ -1403,71 +1403,71 @@ function renderSparksHtml(env) {
       }
     }
 
-    function renderCrewSelect(sparkId) {
+    function renderCrewSelect(ideaId) {
       if (!crewOptions.length) {
-        return '<input type="text" class="crew-select" data-spark-crew="' + esc(sparkId) + '" placeholder="crew-slug" style="flex:1;min-width:130px" />';
+        return '<input type="text" class="crew-select" data-idea-crew="' + esc(ideaId) + '" placeholder="crew-slug" style="flex:1;min-width:130px" />';
       }
       const opts = '<option value="">Select project / crew...</option>' +
         crewOptions.map((c) => '<option value="' + esc(c.slug) + '">' + esc(c.label) + '</option>').join('');
-      return '<select class="crew-select" data-spark-crew="' + esc(sparkId) + '">' + opts + '</select>';
+      return '<select class="crew-select" data-idea-crew="' + esc(ideaId) + '">' + opts + '</select>';
     }
 
-    async function loadSparks() {
+    async function loadIdeas() {
       tbody.innerHTML = '<tr><td colspan="2" class="empty">Loading...</td></tr>';
       try {
-        const res = await fetch('/api/sparks?status=' + encodeURIComponent(activeTab) + '&limit=150', {
+        const res = await fetch('/api/ideas?status=' + encodeURIComponent(activeTab) + '&limit=150', {
           headers: { 'X-Requested-With': 'fetch' },
         });
         const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to load sparks');
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to load ideas');
         const c = data.counts || { inbox: 0, routed: 0, archived: 0, total: 0 };
         countsPill.textContent = c.inbox + ' inbox · ' + c.routed + ' routed · ' + c.archived + ' archived';
         document.getElementById('cnt-inbox').textContent = c.inbox ? '(' + c.inbox + ')' : '';
         document.getElementById('cnt-routed').textContent = c.routed ? '(' + c.routed + ')' : '';
         document.getElementById('cnt-archived').textContent = c.archived ? '(' + c.archived + ')' : '';
 
-        const items = data.sparks || [];
+        const items = data.ideas || [];
         if (!items.length) {
-          tbody.innerHTML = '<tr><td colspan="2" class="empty">No sparks in ' + esc(activeTab) + '.</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="2" class="empty">No ideas in ' + esc(activeTab) + '.</td></tr>';
           return;
         }
-        tbody.innerHTML = items.map((s) => {
-          const tagsHtml = (s.tags || '').split(',').map((t) => t.trim()).filter(Boolean)
+        tbody.innerHTML = items.map((item) => {
+          const tagsHtml = (item.tags || '').split(',').map((t) => t.trim()).filter(Boolean)
             .map((t) => '<span class="tag">' + esc(t) + '</span>').join('');
           let actionHtml = '';
-          if (s.status === 'routed') {
+          if (item.status === 'routed') {
             actionHtml =
               '<div class="route-box">' +
-                '<span class="routed-pill">✓ ' + esc(s.routed_worker_slug) + ' · ' + esc(s.routed_order_id) + '</span>' +
+                '<span class="routed-pill">✓ ' + esc(item.routed_worker_slug) + ' · ' + esc(item.routed_order_id) + '</span>' +
               '</div>';
-          } else if (s.status === 'archived') {
+          } else if (item.status === 'archived') {
             actionHtml =
               '<div class="route-box">' +
-                '<button type="button" class="subtle" data-spark-status="inbox" data-spark-id="' + esc(s.id) + '">Restore to Inbox</button>' +
+                '<button type="button" class="subtle" data-idea-status="inbox" data-idea-id="' + esc(item.id) + '">Restore to Inbox</button>' +
               '</div>';
           } else {
             actionHtml =
               '<div class="route-box">' +
-                renderCrewSelect(s.id) +
-                '<select class="prio-select" data-spark-prio="' + esc(s.id) + '" title="Priority">' +
+                renderCrewSelect(item.id) +
+                '<select class="prio-select" data-idea-prio="' + esc(item.id) + '" title="Priority">' +
                   '<option value="0">P0</option>' +
                   '<option value="1">P1</option>' +
                   '<option value="2" selected>P2</option>' +
                   '<option value="3">P3</option>' +
                 '</select>' +
-                '<button type="button" class="primary" data-route-spark="' + esc(s.id) + '">Route</button>' +
-                '<button type="button" class="subtle" data-spark-status="archived" data-spark-id="' + esc(s.id) + '" title="Archive">✕</button>' +
+                '<button type="button" class="primary" data-route-idea="' + esc(item.id) + '">Route</button>' +
+                '<button type="button" class="subtle" data-idea-status="archived" data-idea-id="' + esc(item.id) + '" title="Archive">✕</button>' +
               '</div>';
           }
           return '<tr>' +
             '<td>' +
-              '<div class="spark-title">' + esc(s.title) + '</div>' +
-              (s.notes ? '<div class="spark-notes">' + esc(s.notes) + '</div>' : '') +
-              '<div class="spark-meta">' +
-                '<code>' + esc(s.id) + '</code>' +
-                '<span class="tag">' + esc(s.source || 'manual') + '</span>' +
+              '<div class="idea-title">' + esc(item.title) + '</div>' +
+              (item.notes ? '<div class="idea-notes">' + esc(item.notes) + '</div>' : '') +
+              '<div class="idea-meta">' +
+                '<code>' + esc(item.id) + '</code>' +
+                '<span class="tag">' + esc(item.source || 'manual') + '</span>' +
                 tagsHtml +
-                '<span>' + fmtAgo(s.created_at) + '</span>' +
+                '<span>' + fmtAgo(item.created_at) + '</span>' +
               '</div>' +
             '</td>' +
             '<td class="route-col">' + actionHtml + '</td>' +
@@ -1482,41 +1482,41 @@ function renderSparksHtml(env) {
       btn.addEventListener('click', () => {
         activeTab = btn.dataset.tab;
         document.querySelectorAll('.tab[data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
-        loadSparks();
+        loadIdeas();
       });
     });
 
     addForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const title = document.getElementById('spark-title').value.trim();
-      const notes = document.getElementById('spark-notes').value.trim();
-      const tags = document.getElementById('spark-tags').value.trim();
+      const title = document.getElementById('idea-title').value.trim();
+      const notes = document.getElementById('idea-notes').value.trim();
+      const tags = document.getElementById('idea-tags').value.trim();
       if (!title) return;
-      const res = await fetch('/api/sparks', {
+      const res = await fetch('/api/ideas', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
         body: JSON.stringify({ title, notes, tags, source: 'dashboard' }),
       });
       const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
       if (!res.ok || !data.ok) {
-        showBanner('err', data.error || 'Failed to add spark');
+        showBanner('err', data.error || 'Failed to add idea');
         return;
       }
       addForm.reset();
-      showBanner('ok', 'Captured spark ' + data.spark.id);
+      showBanner('ok', 'Added idea ' + data.idea.id);
       if (activeTab !== 'inbox' && activeTab !== 'all') {
         activeTab = 'inbox';
         document.querySelectorAll('.tab[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'inbox'));
       }
-      await loadSparks();
+      await loadIdeas();
     });
 
     tbody.addEventListener('click', async (e) => {
-      const routeBtn = e.target.closest('button[data-route-spark]');
+      const routeBtn = e.target.closest('button[data-route-idea]');
       if (routeBtn) {
-        const id = routeBtn.dataset.routeSpark;
-        const crewEl = tbody.querySelector('[data-spark-crew="' + id + '"]');
-        const prioEl = tbody.querySelector('[data-spark-prio="' + id + '"]');
+        const id = routeBtn.dataset.routeIdea;
+        const crewEl = tbody.querySelector('[data-idea-crew="' + id + '"]');
+        const prioEl = tbody.querySelector('[data-idea-prio="' + id + '"]');
         const worker_slug = (crewEl ? crewEl.value : '').trim().toLowerCase();
         const priority = prioEl ? Number(prioEl.value) : 2;
         if (!worker_slug) {
@@ -1526,52 +1526,52 @@ function renderSparksHtml(env) {
         }
         routeBtn.disabled = true;
         try {
-          const res = await fetch('/api/sparks/' + encodeURIComponent(id) + '/route', {
+          const res = await fetch('/api/ideas/' + encodeURIComponent(id) + '/route', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
             body: JSON.stringify({ worker_slug, priority }),
           });
           const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
           if (!res.ok || !data.ok) {
-            showBanner('err', data.error || 'Failed to route spark');
+            showBanner('err', data.error || 'Failed to route idea');
             return;
           }
           showBanner('ok', 'Routed ' + id + ' → ' + data.order.worker_slug + ' (' + data.order.id + ')');
-          await loadSparks();
+          await loadIdeas();
         } finally {
           routeBtn.disabled = false;
         }
         return;
       }
-      const statusBtn = e.target.closest('button[data-spark-status]');
+      const statusBtn = e.target.closest('button[data-idea-status]');
       if (statusBtn) {
         statusBtn.disabled = true;
         try {
-          const res = await fetch('/api/sparks/' + encodeURIComponent(statusBtn.dataset.sparkId), {
+          const res = await fetch('/api/ideas/' + encodeURIComponent(statusBtn.dataset.ideaId), {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-            body: JSON.stringify({ status: statusBtn.dataset.sparkStatus }),
+            body: JSON.stringify({ status: statusBtn.dataset.ideaStatus }),
           });
           const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
           if (!res.ok || !data.ok) {
-            showBanner('err', data.error || 'Failed to update spark');
+            showBanner('err', data.error || 'Failed to update idea');
             return;
           }
-          await loadSparks();
+          await loadIdeas();
         } finally {
           statusBtn.disabled = false;
         }
       }
     });
 
-    document.getElementById('refresh-sparks-btn').addEventListener('click', async () => {
+    document.getElementById('refresh-ideas-btn').addEventListener('click', async () => {
       await loadCrews();
-      await loadSparks();
+      await loadIdeas();
     });
 
     (async () => {
       await loadCrews();
-      await loadSparks();
+      await loadIdeas();
     })();
   </script>
 </body>
@@ -2332,7 +2332,7 @@ function renderDashboardHtml(env) {
       </div>
       <div class="controls">
         <button id="open-new-worker-btn" class="primary" type="button" data-tip="Provision a new isolated Crew (Cloudflare Tunnel + Railway project + /workspace volume) directly from Dispatch.">+ New Crew</button>
-        <a id="sparks-link" href="/sparks" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Capture and triage Sparks (ideas) and route them as Work Orders to any Crew.">⚡ Sparks</a>
+        <a id="suggestion-box-link" href="/suggestion-box" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Open the Suggestion Box to triage incoming ideas and route them as Work Orders to any Crew.">💡 Suggestion Box</a>
         <a id="standup-import-link" href="/import" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Paste a Voice Stand-Up bundle from your phone to save or stage docs for Super.">🎙️ Stand-Up</a>
         <button id="open-new-order-btn" type="button">+ New Order</button>
         <button id="open-orderbook-btn" type="button">📋 Orderbook &amp; Progress</button>
@@ -3018,12 +3018,12 @@ function renderDashboardHtml(env) {
         fleetOrdersEl.style.display = 'inline-flex';
         fleetOrdersEl.textContent = 'Orders: ' + (fob.totalActive || 0) + ' active · ' + (fob.totalQueued || 0) + ' queued';
       }
-      const sparksLinkEl = document.getElementById('sparks-link');
-      if (sparksLinkEl) {
-        const sparkCnt = Number(data.sparks?.inboxCount || 0);
-        sparksLinkEl.textContent = sparkCnt > 0 ? ('⚡ Sparks (' + sparkCnt + ')') : '⚡ Sparks';
-        sparksLinkEl.style.borderColor = sparkCnt > 0 ? 'rgba(59,130,246,0.7)' : '';
-        sparksLinkEl.style.color = sparkCnt > 0 ? '#93c5fd' : '';
+      const suggestionLinkEl = document.getElementById('suggestion-box-link');
+      if (suggestionLinkEl) {
+        const ideaCnt = Number(data.suggestionBox?.inboxCount || 0);
+        suggestionLinkEl.textContent = ideaCnt > 0 ? ('💡 Suggestion Box (' + ideaCnt + ')') : '💡 Suggestion Box';
+        suggestionLinkEl.style.borderColor = ideaCnt > 0 ? 'rgba(59,130,246,0.7)' : '';
+        suggestionLinkEl.style.color = ideaCnt > 0 ? '#93c5fd' : '';
       }
       const standupLinkEl = document.getElementById('standup-import-link');
       if (standupLinkEl) {
@@ -4370,10 +4370,10 @@ export default {
       });
     }
 
-    if (request.method === 'GET' && url.pathname === '/sparks') {
+    if (request.method === 'GET' && (url.pathname === '/suggestion-box' || url.pathname === '/ideas')) {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      return new Response(renderSparksHtml(env), {
+      return new Response(renderSuggestionBoxHtml(env), {
         status: 200,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
@@ -4382,82 +4382,82 @@ export default {
       });
     }
 
-    // Public-internet write-only Sparks webhook (safe for a path-scoped Cloudflare Access Bypass —
-    // ignores CF Access headers and strictly requires SPARKS_INGEST_TOKEN or ORDERBOOK_INGEST_TOKEN).
-    if (url.pathname === '/api/sparks/ingest' && request.method === 'POST') {
-      if (!String(env.SPARKS_INGEST_TOKEN || env.ORDERBOOK_INGEST_TOKEN || '').trim()) {
-        return jsonResponse({ ok: false, error: 'ORDERBOOK_INGEST_TOKEN (or SPARKS_INGEST_TOKEN) is not configured' }, 503);
+    // Public-internet write-only Suggestion Box webhook (safe for a path-scoped Cloudflare Access Bypass —
+    // ignores CF Access headers and strictly requires IDEAS_INGEST_TOKEN or ORDERBOOK_INGEST_TOKEN).
+    if (url.pathname === '/api/ideas/ingest' && request.method === 'POST') {
+      if (!String(env.IDEAS_INGEST_TOKEN || env.ORDERBOOK_INGEST_TOKEN || '').trim()) {
+        return jsonResponse({ ok: false, error: 'ORDERBOOK_INGEST_TOKEN (or IDEAS_INGEST_TOKEN) is not configured' }, 503);
       }
-      if (!(await isValidSparksIngestBearer(request, env))) {
+      if (!(await isValidIdeasIngestBearer(request, env))) {
         return jsonResponse({ ok: false, error: 'Forbidden: Valid ingest Bearer token required.' }, 403);
       }
       if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const res = await createSpark(env.DB, { ...body, source: body.source || 'webhook' });
+        const res = await createIdea(env.DB, { ...body, source: body.source || 'webhook' });
         return jsonResponse({ ok: true, ...res }, res.created ? 201 : 200);
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
       }
     }
 
-    if (url.pathname === '/api/sparks' && request.method === 'GET') {
+    if (url.pathname === '/api/ideas' && request.method === 'GET') {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
       if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
-      const res = await listSparks(env.DB, {
+      const res = await listIdeas(env.DB, {
         status: url.searchParams.get('status') || 'inbox',
         limit: url.searchParams.get('limit') || '100',
       });
       return jsonResponse({ ok: true, ...res });
     }
 
-    if (url.pathname === '/api/sparks' && request.method === 'POST') {
+    if (url.pathname === '/api/ideas' && request.method === 'POST') {
       const auth = await authorizeAdmin(request, env, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
       if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const res = await createSpark(env.DB, { ...body, source: body.source || auth.actor });
+        const res = await createIdea(env.DB, { ...body, source: body.source || auth.actor });
         return jsonResponse({ ok: true, ...res }, res.created ? 201 : 200);
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
       }
     }
 
-    const sparkRouteMatch = url.pathname.match(/^\/api\/sparks\/([a-zA-Z0-9_-]{4,64})\/route$/);
-    if (sparkRouteMatch && request.method === 'POST') {
-      const sparkId = sparkRouteMatch[1];
+    const ideaRouteMatch = url.pathname.match(/^\/api\/ideas\/([a-zA-Z0-9_-]{4,64})\/route$/);
+    if (ideaRouteMatch && request.method === 'POST') {
+      const ideaId = ideaRouteMatch[1];
       const auth = await authorizeAdmin(request, env, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
       if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const res = await routeSparkToWorkOrder(env.DB, sparkId, {
+        const res = await routeIdeaToWorkOrder(env.DB, ideaId, {
           workerSlug: body.worker_slug || body.workerSlug || '',
           priority: body.priority,
           title: body.title,
           notes: body.notes,
           author: body.author || auth.actor,
         });
-        if (!res) return jsonResponse({ ok: false, error: 'Spark not found' }, 404);
+        if (!res) return jsonResponse({ ok: false, error: 'Idea not found' }, 404);
         return jsonResponse({ ok: true, ...res }, 201);
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
       }
     }
 
-    const sparkItemMatch = url.pathname.match(/^\/api\/sparks\/([a-zA-Z0-9_-]{4,64})$/);
-    if (sparkItemMatch && request.method === 'PATCH') {
-      const sparkId = sparkItemMatch[1];
+    const ideaItemMatch = url.pathname.match(/^\/api\/ideas\/([a-zA-Z0-9_-]{4,64})$/);
+    if (ideaItemMatch && request.method === 'PATCH') {
+      const ideaId = ideaItemMatch[1];
       const auth = await authorizeAdmin(request, env, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
       if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
       try {
         const body = await parseJsonRequest(request);
-        const spark = await updateSpark(env.DB, sparkId, body);
-        if (!spark) return jsonResponse({ ok: false, error: 'Spark not found' }, 404);
-        return jsonResponse({ ok: true, spark });
+        const idea = await updateIdea(env.DB, ideaId, body);
+        if (!idea) return jsonResponse({ ok: false, error: 'Idea not found' }, 404);
+        return jsonResponse({ ok: true, idea });
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
       }
