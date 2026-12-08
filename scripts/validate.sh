@@ -5532,4 +5532,203 @@ try {
 NODE_EOF
 echo "3 Chat Modes & Super Advice tests passed!"
 
+echo "38. Testing Automatic Nexus Repo Creation (Roadwork Crews, Idempotency, Legacy D1 Migration, UI & Deploy Sync)..."
+node --no-warnings --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+
+const docsMod = await import('./templates/fleet-dashboard/docs.mjs');
+const obMod = await import('./templates/fleet-dashboard/orderbook.mjs');
+const workerMod = await import('./templates/fleet-dashboard/worker.mjs');
+const worker = workerMod.default;
+
+// 1. resolveGitHubOwner & hasGitHubAdminToken
+assert.equal(docsMod.resolveGitHubOwner({ SUPER_DOCS_REPO: '2ndcortex-labs/super-docs', ORG_NAME: 'other' }), '2ndcortex-labs');
+assert.equal(docsMod.resolveGitHubOwner({ GITHUB_ORG: 'explicit-org', SUPER_DOCS_REPO: '2ndcortex-labs/super-docs' }), 'explicit-org');
+assert.equal(docsMod.resolveGitHubOwner({ ORG_NAME: 'fallback-org' }), 'fallback-org');
+assert.equal(docsMod.hasGitHubAdminToken({}), false);
+assert.equal(docsMod.hasGitHubAdminToken({ GITHUB_ADMIN_TOKEN: 'ghp_test123' }), true);
+
+// 2. Graceful skip when GITHUB_ADMIN_TOKEN is unset
+const skipped = await docsMod.ensureNexusRepo({ ORG_NAME: '2ndcortex-labs' }, 'alpha-crew');
+assert.equal(skipped.ok, false);
+assert.equal(skipped.skipped, true);
+assert.ok(skipped.reason.includes('GITHUB_ADMIN_TOKEN'));
+
+// 3. Create new private repo with auto_init: true via /orgs/<owner>/repos
+const calls = [];
+const mockFetchCreate = async (url, init = {}) => {
+  calls.push({ url, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null });
+  if (init.method === 'GET' && url.endsWith('/repos/2ndcortex-labs/nexus-alpha-crew')) {
+    return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+  }
+  if (init.method === 'POST' && url.endsWith('/orgs/2ndcortex-labs/repos')) {
+    const body = JSON.parse(init.body);
+    assert.equal(body.name, 'nexus-alpha-crew');
+    assert.equal(body.private, true);
+    assert.equal(body.auto_init, true);
+    return new Response(JSON.stringify({
+      full_name: '2ndcortex-labs/nexus-alpha-crew',
+      html_url: 'https://github.com/2ndcortex-labs/nexus-alpha-crew',
+      clone_url: 'https://github.com/2ndcortex-labs/nexus-alpha-crew.git',
+      private: true,
+      default_branch: 'main',
+    }), { status: 201 });
+  }
+  return new Response('{}', { status: 500 });
+};
+const created = await docsMod.ensureNexusRepo(
+  { GITHUB_ADMIN_TOKEN: 'ghp_test', SUPER_DOCS_REPO: '2ndcortex-labs/super-docs' },
+  'alpha-crew',
+  { projectSlug: 'demo-road', fetchImpl: mockFetchCreate }
+);
+assert.equal(created.ok, true);
+assert.equal(created.created, true);
+assert.equal(created.reused, false);
+assert.equal(created.fullName, '2ndcortex-labs/nexus-alpha-crew');
+assert.equal(created.htmlUrl, 'https://github.com/2ndcortex-labs/nexus-alpha-crew');
+assert.equal(created.private, true);
+assert.equal(calls.length, 2);
+
+// 4. Idempotent reuse when repo already exists (200 on GET)
+const reused = await docsMod.ensureNexusRepo(
+  { GITHUB_ADMIN_TOKEN: 'ghp_test', SUPER_DOCS_REPO: '2ndcortex-labs/super-docs' },
+  'alpha-crew',
+  {
+    fetchImpl: async (url, init = {}) => {
+      assert.equal(init.method, 'GET');
+      return new Response(JSON.stringify({
+        full_name: '2ndcortex-labs/nexus-alpha-crew',
+        html_url: 'https://github.com/2ndcortex-labs/nexus-alpha-crew',
+        clone_url: 'https://github.com/2ndcortex-labs/nexus-alpha-crew.git',
+        private: true,
+        default_branch: 'main',
+      }), { status: 200 });
+    },
+  }
+);
+assert.equal(reused.ok, true);
+assert.equal(reused.created, false);
+assert.equal(reused.reused, true);
+
+// 5. Personal account fallback (/orgs -> 404, fallback to /user/repos -> 201)
+let userReposHit = false;
+const personal = await docsMod.ensureNexusRepo(
+  { GITHUB_ADMIN_TOKEN: 'ghp_test', ORG_NAME: 'solo-dev' },
+  'beta-crew',
+  {
+    fetchImpl: async (url, init = {}) => {
+      if (init.method === 'GET') return new Response('{}', { status: 404 });
+      if (url.endsWith('/orgs/solo-dev/repos')) return new Response('{}', { status: 404 });
+      if (url.endsWith('/user/repos')) {
+        userReposHit = true;
+        return new Response(JSON.stringify({
+          full_name: 'solo-dev/nexus-beta-crew',
+          html_url: 'https://github.com/solo-dev/nexus-beta-crew',
+          clone_url: 'https://github.com/solo-dev/nexus-beta-crew.git',
+          private: true,
+          default_branch: 'main',
+        }), { status: 201 });
+      }
+      return new Response('{}', { status: 500 });
+    },
+  }
+);
+assert.equal(userReposHit, true);
+assert.equal(personal.ok, true);
+assert.equal(personal.created, true);
+
+// 6. Legacy D1 project_crews table without nexus_repo_url auto-migrates idempotently
+const sqlite = new DatabaseSync(':memory:');
+sqlite.exec(`
+  CREATE TABLE road_projects (
+    slug TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    brief TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    super_docs_ready INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT NOT NULL DEFAULT 'operator',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE project_supers (
+    id TEXT PRIMARY KEY,
+    project_slug TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    machine TEXT NOT NULL DEFAULT 'same',
+    status TEXT NOT NULL DEFAULT 'active',
+    created_by TEXT NOT NULL DEFAULT 'operator',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE project_crews (
+    slug TEXT PRIMARY KEY,
+    project_slug TEXT NOT NULL,
+    crew_type TEXT NOT NULL DEFAULT 'roadwork',
+    plane_name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+`);
+const db = {
+  prepare(sql) {
+    let bound = [];
+    const stmt = {
+      bind(...args) { bound = args; return stmt; },
+      async first() { return sqlite.prepare(sql).get(...bound) ?? null; },
+      async all() { return { results: sqlite.prepare(sql).all(...bound) }; },
+      async run() {
+        const info = sqlite.prepare(sql).run(...bound);
+        return { success: true, meta: { changes: Number(info.changes || 0) } };
+      },
+    };
+    return stmt;
+  },
+};
+await obMod.upsertRoadProject(db, { slug: 'road-1', name: 'Road 1', status: 'active' });
+const crew1 = await obMod.assignCrewToRoadProject(db, {
+  crewSlug: 'alpha-crew',
+  projectSlug: 'road-1',
+  crewType: 'roadwork',
+  nexusRepoUrl: 'https://github.com/2ndcortex-labs/nexus-alpha-crew',
+});
+assert.equal(crew1.nexus_repo_url, 'https://github.com/2ndcortex-labs/nexus-alpha-crew');
+// Re-assigning without nexusRepoUrl preserves existing URL
+const crew1Again = await obMod.assignCrewToRoadProject(db, {
+  crewSlug: 'alpha-crew',
+  projectSlug: 'road-1',
+  crewType: 'roadwork',
+});
+assert.equal(crew1Again.nexus_repo_url, 'https://github.com/2ndcortex-labs/nexus-alpha-crew');
+const crewMap = await obMod.getCrewProjectMap(db);
+assert.equal(crewMap['alpha-crew'].nexus_repo_url, 'https://github.com/2ndcortex-labs/nexus-alpha-crew');
+
+// 7. Dashboard HTML contains nexus auto-create checkbox & valid client JS
+const dashRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'fake-jwt' },
+}), {
+  CF_DOMAIN: 'mytunnels.fyi',
+  ORG_NAME: '2ndcortex-labs',
+  SUPER_DOCS_REPO: '2ndcortex-labs/super-docs',
+  GITHUB_ADMIN_TOKEN: 'ghp_test',
+});
+assert.equal(dashRes.status, 200);
+const dashHtml = await dashRes.text();
+assert.ok(dashHtml.includes('id="nw-create-nexus"'));
+assert.ok(dashHtml.includes('id="nw-nexus-wrap"'));
+assert.ok(dashHtml.includes('"nexusAutoCreateEnabled":true'));
+assert.ok(dashHtml.includes('"githubOwner":"2ndcortex-labs"'));
+const dashScript = dashHtml.match(/<script>([\s\S]*?)<\/script>/);
+assert.ok(dashScript, 'Dashboard must include client script');
+new Function(dashScript[1]);
+
+// 8. deploy-dispatch.sh syncs GITHUB_ADMIN_TOKEN from SCL_GITHUB_ADMIN_TOKEN
+const deploySh = fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8');
+assert.ok(deploySh.includes('SCL_GITHUB_ADMIN_TOKEN'));
+assert.ok(deploySh.includes('payload.GITHUB_ADMIN_TOKEN = ghAdminTok'));
+NODE_EOF
+echo "Automatic Nexus Repo Creation tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."

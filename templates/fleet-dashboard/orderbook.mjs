@@ -1448,6 +1448,22 @@ function formatProjectSuperRow(row) {
   };
 }
 
+const projectCrewsNexusMigratedDbs = new WeakSet();
+
+export async function ensureProjectCrewsNexusColumn(db) {
+  if (!db || projectCrewsNexusMigratedDbs.has(db)) return;
+  try {
+    await db.prepare("ALTER TABLE project_crews ADD COLUMN nexus_repo_url TEXT NOT NULL DEFAULT ''").run();
+  } catch (err) {
+    const msg = String(err?.message || err || '');
+    if (!/duplicate column|already exists/i.test(msg)) {
+      // Table may not exist yet or another transient error; don't cache failure
+      return;
+    }
+  }
+  projectCrewsNexusMigratedDbs.add(db);
+}
+
 function formatProjectCrewRow(row) {
   if (!row) return null;
   return {
@@ -1455,6 +1471,7 @@ function formatProjectCrewRow(row) {
     project_slug: row.project_slug,
     crew_type: row.crew_type || 'roadwork',
     plane_name: row.plane_name || '',
+    nexus_repo_url: row.nexus_repo_url || '',
     status: row.status || 'active',
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -1473,6 +1490,7 @@ export async function getRoadProject(db, rawSlug) {
     supers = (sRes.results || []).map(formatProjectSuperRow);
   } catch {}
   try {
+    await ensureProjectCrewsNexusColumn(db);
     const cRes = await db.prepare('SELECT * FROM project_crews WHERE project_slug = ? ORDER BY created_at ASC').bind(slug).all();
     crews = (cRes.results || []).map(formatProjectCrewRow);
   } catch {}
@@ -1633,7 +1651,7 @@ export async function updateProjectSuperStatus(db, superId, status) {
 
 export async function assignCrewToRoadProject(
   db,
-  { crewSlug, projectSlug, crewType = 'roadwork', planeName = '' } = {}
+  { crewSlug, projectSlug, crewType = 'roadwork', planeName = '', nexusRepoUrl = '' } = {}
 ) {
   const cleanCrew = String(crewSlug || '').trim().toLowerCase();
   const cleanProject = String(projectSlug || '').trim().toLowerCase();
@@ -1645,19 +1663,23 @@ export async function assignCrewToRoadProject(
     err.status = 404;
     throw err;
   }
+  await ensureProjectCrewsNexusColumn(db);
   const cleanType = crewType === 'utility' ? 'utility' : 'roadwork';
   const cleanPlane = redactText(String(planeName || '').trim(), 80);
+  const rawNexus = String(nexusRepoUrl || '').trim();
+  const cleanNexus = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/i.test(rawNexus) ? rawNexus : '';
   const now = new Date().toISOString();
 
   await db.prepare(
-    `INSERT INTO project_crews (slug, project_slug, crew_type, plane_name, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'active', ?, ?)
+    `INSERT INTO project_crews (slug, project_slug, crew_type, plane_name, nexus_repo_url, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'active', ?, ?)
      ON CONFLICT(slug) DO UPDATE SET
        project_slug = excluded.project_slug,
        crew_type = excluded.crew_type,
        plane_name = CASE WHEN excluded.plane_name != '' THEN excluded.plane_name ELSE project_crews.plane_name END,
+       nexus_repo_url = CASE WHEN excluded.nexus_repo_url != '' THEN excluded.nexus_repo_url ELSE project_crews.nexus_repo_url END,
        updated_at = excluded.updated_at`
-  ).bind(cleanCrew, cleanProject, cleanType, cleanPlane, now, now).run();
+  ).bind(cleanCrew, cleanProject, cleanType, cleanPlane, cleanNexus, now, now).run();
 
   await db.prepare(
     "UPDATE road_projects SET status = CASE WHEN status = 'briefing' THEN 'active' ELSE status END, updated_at = ? WHERE slug = ?"
@@ -1671,6 +1693,7 @@ export async function getCrewProjectMap(db) {
   const map = {};
   if (!db) return map;
   try {
+    await ensureProjectCrewsNexusColumn(db);
     const res = await db.prepare('SELECT * FROM project_crews').all();
     for (const row of res.results || []) {
       const f = formatProjectCrewRow(row);

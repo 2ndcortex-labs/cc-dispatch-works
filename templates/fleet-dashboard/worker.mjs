@@ -73,12 +73,15 @@ import {
 import {
   canWriteSuperDocs,
   commitFilesToSuperDocs,
+  ensureNexusRepo,
   getGuidebookTemplate,
   getProjectDocContent,
   getWorkerDocContent,
+  hasGitHubAdminToken,
   listFleetWorkerDocs,
   listGuidebookTemplates,
   parseGeometryPlanes,
+  resolveGitHubOwner,
 } from './docs.mjs';
 import {
   getHippocampusMeta,
@@ -1173,9 +1176,11 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       const docProjectSlug = slugFiles.find((f) => f && f.project)?.project || '';
       const mappedCrew = crewProjectMap[w.slug] || null;
       const projectSlug = mappedCrew?.project_slug || docProjectSlug || '';
+      const nexusRepoUrl = mappedCrew?.nexus_repo_url || '';
       w.urls = {
         ...w.urls,
         secrets: `https://${w.slug}.${domain}/tooling-secrets`,
+        ...(nexusRepoUrl ? { nexusRepo: nexusRepoUrl } : {}),
       };
       if (activeDocsRepo) {
         const docsBase = `https://github.com/${activeDocsRepo}/tree/main/${rootDir}/${encodeURIComponent(w.slug)}`;
@@ -1233,7 +1238,7 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
         }
       }
       const superAdvice = Array.isArray(openAdviceMap[w.slug]) ? openAdviceMap[w.slug] : [];
-      return { ...w, projectSlug, planeName: mappedCrew?.plane_name || '', orderbook: ob, externalWaits, staleOrder, railway, docs, chatMode, superAdvice };
+      return { ...w, projectSlug, planeName: mappedCrew?.plane_name || '', nexusRepoUrl, orderbook: ob, externalWaits, staleOrder, railway, docs, chatMode, superAdvice };
     }));
     workers.sort((a, b) => {
       const ra = workerUrgencyRank(a);
@@ -1350,6 +1355,8 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       provisioning: {
         enabled: Boolean(env.RAILWAY_API_TOKEN && env.CF_ZONE_ID && env.MCP_BASE_SECRET),
         defaultImage: defaultWorkerImage(env),
+        nexusAutoCreateEnabled: hasGitHubAdminToken(env),
+        githubOwner: resolveGitHubOwner(env),
       },
       stagedBundles: {
         pendingCount: Array.isArray(pendingBundles) ? pendingBundles.length : 0,
@@ -1531,12 +1538,27 @@ export async function handleProvisionWorker(request, env) {
 
   const model = String(body.model || '').trim();
   const image = String(body.image || '').trim() || defaultWorkerImage(env);
+  const createNexusRepo = workerFlavor === 'corhub' && body.createNexusRepo !== false;
   const initialWorkTitle = String(body.initialWorkTitle || '').trim();
   const initialWorkDetails = String(body.initialWorkDetails || '').trim();
   const priorityNum = Number.isFinite(Number(body.priority)) ? Math.max(0, Math.min(3, Math.round(Number(body.priority)))) : 2;
   const domain = cleanDomain(env.CF_DOMAIN);
 
   try {
+    let nexusRepo = null;
+    if (createNexusRepo) {
+      try {
+        nexusRepo = await ensureNexusRepo(env, slug, { projectSlug });
+      } catch (nxErr) {
+        nexusRepo = {
+          ok: false,
+          skipped: false,
+          error: nxErr instanceof Error ? nxErr.message : String(nxErr),
+        };
+      }
+    }
+    const nexusRepoUrl = nexusRepo?.ok && nexusRepo.htmlUrl ? nexusRepo.htmlUrl : '';
+
     const tunnel = await provisionCloudflareTunnel(env, slug);
     const workerToken = await deriveWorkerToken(env.MCP_BASE_SECRET, slug);
     const railway = await provisionRailwayWorker(env, {
@@ -1548,6 +1570,7 @@ export async function handleProvisionWorker(request, env) {
       apiKey,
       model,
       image,
+      nexusRepoUrl,
     });
 
     let initialOrder = null;
@@ -1557,6 +1580,7 @@ export async function handleProvisionWorker(request, env) {
         projectSlug,
         crewType,
         planeName,
+        nexusRepoUrl,
       });
     }
     const provisionHub = getHub(env);
@@ -1585,7 +1609,9 @@ export async function handleProvisionWorker(request, env) {
         githubAuth: `${workerBase}/github-auth`,
         preview: previewBase,
         railway: railway.projectUrl,
+        ...(nexusRepoUrl ? { nexusRepo: nexusRepoUrl } : {}),
       },
+      nexusRepo,
       tunnel: {
         id: tunnel.tunnelId,
         name: tunnel.tunnelName,
@@ -2609,6 +2635,8 @@ function renderDashboardHtml(env) {
     gcpProjectId,
     superRuntimeRepo: cleanRuntimeRepo,
     superRuntimeRepoUrl,
+    githubOwner: resolveGitHubOwner(env),
+    nexusAutoCreateEnabled: hasGitHubAdminToken(env),
   };
   const baseTitle = org ? `CC Dispatch Works — ${org}` : 'CC Dispatch Works';
 
@@ -3843,6 +3871,7 @@ function renderDashboardHtml(env) {
         <ul class="help-list">
           <li><span class="help-key">Crew Slug</span><span>Lowercase letters, digits, and hyphens (e.g. <code>client-alpha</code>). Creates Railway project <code>cc-&lt;slug&gt;</code>, a persistent <code>/workspace</code> volume, private preview URL <code>https://&lt;slug&gt;-preview.${escapeHtml(domain)}</code>, and Cloudflare Tunnel <code>https://&lt;slug&gt;.${escapeHtml(domain)}</code>.</span></li>
           <li><span class="help-key">Crew Type</span><span><strong>🚧 Roadwork (Corhub)</strong> installs the full Roadwork framework in <code>/workspace/corhub/nexus</code> (Boss + 6 subagent Workers). <strong>🔧 Utility (Bare)</strong> starts with an empty <code>/workspace</code> (plain Claude Code + persistent <code>/workspace/.config</code> for OAuth &amp; GitHub).</span></li>
+          <li><span class="help-key">Nexus Repo</span><span>For <strong>Roadwork</strong> crews, automatically creates (or idempotently reuses) private GitHub repo <code>&lt;org&gt;/nexus-&lt;slug&gt;</code> seeded with <code>README.md</code> on <code>main</code> so Corhub can initialize immediately, and injects <code>NEXUS_GIT_REMOTE</code> into Railway. Requires <code>SCL_GITHUB_ADMIN_TOKEN</code> in GSM (Fine-Grained PAT with <code>Administration</code> + <code>Contents</code> Read &amp; Write).</span></li>
           <li><span class="help-key">Billing Mode</span><span><strong>Claude Sub</strong> is best for interactive, human-guided projects (persists OAuth on <code>/workspace</code>; enables Remote Control). <strong>Prefer Anthropic API or OpenRouter for recurring / factory / automated crews</strong>: API billing is built for unattended pipelines, avoids draining or hitting shared 5h/7d subscription caps &amp; rationing, and gives exact per-crew USD cost tracking (OpenRouter also unlocks multi-model / lower-cost routing). Keys go straight to Railway encrypted env vars (never stored in D1) and automatically park consumer OAuth so automated runs never fall back to your subscription.</span></li>
           <li><span class="help-key">Initial Work</span><span>Optional first task queued straight into the Dispatch Orderbook so it appears in the crew card's <strong>WORK</strong> section immediately.</span></li>
           <li><span class="help-key">Image (Adv.)</span><span>Pre-built GHCR crew image (defaults to <code>${escapeHtml(defaultWorkerImage(env))}</code>). Make sure the GHCR package is published &amp; Public (or <code>GHCR_TOKEN</code> is synced).</span></li>
@@ -3873,6 +3902,13 @@ function renderDashboardHtml(env) {
               <option value="utility">🔧 Utility (Bare / empty /workspace)</option>
             </select>
           </div>
+        </div>
+        <div id="nw-nexus-wrap" class="field" style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:9px 11px;gap:4px">
+          <label for="nw-create-nexus" style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#e6edf3;font-size:12.5px;font-weight:600;margin:0">
+            <input id="nw-create-nexus" name="createNexusRepo" type="checkbox" checked style="width:auto;margin:0;accent-color:#2ea043" />
+            <span id="nw-nexus-label">Auto-create private GitHub repo <code>nexus-&lt;slug&gt;</code> (<code>README.md</code> on <code>main</code>)</span>
+          </label>
+          <div id="nw-nexus-hint" style="font-size:11.5px;color:#8b949e;padding-left:22px"></div>
         </div>
         <div class="field">
           <label for="nw-billing">Billing Mode</label>
@@ -4135,6 +4171,10 @@ function renderDashboardHtml(env) {
     const openNewWorkerBtn = document.getElementById('open-new-worker-btn');
     const nwSlugEl = document.getElementById('nw-slug');
     const nwFlavorEl = document.getElementById('nw-flavor');
+    const nwNexusWrapEl = document.getElementById('nw-nexus-wrap');
+    const nwCreateNexusEl = document.getElementById('nw-create-nexus');
+    const nwNexusLabelEl = document.getElementById('nw-nexus-label');
+    const nwNexusHintEl = document.getElementById('nw-nexus-hint');
     const nwBillingEl = document.getElementById('nw-billing');
     const nwApiFieldsEl = document.getElementById('nw-api-fields');
     const nwApiKeyEl = document.getElementById('nw-api-key');
@@ -4754,6 +4794,10 @@ function renderDashboardHtml(env) {
         const docInfo = w.docs || {};
         const docRootDir = docInfo.rootDir || 'crews';
         const docsRowParts = [];
+        if (w.urls?.nexusRepo || w.nexusRepoUrl) {
+          const nxUrl = w.urls?.nexusRepo || w.nexusRepoUrl;
+          docsRowParts.push('<a class="btn" href="' + esc(nxUrl) + '" target="_blank" rel="noopener noreferrer" data-tip="Open private Roadwork nexus repository on GitHub (' + esc(nxUrl) + ')">🔗 nexus-' + esc(w.slug) + '</a>');
+        }
         if (w.urls?.docs) {
           docsRowParts.push('<a class="btn" href="' + esc(w.urls.docs) + '" target="_blank" rel="noopener noreferrer" data-tip="Open ' + esc(docRootDir) + '/' + esc(w.slug) + ' Super Docs folder in GitHub">📄 Docs</a>');
         }
@@ -5691,8 +5735,26 @@ function renderDashboardHtml(env) {
       if (!nwPreviewEl || !nwSlugEl) return;
       const raw = (nwSlugEl.value || '').trim().toLowerCase();
       const s = raw || '<slug>';
-      const fl = (nwFlavorEl && (nwFlavorEl.value === 'utility' || nwFlavorEl.value === 'bare' || nwFlavorEl.value === 'solo' || nwFlavorEl.value === 'express')) ? 'Utility · bare' : 'Roadwork · corhub';
-      nwPreviewEl.textContent = 'Railway: cc-' + s + ' (' + fl + ') · URL: https://' + s + '.' + DISPATCH_META.domain + '/terminal';
+      const isUtility = Boolean(nwFlavorEl && (nwFlavorEl.value === 'utility' || nwFlavorEl.value === 'bare' || nwFlavorEl.value === 'solo' || nwFlavorEl.value === 'express'));
+      const fl = isUtility ? 'Utility · bare' : 'Roadwork · corhub';
+      const ghOwner = (latestData?.provisioning?.githubOwner || DISPATCH_META.githubOwner || '').trim();
+      const nexusEnabled = Boolean(latestData?.provisioning?.nexusAutoCreateEnabled ?? DISPATCH_META.nexusAutoCreateEnabled);
+      const repoRef = ghOwner ? (ghOwner + '/nexus-' + s) : ('nexus-' + s);
+      if (nwNexusWrapEl) nwNexusWrapEl.style.display = isUtility ? 'none' : 'flex';
+      if (nwNexusLabelEl) {
+        nwNexusLabelEl.innerHTML = 'Auto-create private GitHub repo <code>' + esc(repoRef) + '</code> (<code>README.md</code> on <code>main</code>)';
+      }
+      if (nwNexusHintEl) {
+        if (nexusEnabled) {
+          nwNexusHintEl.style.color = '#86efac';
+          nwNexusHintEl.textContent = '✓ Ready — creates or idempotently reuses ' + repoRef + ' and passes NEXUS_GIT_REMOTE to Railway.';
+        } else {
+          nwNexusHintEl.style.color = '#fcd34d';
+          nwNexusHintEl.textContent = '⚠ SCL_GITHUB_ADMIN_TOKEN not yet configured in GSM — provisioning will still succeed without creating the repo until the token is added.';
+        }
+      }
+      const nexusNote = (!isUtility && nwCreateNexusEl?.checked) ? (' · Repo: ' + repoRef) : '';
+      nwPreviewEl.textContent = 'Railway: cc-' + s + ' (' + fl + ')' + nexusNote + ' · URL: https://' + s + '.' + DISPATCH_META.domain + '/terminal';
     }
     function syncNewWorkerBilling() {
       if (!nwBillingEl || !nwApiFieldsEl) return;
@@ -5702,6 +5764,7 @@ function renderDashboardHtml(env) {
     }
     if (nwSlugEl) nwSlugEl.addEventListener('input', updateNewWorkerPreview);
     if (nwFlavorEl) nwFlavorEl.addEventListener('change', updateNewWorkerPreview);
+    if (nwCreateNexusEl) nwCreateNexusEl.addEventListener('change', updateNewWorkerPreview);
     if (nwBillingEl) nwBillingEl.addEventListener('change', syncNewWorkerBilling);
     if (nwImageEl) nwImageEl.addEventListener('input', () => { nwImageEl.dataset.userEdited = '1'; });
     if (nwHelpBtn && nwHelpPanel) {
@@ -5856,17 +5919,18 @@ function renderDashboardHtml(env) {
         const initialWorkDetails = (document.getElementById('nw-work-notes')?.value || '').trim();
         const priority = Number(document.getElementById('nw-prio')?.value ?? 2);
         const image = (nwImageEl?.value || '').trim();
+        const createNexusRepo = workerFlavor === 'corhub' && Boolean(nwCreateNexusEl ? nwCreateNexusEl.checked : true);
 
         if (nwSubmitBtn) nwSubmitBtn.disabled = true;
         if (nwStatusEl) {
           nwStatusEl.className = 'nw-status info';
-          nwStatusEl.textContent = 'Provisioning Cloudflare Tunnel, DNS CNAMEs, Railway project cc-' + slug + ' (' + crewType + ') under Road Project "' + project_slug + '"...';
+          nwStatusEl.textContent = 'Provisioning ' + (createNexusRepo ? 'nexus-' + slug + ' repo, ' : '') + 'Cloudflare Tunnel, DNS CNAMEs, Railway project cc-' + slug + ' (' + crewType + ') under Road Project "' + project_slug + '"...';
         }
         try {
           const res = await fetch('/api/workers/provision', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-            body: JSON.stringify({ slug, project_slug, crewType, workerFlavor, billingMode, apiKey, model, initialWorkTitle, initialWorkDetails, priority, image }),
+            body: JSON.stringify({ slug, project_slug, crewType, workerFlavor, billingMode, apiKey, model, initialWorkTitle, initialWorkDetails, priority, image, createNexusRepo }),
           });
           const data = await res.json().catch(() => ({ ok: false, error: 'Unexpected response from /api/workers/provision' }));
           if (!res.ok || !data.ok) {
@@ -5879,14 +5943,24 @@ function renderDashboardHtml(env) {
           if (nwApiKeyEl) nwApiKeyEl.value = '';
           if (nwStatusEl) {
             const typeLabel = (data.crewType || crewType) === 'utility' ? '🔧 Utility' : '🚧 Roadwork';
+            const nx = data.nexusRepo || null;
+            let nexusLine = '';
+            if (nx && nx.ok && nx.htmlUrl) {
+              const nxVerb = nx.reused ? 'reused existing' : 'created private';
+              nexusLine = '<div style="margin-top:4px;font-size:12px;color:#86efac">✓ Nexus repo (' + esc(nxVerb) + '): <a href="' + esc(nx.htmlUrl) + '" target="_blank" rel="noopener noreferrer" style="color:#93c5fd"><code>' + esc(nx.fullName || ('nexus-' + data.slug)) + '</code></a></div>';
+            } else if (nx && !nx.ok) {
+              nexusLine = '<div style="margin-top:4px;font-size:12px;color:#fcd34d">⚠ Nexus repo not auto-created: ' + esc(nx.reason || nx.error || 'unknown error') + '</div>';
+            }
             nwStatusEl.className = 'nw-status ok';
             nwStatusEl.innerHTML =
               '<strong>Crew ' + esc(data.slug) + ' (' + esc(typeLabel) + ') provisioned &amp; deploying!</strong>' +
               ' Image: <code>' + esc(data.railway?.image || image) + '</code>' +
               (data.initialOrder ? (' · Queued initial work <code>' + esc(data.initialOrder.id) + '</code>') : '') +
+              nexusLine +
               '<div class="nw-links">' +
                 '<a class="btn primary" href="' + esc(data.urls?.terminal || '#') + '" target="_blank" rel="noopener noreferrer">Open Terminal</a>' +
                 '<a class="btn" href="' + esc(data.urls?.githubAuth || '#') + '" target="_blank" rel="noopener noreferrer">Connect GitHub</a>' +
+                (data.urls?.nexusRepo ? ('<a class="btn" href="' + esc(data.urls.nexusRepo) + '" target="_blank" rel="noopener noreferrer">🔗 Nexus Repo</a>') : '') +
                 '<a class="btn" href="' + esc(data.urls?.preview || '#') + '" target="_blank" rel="noopener noreferrer">Preview URL</a>' +
                 '<a class="btn" href="' + esc(data.urls?.railway || '#') + '" target="_blank" rel="noopener noreferrer">Open Railway</a>' +
               '</div>';

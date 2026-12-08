@@ -64,6 +64,7 @@ GCP_PROJECT_LABEL="${SCL_GCP_PROJECT:-}"
 SUPER_RUNTIME_REPO_LABEL="$(printf '%s' "${SCL_SUPER_RUNTIME_REPO:-${ORG_LABEL:+${ORG_LABEL}/cc-super}}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
 SUPER_DOCS_RO_TOKEN_VAL="${SCL_SUPER_DOCS_RO_TOKEN:-}"
 SUPER_DOCS_RW_TOKEN_VAL="${SCL_SUPER_DOCS_RW_TOKEN:-}"
+GITHUB_ADMIN_TOKEN_VAL="${SCL_GITHUB_ADMIN_TOKEN:-}"
 ZONE_ID="${SCL_CF_ZONE_ID:-}"
 ORG_LOWER="$(printf '%s' "${ORG_LABEL}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9._-')"
 WORKER_IMAGE_LABEL="${SCL_RAILWAY_WORKER_IMAGE:-${ORG_LOWER:+ghcr.io/${ORG_LOWER}/cc-railway-worker:latest}}"
@@ -191,8 +192,8 @@ echo "[deploy-dispatch] Deploying Cloudflare Worker '${SUBDOMAIN}' to https://${
 (cd "${STAGE_DIR}" && npx -y wrangler deploy --config "${STAGE_DIR}/wrangler.jsonc")
 
 echo "[deploy-dispatch] Syncing encrypted Worker secrets in memory (never written to disk)..."
-SECRETS_JSON="$(node - "${CLEAN_CF_API_TOKEN}" "${SCL_CF_ACCESS_CLIENT_ID:?SCL_CF_ACCESS_CLIENT_ID required}" "${SCL_CF_ACCESS_CLIENT_SECRET:?SCL_CF_ACCESS_CLIENT_SECRET required}" "${SCL_MCP_BASE_SECRET:-}" "${SCL_ORDERBOOK_INGEST_TOKEN:-}" "${SCL_GUIDEBOOK_TEMPLATES_TOKEN:-}" "${SCL_HIPPOCAMPUS_TOKEN:-}" "${SCL_RAILWAY_API_TOKEN:-}" "${SCL_GHCR_TOKEN:-}" "${SCL_GHCR_USERNAME:-}" "${SUPER_DOCS_RO_TOKEN_VAL}" "${SUPER_DOCS_RW_TOKEN_VAL}" "${LITE_MODE}" << 'NODE_EOF'
-const [cfToken, cid, csec, baseSecret, ingestTok, gbTemplatesTok, hippoTok, railwayTok, ghcrTok, ghcrUser, docsRoTok, docsRwTok, liteRaw] = process.argv.slice(2);
+SECRETS_JSON="$(node - "${CLEAN_CF_API_TOKEN}" "${SCL_CF_ACCESS_CLIENT_ID:?SCL_CF_ACCESS_CLIENT_ID required}" "${SCL_CF_ACCESS_CLIENT_SECRET:?SCL_CF_ACCESS_CLIENT_SECRET required}" "${SCL_MCP_BASE_SECRET:-}" "${SCL_ORDERBOOK_INGEST_TOKEN:-}" "${SCL_GUIDEBOOK_TEMPLATES_TOKEN:-}" "${SCL_HIPPOCAMPUS_TOKEN:-}" "${SCL_RAILWAY_API_TOKEN:-}" "${SCL_GHCR_TOKEN:-}" "${SCL_GHCR_USERNAME:-}" "${SUPER_DOCS_RO_TOKEN_VAL}" "${SUPER_DOCS_RW_TOKEN_VAL}" "${GITHUB_ADMIN_TOKEN_VAL}" "${LITE_MODE}" << 'NODE_EOF'
+const [cfToken, cid, csec, baseSecret, ingestTok, gbTemplatesTok, hippoTok, railwayTok, ghcrTok, ghcrUser, docsRoTok, docsRwTok, ghAdminTok, liteRaw] = process.argv.slice(2);
 const payload = {
   CF_API_TOKEN: cfToken,
   CF_ACCESS_CLIENT_ID: cid,
@@ -224,6 +225,9 @@ if (docsRoTok) {
 }
 if (docsRwTok) {
   payload.SUPER_DOCS_RW_TOKEN = docsRwTok;
+}
+if (ghAdminTok) {
+  payload.GITHUB_ADMIN_TOKEN = ghAdminTok;
 }
 process.stdout.write(JSON.stringify(payload));
 NODE_EOF
@@ -318,6 +322,6 @@ async function cfReq(method, path, body) {
 })().catch(() => {});
 NODE_EOF
 
-unset SECRETS_JSON CLEAN_CF_API_TOKEN SUPER_DOCS_RO_TOKEN_VAL SUPER_DOCS_RW_TOKEN_VAL
+unset SECRETS_JSON CLEAN_CF_API_TOKEN SUPER_DOCS_RO_TOKEN_VAL SUPER_DOCS_RW_TOKEN_VAL GITHUB_ADMIN_TOKEN_VAL
 
 echo "[deploy-dispatch] Done! CC Dispatch Works + D1 Orderbook live at: https://${HOSTNAME}"

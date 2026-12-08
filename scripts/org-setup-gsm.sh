@@ -312,6 +312,8 @@ case "${DO_ADMIN}" in
       echo "  (Optional fallback — Fine-Grained GitHub PAT scoped ONLY to super-docs with 'Contents: Read-only' for previews + D1 staging only)"
       SUPER_DOCS_RO_TOK="$(prompt_secret "SCL_SUPER_DOCS_RO_TOKEN (optional read-only GitHub PAT for super-docs)" "1")"
     fi
+    echo "  (Optional — Org-scoped Fine-Grained GitHub PAT with 'Administration: Read and write' + 'Contents: Read and write' to auto-create private nexus-<crew> repos when provisioning Roadwork crews)"
+    GITHUB_ADMIN_TOK="$(prompt_secret "SCL_GITHUB_ADMIN_TOKEN (optional org-scoped GitHub PAT for auto-creating nexus-<crew> repos)" "1")"
 
     ADMIN_PAYLOAD="$(printf 'SCL_RAILWAY_API_TOKEN=%s\nSCL_CF_API_TOKEN=%s\nSCL_CF_ACCOUNT_ID=%s\nSCL_CF_ZONE_ID=%s\nSCL_MCP_BASE_SECRET=%s\nSCL_ORDERBOOK_INGEST_TOKEN=%s\nSCL_GUIDEBOOK_TEMPLATES_TOKEN=%s' \
       "${RAILWAY_TOK}" "${CF_API_TOK}" "${CF_ACCT_ID}" "${CF_ZONE_ID}" "${MCP_BASE}" "${INGEST_TOK}" "${GB_TEMPLATES_TOK}")"
@@ -330,6 +332,9 @@ case "${DO_ADMIN}" in
     if [ -n "${SUPER_DOCS_RO_TOK}" ]; then
       ADMIN_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_RO_TOKEN=%s' "${ADMIN_PAYLOAD}" "${SUPER_DOCS_RO_TOK}")"
     fi
+    if [ -n "${GITHUB_ADMIN_TOK}" ]; then
+      ADMIN_PAYLOAD="$(printf '%s\nSCL_GITHUB_ADMIN_TOKEN=%s' "${ADMIN_PAYLOAD}" "${GITHUB_ADMIN_TOK}")"
+    fi
     if [ -n "${HIPPO_URL}" ]; then
       ADMIN_PAYLOAD="$(printf '%s\nSCL_HIPPOCAMPUS_URL=%s' "${ADMIN_PAYLOAD}" "${HIPPO_URL}")"
     fi
@@ -337,7 +342,7 @@ case "${DO_ADMIN}" in
       ADMIN_PAYLOAD="$(printf '%s\nSCL_HIPPOCAMPUS_TOKEN=%s' "${ADMIN_PAYLOAD}" "${HIPPO_TOK}")"
     fi
     upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "cce-orchestrator-admin" "${ADMIN_PAYLOAD}"
-    unset RAILWAY_TOK CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE INGEST_TOK GB_TEMPLATES_TOK HIPPO_URL HIPPO_TOK CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RW_TOK SUPER_DOCS_RO_TOK ADMIN_PAYLOAD
+    unset RAILWAY_TOK CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE INGEST_TOK GB_TEMPLATES_TOK HIPPO_URL HIPPO_TOK CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RW_TOK SUPER_DOCS_RO_TOK GITHUB_ADMIN_TOK ADMIN_PAYLOAD
     ;;
 esac
 

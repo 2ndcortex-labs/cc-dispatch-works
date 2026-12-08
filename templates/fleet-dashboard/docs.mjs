@@ -943,3 +943,152 @@ export async function getGuidebookTemplate(env = {}, rawSlug = '', { forceFresh 
     content,
   };
 }
+
+export function resolveGitHubOwner(env = {}) {
+  const explicit = String(env.GITHUB_ORG || '').trim().replace(/^\/+|\/+$/g, '');
+  if (explicit && !explicit.includes('/')) return explicit;
+  const docsRepo = cleanDocsRepo(env.SUPER_DOCS_REPO);
+  if (docsRepo && docsRepo.includes('/')) {
+    return docsRepo.split('/')[0].trim();
+  }
+  const fallback = String(env.ROSTER_NAME || env.ORG_NAME || '').trim().replace(/^\/+|\/+$/g, '');
+  return fallback && !fallback.includes('/') ? fallback : '';
+}
+
+export function hasGitHubAdminToken(env = {}) {
+  return Boolean(cleanToken(env.GITHUB_ADMIN_TOKEN));
+}
+
+function formatNexusRepoResult(data, { owner, repo, created, reused }) {
+  const fullName = String(data?.full_name || `${owner}/${repo}`);
+  return {
+    ok: true,
+    created: Boolean(created),
+    reused: Boolean(reused),
+    owner,
+    repo,
+    fullName,
+    htmlUrl: String(data?.html_url || `https://github.com/${fullName}`),
+    cloneUrl: String(data?.clone_url || `https://github.com/${fullName}.git`),
+    private: data?.private !== false,
+    defaultBranch: String(data?.default_branch || 'main'),
+  };
+}
+
+/**
+ * Idempotently ensure private `<owner>/nexus-<crewSlug>` exists with an initial `README.md` on `main`
+ * (the exact empty-seed state Corhub / Roadwork requires on first launch).
+ *
+ * Non-fatal when `GITHUB_ADMIN_TOKEN` is unset: returns `{ ok: false, skipped: true, reason }`.
+ */
+export async function ensureNexusRepo(
+  env = {},
+  rawSlug = '',
+  { projectSlug = '', apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}
+) {
+  const slug = String(rawSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(slug)) {
+    return { ok: false, skipped: false, error: 'Invalid crew slug for nexus repo creation.' };
+  }
+  const token = cleanToken(env.GITHUB_ADMIN_TOKEN);
+  if (!token) {
+    return {
+      ok: false,
+      skipped: true,
+      reason: 'GITHUB_ADMIN_TOKEN is not configured on CC Dispatch Works (add SCL_GITHUB_ADMIN_TOKEN in GSM and re-run deploy-dispatch.sh).',
+    };
+  }
+  const owner = resolveGitHubOwner(env);
+  if (!owner) {
+    return {
+      ok: false,
+      skipped: true,
+      reason: 'Could not determine GitHub owner/org (set SUPER_DOCS_REPO or ORG_NAME).',
+    };
+  }
+
+  const repo = `nexus-${slug}`;
+  const fullName = `${owner}/${repo}`;
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  const repoUrl = `${base}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+
+  // 1. Check if repo already exists (idempotent reuse)
+  const checkRes = await fetchImpl(repoUrl, {
+    method: 'GET',
+    headers: githubHeaders(token),
+  });
+  if (checkRes.ok) {
+    const existing = await checkRes.json().catch(() => ({}));
+    return formatNexusRepoResult(existing, { owner, repo, created: false, reused: true });
+  }
+  if (checkRes.status !== 404) {
+    const errBody = await checkRes.json().catch(() => ({}));
+    return {
+      ok: false,
+      skipped: false,
+      status: checkRes.status,
+      owner,
+      repo,
+      fullName,
+      error: `GitHub lookup for ${fullName} failed (HTTP ${checkRes.status}): ${errBody.message || 'unexpected error'}`,
+    };
+  }
+
+  // 2. Create private repo initialized with README.md on main
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  const payload = {
+    name: repo,
+    description: cleanProject
+      ? `Roadwork nexus repo for Crew "${slug}" (Road Project: ${cleanProject})`
+      : `Roadwork nexus repo for Crew "${slug}"`,
+    private: true,
+    auto_init: true,
+  };
+  const createHeaders = {
+    ...githubHeaders(token),
+    'Content-Type': 'application/json',
+  };
+
+  let createRes = await fetchImpl(`${base}/orgs/${encodeURIComponent(owner)}/repos`, {
+    method: 'POST',
+    headers: createHeaders,
+    body: JSON.stringify(payload),
+  });
+
+  // Personal GitHub accounts return 404 on /orgs/<owner>/repos; fall back to /user/repos
+  if (createRes.status === 404) {
+    createRes = await fetchImpl(`${base}/user/repos`, {
+      method: 'POST',
+      headers: createHeaders,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  if (createRes.ok) {
+    const created = await createRes.json().catch(() => ({}));
+    return formatNexusRepoResult(created, { owner, repo, created: true, reused: false });
+  }
+
+  // Handle race condition if repo already exists (HTTP 422)
+  if (createRes.status === 422) {
+    const recheckRes = await fetchImpl(repoUrl, {
+      method: 'GET',
+      headers: githubHeaders(token),
+    });
+    if (recheckRes.ok) {
+      const existing = await recheckRes.json().catch(() => ({}));
+      return formatNexusRepoResult(existing, { owner, repo, created: false, reused: true });
+    }
+  }
+
+  const errBody = await createRes.json().catch(() => ({}));
+  return {
+    ok: false,
+    skipped: false,
+    status: createRes.status,
+    owner,
+    repo,
+    fullName,
+    error: `GitHub create for ${fullName} failed (HTTP ${createRes.status}): ${errBody.message || 'check SCL_GITHUB_ADMIN_TOKEN permissions (Administration + Contents: Read & Write)'}`,
+  };
+}

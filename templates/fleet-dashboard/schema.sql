@@ -170,6 +170,7 @@ CREATE TABLE IF NOT EXISTS project_crews (
   project_slug TEXT NOT NULL,
   crew_type TEXT NOT NULL DEFAULT 'roadwork' CHECK (crew_type IN ('roadwork', 'utility')),
   plane_name TEXT NOT NULL DEFAULT '',
+  nexus_repo_url TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'active',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
