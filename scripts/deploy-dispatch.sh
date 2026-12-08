@@ -218,6 +218,92 @@ NODE_EOF
 )"
 
 printf '%s' "${SECRETS_JSON}" | (cd "${STAGE_DIR}" && npx -y wrangler secret bulk --config "${STAGE_DIR}/wrangler.jsonc")
+
+echo "[deploy-dispatch] Ensuring Cloudflare Access path-scoped Bypass app for token-gated endpoints..."
+CF_API_TOKEN_ENV="${CLEAN_CF_API_TOKEN}" node - "${ACCOUNT_ID}" "${HOSTNAME}" << 'NODE_EOF' || true
+const [accountId, hostname] = process.argv.slice(2);
+const token = String(process.env.CF_API_TOKEN_ENV || '').trim();
+if (!accountId || !hostname || !token) process.exit(0);
+
+const appName = 'CC Dispatch Works — Token-Gated Public Endpoints';
+const domains = [
+  `${hostname}/mcp/standup`,
+  `${hostname}/api/standup/ingest/*`,
+  `${hostname}/api/orders/ingest`,
+  `${hostname}/api/ideas/ingest`,
+];
+
+async function cfReq(method, path, body) {
+  const res = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  let data = {};
+  try { data = await res.json(); } catch {}
+  return { ok: res.ok && data.success !== false, status: res.status, data };
+}
+
+(async () => {
+  const listed = await cfReq('GET', `/accounts/${accountId}/access/apps`);
+  if (!listed.ok) {
+    if (listed.status === 401 || listed.status === 403) {
+      console.log('[deploy-dispatch] Note: SCL_CF_API_TOKEN does not include Access Apps write scope — ensure the path-scoped Bypass app exists via Cloudflare MCP (see cc-dispatch-org-setup Step 3.4).');
+    } else {
+      console.log(`[deploy-dispatch] Note: Could not inspect Cloudflare Access apps (HTTP ${listed.status}).`);
+    }
+    process.exit(0);
+  }
+
+  const apps = Array.isArray(listed.data?.result) ? listed.data.result : [];
+  const existing = apps.find((a) => a && (a.name === appName || a.domain === domains[0]));
+  const appBody = {
+    name: appName,
+    type: 'self_hosted',
+    domain: domains[0],
+    self_hosted_domains: domains,
+    session_duration: '24h',
+    app_launcher_visible: false,
+  };
+
+  let app = null;
+  if (existing) {
+    const upd = await cfReq('PUT', `/accounts/${accountId}/access/apps/${existing.id}`, appBody);
+    if (!upd.ok) {
+      console.log(`[deploy-dispatch] Note: Could not update Access Bypass app (HTTP ${upd.status}).`);
+      process.exit(0);
+    }
+    app = upd.data.result;
+  } else {
+    const crt = await cfReq('POST', `/accounts/${accountId}/access/apps`, appBody);
+    if (!crt.ok) {
+      console.log(`[deploy-dispatch] Note: Could not create Access Bypass app (HTTP ${crt.status}).`);
+      process.exit(0);
+    }
+    app = crt.data.result;
+  }
+
+  const pols = await cfReq('GET', `/accounts/${accountId}/access/apps/${app.id}/policies`);
+  const hasBypass = Array.isArray(pols.data?.result) && pols.data.result.some((p) => p && p.decision === 'bypass');
+  if (!hasBypass) {
+    const crtPol = await cfReq('POST', `/accounts/${accountId}/access/apps/${app.id}/policies`, {
+      name: 'Bypass (App-Enforced Token Auth)',
+      decision: 'bypass',
+      precedence: 1,
+      include: [{ everyone: {} }],
+    });
+    if (!crtPol.ok) {
+      console.log(`[deploy-dispatch] Note: Could not attach Bypass policy (HTTP ${crtPol.status}).`);
+      process.exit(0);
+    }
+  }
+  console.log(`[deploy-dispatch] Verified Cloudflare Access Bypass app (${app.id}) for ${domains.length} token-gated paths.`);
+})().catch(() => {});
+NODE_EOF
+
 unset SECRETS_JSON CLEAN_CF_API_TOKEN SUPER_DOCS_RO_TOKEN_VAL SUPER_DOCS_RW_TOKEN_VAL
 
 echo "[deploy-dispatch] Done! CC Dispatch Works + D1 Orderbook live at: https://${HOSTNAME}"
