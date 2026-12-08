@@ -2997,55 +2997,26 @@ function renderDashboardHtml(env) {
     .card.state-idle { border-top-color: #58a6ff; }
     .card.state-offline { opacity: 0.68; border-top-color: #484f58; }
 
-    .card-top-pills {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      width: 100%;
-    }
-    .card-top-pills a.card-top-pill {
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
+    .card-head-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+    .worker-name { font-size: 17px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; flex-shrink: 0; }
+    a.card-head-term {
       display: inline-flex;
       align-items: center;
-      justify-content: center;
-      gap: 6px;
-      width: 100%;
-      padding: 7px 12px;
+      gap: 4px;
+      padding: 3px 9px;
       border-radius: 999px;
-      font-size: 13px;
+      font-size: 11.5px;
       font-weight: 600;
       text-decoration: none;
       white-space: nowrap;
-      border: 1px solid #30363d;
-      background: #21262d;
-      color: #e6edf3;
+      flex-shrink: 0;
+      background: #1f6feb;
+      border: 1px solid #388bfd;
+      color: #ffffff;
       transition: background 0.12s ease, border-color 0.12s ease;
     }
-    .card-top-pills a.card-top-pill:hover {
-      background: #30363d;
-      border-color: #8b949e;
-    }
-    .card-top-pills a.card-top-pill.chat-pill {
-      background: #1f6feb26;
-      border-color: #388bfd88;
-      color: #a5d6ff;
-    }
-    .card-top-pills a.card-top-pill.chat-pill:hover {
-      background: #1f6feb44;
-      border-color: #58a6ff;
-      color: #ffffff;
-    }
-    .card-top-pills a.card-top-pill.term-pill {
-      background: #1f6feb;
-      border-color: #388bfd;
-      color: #ffffff;
-    }
-    .card-top-pills a.card-top-pill.term-pill:hover {
-      background: #388bfd;
-      border-color: #58a6ff;
-    }
-
-    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
-    .worker-name { font-size: 17px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; flex-shrink: 0; }
+    a.card-head-term:hover { background: #388bfd; border-color: #58a6ff; }
     .card-head-right { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; }
     .gh-badge { max-width: 175px; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; }
     button.help-circle {
@@ -5244,19 +5215,15 @@ function renderDashboardHtml(env) {
             + '</div>'
           : '';
 
-        const topChatPillHtml = w.projectSlug
-          ? '<a class="card-top-pill chat-pill" href="/monitor/' + esc(encodeURIComponent(w.projectSlug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(w.projectSlug) + ' Monitor" data-tip="Open the ' + esc(w.projectSlug) + ' Road Project monitor (all Crews) in a modal over the Dashboard.">💬 Chat</a>'
-          : '<a class="card-top-pill chat-pill" href="/chat/' + esc(encodeURIComponent(w.slug)) + '" data-open-monitor-modal="1" data-modal-title="💬 ' + esc(w.slug) + ' — Direct Chat" data-tip="Open direct chat for ' + esc(w.slug) + ' in a modal over the Dashboard.">💬 Chat</a>';
-        const topTermPillHtml = '<a class="card-top-pill term-pill" href="' + esc(w.urls.terminal) + '" target="_blank" rel="noopener noreferrer" data-tip="Open context-aware web terminal (auto-launches Claude if shell is idle).">💻 Terminal</a>';
+        const headTermBtnHtml = '<a class="card-head-term" href="' + esc(w.urls.terminal) + '" target="_blank" rel="noopener noreferrer" data-tip="Open context-aware web terminal (auto-launches Claude if shell is idle).">💻 Terminal</a>';
 
         return (
           '<section class="card ' + st.cardCls + '">' +
-            '<div class="card-top-pills">' +
-              topChatPillHtml +
-              topTermPillHtml +
-            '</div>' +
             '<div class="card-head">' +
-              '<div class="worker-name"><span class="dot ' + st.dotCls + '"></span>' + esc(w.slug) + '</div>' +
+              '<div class="card-head-left">' +
+                '<div class="worker-name"><span class="dot ' + st.dotCls + '"></span>' + esc(w.slug) + '</div>' +
+                headTermBtnHtml +
+              '</div>' +
               '<div class="card-head-right">' +
                 ghBadgeHtml +
                 '<button type="button" class="help-circle" data-open-card-help="' + esc(w.slug) + '" data-tip="Crew card guide & full New-Machine Assign Super prompt for ' + esc(w.slug) + '." aria-label="Help for ' + esc(w.slug) + '">?</button>' +
@@ -5343,7 +5310,7 @@ function renderDashboardHtml(env) {
                 + (docsChips ? '<div class="rp-docs">' + docsChips + '</div>' : '')
               + '</div>'
               + '<div class="rp-actions">'
-                + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Monitor" data-tip="Open live chat-style monitor for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Monitor</a>'
+                + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Chats" data-tip="Open live chats for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Chats</a>'
                 + '<button type="button" data-rp-repos="' + esc(rp.slug) + '" data-tip="Manage Target & Reference repos, encrypted FGT tokens, and Crew seats on ' + esc(rp.slug) + '.">📦 Repos</button>'
                 + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
                 + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Revise this Road Project brief / docs via Voice Stand-Up.">✏️ Brief</button>'

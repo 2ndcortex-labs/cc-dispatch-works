@@ -5229,14 +5229,12 @@ try {
   assert.ok(dashHtml.includes('id="quick-project-modal"'));
   assert.ok(dashHtml.includes('background: #232830;'));
   assert.ok(dashHtml.includes('data-open-monitor-modal="1"'));
-  assert.ok(dashHtml.includes('card-top-pills'));
-  assert.ok(dashHtml.includes('card-top-pill chat-pill'));
-  assert.ok(dashHtml.includes('card-top-pill term-pill'));
+  assert.ok(!dashHtml.includes('card-top-pills'), 'top Chat/Terminal pill bar must be removed from crew cards');
+  assert.ok(dashHtml.includes('card-head-term'), 'compact Terminal pill must sit in crew card header next to worker title');
+  assert.ok(dashHtml.includes('>💬 Chats</a>'), 'project-level Monitor button must be labeled Chats');
   assert.ok(!dashHtml.includes('Open the /control page for this crew.'), 'Control button must be removed from crew cards');
   assert.ok(!dashHtml.includes("addEventListener('pointerleave', scheduleCloseDocPreview)"), 'doc preview modal must be click-to-open, not hover');
   assert.ok(dashHtml.includes('href="/monitor/\' + esc(encodeURIComponent(rp.slug))'));
-  assert.ok(dashHtml.includes('href="/monitor/\' + esc(encodeURIComponent(w.projectSlug))'));
-  assert.ok(dashHtml.includes('href="/chat/\' + esc(encodeURIComponent(w.slug))'));
   const dashScript = dashHtml.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(dashScript, 'dashboard must include client script');
   new Function(dashScript[1]);
