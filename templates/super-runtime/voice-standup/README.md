@@ -20,7 +20,7 @@ CC Dispatch Works exposes a write-only StreamableHTTP MCP server at:
 `https://cc-dispatch-works.<your-domain>/mcp/standup`
 
 - **Cloudflare Access (Works Admin, once):** Add a path-scoped **Bypass** rule on `cc-dispatch-works.<your-domain>/mcp/standup` (and `/api/standup/ingest/*` for direct HTTP webhooks). No data is exposed — every call requires the unique 128-bit `su_...` token minted for that stand-up and is strictly pinned to its Project in SQLite.
-- **Gemini (`gemini.google.com` → Settings → Connected Apps → Add a custom app):** Paste `https://cc-dispatch-works.<your-domain>/mcp/standup`, choose **No authentication**, and save. (Works on both desktop and phone once added.)
+- **Gemini (Connectors):** Open **Customize** in the top-left menu on `gemini.google.com` (or go directly to https://gemini.google.com/customize/connectors), click **`+ Custom`**, paste `https://cc-dispatch-works.<your-domain>/mcp/standup`, choose **No authentication**, and save. (Works on both desktop and phone once added.)
 - **Claude / ChatGPT:** Add the same StreamableHTTP MCP URL (`No authentication`).
 
 ## Use (Launch from CC Dispatch Works)
@@ -141,7 +141,7 @@ Triggered when the Operator asks to **save/post the docs** (`post docs`, `save d
 ### Direct Post via `post_standup_docs` MCP Tool or `STANDUP_POST_URL` (Preferred Whenever Available)
 If a unique `STANDUP_TOKEN` (`su_...`) or `STANDUP_POST_URL` (`https://cc-dispatch-works.<domain>/api/standup/ingest/<token>`) was provided in Turn 1:
 1. **You can post immediately when docs are ready — and repost anytime any doc is edited or updated later in the session.**
-2. **If the `post_standup_docs` MCP tool is connected** (via Gemini Connected Apps, Claude MCP, or ChatGPT MCP at `/mcp/standup`):
+2. **If the `post_standup_docs` MCP tool is connected** (via Gemini Custom Connector, Claude MCP, or ChatGPT MCP at `/mcp/standup`):
    - Call `post_standup_docs` with `standup_token` (or `standup_post_url`) and `files: [{"path": "northstar.md", "content": "..."}, ...]` (or `bundle`). Only created or modified files are required; shorthand paths like `"northstar.md"` or `"crews/<crew>/charter.md"` are automatically pinned to this Project.
 3. **Else if your runtime has an outbound HTTP `POST` tool:**
    - Send an HTTP `POST` directly to `STANDUP_POST_URL` (no extra auth headers needed — the unique URL token is bound strictly to this Project in SQLite) with either `Content-Type: text/markdown` (raw `super-docs-bundle`) or `Content-Type: application/json` (`{"files":[{"path":"northstar.md","content":"..."}]}`).
