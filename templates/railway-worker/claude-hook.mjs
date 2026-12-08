@@ -319,7 +319,7 @@ export function processHookPayload(payload, options = {}) {
         if (hookPermissionMode) {
           t.claude.permissionMode = hookPermissionMode;
         }
-        const snippet = redactSnippet(promptText, 96);
+        const snippet = redactSnippet(promptText, 2000);
         if (snippet) {
           t.recentMessages.push({ sender: promptSender, text: snippet, ts: nowIso });
         }
@@ -373,7 +373,7 @@ export function processHookPayload(payload, options = {}) {
           total: turnTotal,
           sender: t.orchestrator.lastSender || 'ag',
         });
-        const snippet = redactSnippet(lastMessage, 96);
+        const snippet = redactSnippet(lastMessage, 2000);
         if (snippet) {
           t.recentMessages.push({ sender: 'claude', text: snippet, ts: nowIso });
         }

@@ -289,7 +289,7 @@ export function appendRecentMessage(
   { sender = 'ag', text = '', ts = new Date().toISOString() } = {},
   telemetryFile = getTelemetryFile()
 ) {
-  const snippet = redactSnippet(text, 96);
+  const snippet = redactSnippet(text, 2000);
   if (!snippet) return readTelemetry(telemetryFile);
   return updateTelemetry((t) => {
     t.recentMessages.push({ sender, text: snippet, ts });

@@ -5208,18 +5208,26 @@ try {
   assert.equal(hubSummary.orderbook.totalQueued, 1);
   assert.equal(hubSummary.entries.total, 7);
 
-  // 5. Dashboard HTML removes top-bar fleet-wide /monitor link, wires per-Road-Project /monitor/:projectSlug + unassigned /chat/:crewSlug,
-  //    and /monitor (picker), /monitor/:projectSlug (scoped 3-col max + Barge + Barge All), and /chat/:crewSlug (exclusive unassigned chat) all render valid JS.
+  // 5. Dashboard HTML removes top-bar fleet-wide /monitor link, wires single-open #monitor-modal over Dashboard,
+  //    wires per-Road-Project /monitor/:projectSlug + unassigned /chat/:crewSlug with X-Frame-Options: SAMEORIGIN,
+  //    and reads w.telemetry.recentMessages + full w.lastMessage cleanly.
   const rHtml = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
     headers: { Authorization: `Bearer ${adminTok}` },
   }), env);
   assert.equal(rHtml.status, 200);
+  assert.equal(rHtml.headers.get('X-Frame-Options'), 'DENY');
   const dashHtml = await rHtml.text();
   assert.ok(dashHtml.includes('hippocampus-pill-link'));
   assert.ok(!dashHtml.includes('💬 Chat Monitor'), 'top-bar fleet-wide Chat Monitor button must be removed');
+  assert.ok(dashHtml.includes('id="monitor-modal"'));
+  assert.ok(dashHtml.includes('id="monitor-modal-frame"'));
+  assert.ok(dashHtml.includes('data-open-monitor-modal="1"'));
   assert.ok(dashHtml.includes('href="/monitor/\' + esc(encodeURIComponent(rp.slug))'));
   assert.ok(dashHtml.includes('href="/monitor/\' + esc(encodeURIComponent(w.projectSlug))'));
   assert.ok(dashHtml.includes('href="/chat/\' + esc(encodeURIComponent(w.slug))'));
+  const dashScript = dashHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(dashScript, 'dashboard must include client script');
+  new Function(dashScript[1]);
 
   assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('monitor-ui.mjs'));
 
@@ -5227,6 +5235,7 @@ try {
     headers: { Authorization: `Bearer ${adminTok}` },
   }), env);
   assert.equal(rPicker.status, 200);
+  assert.equal(rPicker.headers.get('X-Frame-Options'), 'SAMEORIGIN');
   const pickerHtml = await rPicker.text();
   assert.ok(pickerHtml.includes('Road Project Monitors'));
   assert.ok(!pickerHtml.includes('✋ Barge All'), '/monitor picker must not render cross-project Barge All');
@@ -5238,8 +5247,11 @@ try {
     headers: { Authorization: `Bearer ${adminTok}` },
   }), env);
   assert.equal(rProjMon.status, 200);
+  assert.equal(rProjMon.headers.get('X-Frame-Options'), 'SAMEORIGIN');
   const projMonHtml = await rProjMon.text();
   assert.ok(projMonHtml.includes('const PROJECT_SLUG = "alpha-road"'));
+  assert.ok(projMonHtml.includes('tel.recentMessages'));
+  assert.ok(projMonHtml.includes('w.lastMessage'));
   assert.ok(projMonHtml.includes('col-lg-4'));
   assert.ok(projMonHtml.includes('col-md-6'));
   assert.ok(projMonHtml.includes('✋ Barge'));
@@ -5253,9 +5265,12 @@ try {
     headers: { Authorization: `Bearer ${adminTok}` },
   }), env);
   assert.equal(rChat.status, 200);
+  assert.equal(rChat.headers.get('X-Frame-Options'), 'SAMEORIGIN');
   const chatHtml = await rChat.text();
   assert.ok(chatHtml.includes('const CREW_SLUG = "solo-crew"'));
   assert.ok(chatHtml.includes('Unassigned Crew · Direct Chat'));
+  assert.ok(chatHtml.includes('tel.recentMessages'));
+  assert.ok(chatHtml.includes('w.lastMessage'));
   assert.ok(!chatHtml.includes('✋ Barge'), 'unassigned crew chat must not render Super Barge controls');
   assert.ok(chatHtml.includes('/prompt'));
   const chatScript = chatHtml.match(/<script>([\s\S]*?)<\/script>/);

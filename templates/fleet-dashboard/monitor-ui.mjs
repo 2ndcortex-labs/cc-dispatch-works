@@ -14,7 +14,8 @@
  *   - /monitor/:projectSlug  -> Strictly scoped to that Road Project's crews, with per-crew
  *                               Barge / Resume Super controls and project-wide Barge All / Resume All
  *   - /chat/:crewSlug        -> Exclusive direct chat interface for an unassigned crew (no Super / no Barge).
- *                               If the crew is assigned to a Road Project, redirects/links to /monitor/:projectSlug.
+ *                               If the crew is assigned to a Road Project, links straight to /monitor/:projectSlug.
+ *   - ?embed=1               -> Compact chrome for embedding inside the single-open Dashboard modal overlay.
  */
 
 function escapeHtml(str = '') {
@@ -35,6 +36,10 @@ const SHARED_BASE_CSS = `
       color: #e6edf3;
       min-height: 100vh;
     }
+    body.embed-mode .hide-in-embed { display: none !important; }
+    body.embed-mode .container-fluid { padding: 10px 14px 14px; }
+    body.embed-mode .chat-pane { height: calc(100vh - 134px); min-height: 420px; max-height: none; }
+    body.embed-mode .chat-pane.unassigned-pane { height: calc(100vh - 86px); }
 
     /* Bootstrap-compatible 12-column responsive grid (3 columns max) */
     .container-fluid {
@@ -201,8 +206,8 @@ const SHARED_BASE_CSS = `
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-      margin-bottom: 14px;
-      padding: 9px 12px;
+      margin-bottom: 12px;
+      padding: 8px 12px;
       background: #161b22;
       border: 1px solid #21262d;
       border-radius: 10px;
@@ -262,10 +267,13 @@ const SHARED_BASE_CSS = `
       display: flex;
       flex-direction: column;
       height: calc(100vh - 180px);
-      min-height: 520px;
+      min-height: 480px;
       max-height: 920px;
       overflow: hidden;
       transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .chat-pane.unassigned-pane {
+      height: calc(100vh - 120px);
     }
     .chat-pane.state-working { border-color: #2ea043aa; }
     .chat-pane.state-barge { border-color: #a371f7; box-shadow: 0 0 0 1px #a371f733; }
@@ -357,7 +365,7 @@ const SHARED_BASE_CSS = `
       text-align: center;
       color: #8b949e;
       font-size: 13px;
-      max-width: 340px;
+      max-width: 360px;
       line-height: 1.5;
     }
 
@@ -389,7 +397,7 @@ const SHARED_BASE_CSS = `
       padding: 9px 12px;
       border-radius: 12px;
       font-size: 13px;
-      line-height: 1.48;
+      line-height: 1.5;
       white-space: pre-wrap;
       word-break: break-word;
       border: 1px solid #30363d;
@@ -414,6 +422,10 @@ const SHARED_BASE_CSS = `
       background: #2b2109;
       border-color: #d2992288;
       color: #f8e3a1;
+    }
+    .msg-bubble.optimistic {
+      opacity: 0.78;
+      border-style: dashed;
     }
 
     .live-thinking {
@@ -584,6 +596,28 @@ const SHARED_BASE_CSS = `
 `;
 
 const SHARED_CLIENT_HELPERS = `
+    const IS_EMBED = new URLSearchParams(window.location.search).get('embed') === '1';
+    if (IS_EMBED) {
+      document.body.classList.add('embed-mode');
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          try { window.parent.postMessage({ type: 'close-monitor-modal' }, window.location.origin); } catch {}
+        }
+      });
+    }
+
+    function embedHref(path) {
+      if (!IS_EMBED) return path;
+      return path + (path.includes('?') ? '&' : '?') + 'embed=1';
+    }
+
+    function notifyParentNav(title, standaloneUrl) {
+      if (!IS_EMBED) return;
+      try {
+        window.parent.postMessage({ type: 'monitor-modal-nav', title, url: standaloneUrl }, window.location.origin);
+      } catch {}
+    }
+
     function esc(s) {
       return String(s == null ? '' : s)
         .replace(/&/g, '&amp;')
@@ -605,7 +639,7 @@ const SHARED_CLIENT_HELPERS = `
 
     function fmtRelTime(iso) {
       if (!iso) return '';
-      const ms = Date.parse(iso);
+      const ms = typeof iso === 'number' ? iso : Date.parse(iso);
       if (!Number.isFinite(ms)) return '';
       const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
       if (diff < 60) return diff + 's ago';
@@ -650,13 +684,103 @@ const SHARED_CLIENT_HELPERS = `
       }
     }
 
+    // Track recently sent local prompts so the user sees immediate feedback while hooks settle
+    const pendingLocalPrompts = new Map();
+
+    function extractWorkerTelemetry(w) {
+      const tel = (w && w.telemetry && typeof w.telemetry === 'object') ? w.telemetry : {};
+      const cc = (tel.claude && typeof tel.claude === 'object') ? tel.claude : {};
+      const orch = (tel.orchestrator && typeof tel.orchestrator === 'object') ? tel.orchestrator : {};
+      const roll = (tel.rolling && typeof tel.rolling === 'object') ? tel.rolling : {};
+      const cs = (w && w.claudeSettings && typeof w.claudeSettings === 'object') ? w.claudeSettings : {};
+
+      const rawRecent = Array.isArray(tel.recentMessages)
+        ? tel.recentMessages
+        : (Array.isArray(w && w.recentMessages) ? w.recentMessages : []);
+      const messages = rawRecent.map((m) => ({
+        sender: m.sender || 'ag',
+        text: String(m.text || ''),
+        ts: m.ts || '',
+      }));
+
+      // Enrich the latest Claude reply with the full untruncated lastMessage from /api/fleet
+      const fullLast = String((w && w.lastMessage) || '').trim();
+      if (fullLast) {
+        let lastClaudeIdx = -1;
+        for (let i = messages.length - 1; i >= 0; i--) {
+          if (messages[i].sender === 'claude') { lastClaudeIdx = i; break; }
+        }
+        if (lastClaudeIdx >= 0) {
+          if (fullLast.length >= messages[lastClaudeIdx].text.length) {
+            messages[lastClaudeIdx] = { ...messages[lastClaudeIdx], text: fullLast };
+          }
+        } else {
+          messages.push({
+            sender: 'claude',
+            text: fullLast,
+            ts: cc.lastReplyAt || (w && w.updatedAt) || '',
+          });
+        }
+      }
+
+      // Merge local optimistic prompt if the worker hook hasn't echoed it yet
+      const slug = (w && w.slug) || '';
+      const pending = slug ? pendingLocalPrompts.get(slug) : null;
+      if (pending) {
+        const prefix = pending.text.slice(0, 32).toLowerCase();
+        const echoed = messages.some((m) => {
+          const tsMs = Date.parse(m.ts || '') || 0;
+          return m.sender !== 'claude'
+            && tsMs >= (pending.sentAtMs - 10000)
+            && String(m.text || '').toLowerCase().includes(prefix);
+        });
+        if (echoed || (Date.now() - pending.sentAtMs > 45000)) {
+          pendingLocalPrompts.delete(slug);
+        } else {
+          messages.push({
+            sender: 'human',
+            text: pending.text,
+            ts: pending.ts,
+            optimistic: true,
+          });
+        }
+      }
+
+      const model = cc.model || cs.model || (w && w.billing && w.billing.defaultModel) || '';
+      const effort = (cc.effort && cc.effort !== 'default')
+        ? cc.effort
+        : ((cs.effort && cs.effort !== 'default') ? cs.effort : '');
+      const ctxPct = Number.isFinite(cc.contextPct) && (cc.contextUsed > 0 || cc.contextPct > 0)
+        ? Math.round(cc.contextPct)
+        : null;
+      const turns24h = Number(roll.turns24h || orch.turnsThisSession || 0);
+      const tokens24h = Number(roll.tokens24h || (cc.lastTurnTokens && cc.lastTurnTokens.total) || 0);
+      const currentTool = cc.currentTool || '';
+      const currentToolTarget = cc.currentToolTarget || '';
+      const sinceRaw = cc.currentToolAt || cc.lastTurnStartedAt || (w && w.updatedAt) || '';
+      const sinceMs = Date.parse(sinceRaw) || Date.now();
+
+      return {
+        messages,
+        model,
+        effort,
+        ctxPct,
+        turns24h,
+        tokens24h,
+        currentTool,
+        currentToolTarget,
+        sinceMs,
+      };
+    }
+
     function renderChatBubblesHtml(w, isUnassignedChat) {
-      const recent = Array.isArray(w.recentMessages) ? w.recentMessages : [];
-      const liveTool = w.liveTool || null;
-      const isWorking = w.claudeActivity === 'working';
+      const info = extractWorkerTelemetry(w);
+      const messages = info.messages;
+      const isWorking = w.online && w.claudeActivity === 'working';
+      const hasPending = Boolean(pendingLocalPrompts.get(w.slug));
 
       let html = '';
-      if (recent.length === 0) {
+      if (messages.length === 0) {
         const emptyHint = !w.online
           ? 'This crew is currently offline.'
           : (isUnassignedChat
@@ -664,25 +788,25 @@ const SHARED_CLIENT_HELPERS = `
               : 'No chat turns recorded yet. Turns between Super and Claude Code will appear here live.');
         html += '<div class="chat-empty">' + esc(emptyHint) + '</div>';
       } else {
-        for (const m of recent) {
+        for (const m of messages) {
           const r = roleInfo(m.sender, isUnassignedChat);
           const ts = fmtRelTime(m.ts);
           html +=
             '<div class="msg-row ' + r.align + '">' +
               '<div class="msg-sender ' + r.cls + '">' +
                 '<span>' + esc(r.label) + '</span>' +
-                (ts ? '<span style="font-weight:400;opacity:0.75">' + esc(ts) + '</span>' : '') +
+                (m.optimistic ? '<span style="font-weight:400;opacity:0.75">sending…</span>' : (ts ? '<span style="font-weight:400;opacity:0.75">' + esc(ts) + '</span>' : '')) +
               '</div>' +
-              '<div class="msg-bubble ' + r.cls + '">' + esc(m.text || '') + '</div>' +
+              '<div class="msg-bubble ' + r.cls + (m.optimistic ? ' optimistic' : '') + '">' + esc(m.text || '') + '</div>' +
             '</div>';
         }
       }
 
-      if (w.online && isWorking) {
-        const toolLabel = liveTool && liveTool.tool
-          ? (liveTool.tool + (liveTool.detail ? ': ' + liveTool.detail : ''))
-          : 'Thinking / working…';
-        const sinceMs = (liveTool && liveTool.atMs) || w.stateChangedAtMs || Date.now();
+      if (w.online && (isWorking || hasPending)) {
+        const toolLabel = isWorking
+          ? (info.currentTool ? (info.currentTool + (info.currentToolTarget ? ': ' + info.currentToolTarget : '')) : 'Thinking / working…')
+          : 'Waiting for Claude Code…';
+        const sinceMs = isWorking ? info.sinceMs : (pendingLocalPrompts.get(w.slug)?.sentAtMs || Date.now());
         html +=
           '<div class="live-thinking" data-live-since="' + esc(sinceMs) + '">' +
             '<span class="pulse-dot"></span>' +
@@ -761,7 +885,7 @@ export function renderMonitorPickerHtml(env = {}) {
   <div class="container-fluid">
     <div class="topbar">
       <div class="topbar-left">
-        <a href="/" class="btn">← Dashboard</a>
+        <a href="/" class="btn hide-in-embed">← Dashboard</a>
         <h1>🛣️ Road Project Monitors</h1>
         ${org ? `<span class="pill">🏢 ${escapeHtml(org)}</span>` : ''}
       </div>
@@ -787,6 +911,7 @@ export function renderMonitorPickerHtml(env = {}) {
 
   <script>
     ${SHARED_CLIENT_HELPERS}
+    notifyParentNav('🛣️ Road Project Monitors', '/monitor');
 
     let refreshTimer = null;
 
@@ -818,7 +943,7 @@ export function renderMonitorPickerHtml(env = {}) {
           '<div class="empty-state">' +
             '<h2>No Road Projects yet</h2>' +
             '<p>Create a Road Project on the Dashboard to launch a supervised Road Project Monitor.</p>' +
-            '<a href="/" class="btn primary">← Back to Dashboard</a>' +
+            '<a href="/" class="btn primary hide-in-embed">← Back to Dashboard</a>' +
           '</div>';
       } else {
         const colCls = colClassFor(roadProjects.length);
@@ -853,7 +978,7 @@ export function renderMonitorPickerHtml(env = {}) {
                 '</div>' +
                 '<div class="picker-footer">' +
                   '<span style="font-size:11.5px;color:#8b949e">' + esc('/monitor/' + rp.slug) + '</span>' +
-                  '<a class="btn primary" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '">💬 Open Monitor</a>' +
+                  '<a class="btn primary" href="' + esc(embedHref('/monitor/' + encodeURIComponent(rp.slug))) + '">💬 Open Monitor</a>' +
                 '</div>' +
               '</div>' +
             '</div>';
@@ -878,7 +1003,7 @@ export function renderMonitorPickerHtml(env = {}) {
                 '</div>' +
                 '<div class="picker-footer">' +
                   '<span style="font-size:11.5px;color:#8b949e">' + esc('/chat/' + w.slug) + '</span>' +
-                  '<a class="btn" href="/chat/' + esc(encodeURIComponent(w.slug)) + '">💬 Open Direct Chat</a>' +
+                  '<a class="btn" href="' + esc(embedHref('/chat/' + encodeURIComponent(w.slug))) + '">💬 Open Direct Chat</a>' +
                 '</div>' +
               '</div>' +
             '</div>';
@@ -932,8 +1057,8 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
   <div class="container-fluid">
     <div class="topbar">
       <div class="topbar-left">
-        <a href="/" class="btn">← Dashboard</a>
-        <a href="/monitor" class="btn">🛣️ Projects</a>
+        <a href="/" class="btn hide-in-embed">← Dashboard</a>
+        <a href="/monitor" id="all-projects-link" class="btn">🛣️ Projects</a>
         <h1 id="project-heading">🛣️ ${escapeHtml(cleanProject)} Monitor</h1>
         <span id="project-status-slot"></span>
         ${org ? `<span class="pill">🏢 ${escapeHtml(org)}</span>` : ''}
@@ -972,6 +1097,9 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
     ${SHARED_CLIENT_HELPERS}
 
     const PROJECT_SLUG = ${JSON.stringify(cleanProject)};
+    const allProjectsLink = document.getElementById('all-projects-link');
+    if (allProjectsLink) allProjectsLink.href = embedHref('/monitor');
+    notifyParentNav('🛣️ ' + PROJECT_SLUG + ' Monitor', '/monitor/' + encodeURIComponent(PROJECT_SLUG));
 
     let fleetData = { workers: [], roadProjects: [] };
     let hiddenSlugs = new Set();
@@ -1033,6 +1161,7 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
       if (rp) {
         const displayTitle = rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug;
         headingEl.textContent = '🛣️ ' + displayTitle;
+        notifyParentNav('🛣️ ' + displayTitle + ' Monitor', '/monitor/' + encodeURIComponent(rp.slug));
         const badge = rp.super_docs_ready
           ? '<span class="badge ok">Docs Ready</span>'
           : (rp.status === 'active'
@@ -1112,20 +1241,18 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
 
     function renderCrewPane(w) {
       const st = statusMeta(w);
+      const info = extractWorkerTelemetry(w);
       const fb = w.operatorFeedback || { waiting: false, question: '' };
-      const orch = w.orchestration || {};
-      const cs = w.claudeSettings || {};
-      const ctxPct = w.contextWindow && Number.isFinite(w.contextWindow.usedPct) ? Math.round(w.contextWindow.usedPct) : null;
       const busy = pendingActions.has(w.slug) || projectActionBusy;
       const isWorking = w.online && w.claudeActivity === 'working';
       const termUrl = (w.urls && w.urls.terminal) ? w.urls.terminal : '#';
 
       const modelParts = [];
-      if (cs.model) modelParts.push(cs.model);
-      if (cs.effort && cs.effort !== 'default') modelParts.push(cs.effort);
-      if (ctxPct != null) modelParts.push('ctx ' + ctxPct + '%');
-      if (orch.turnsThisSession > 0) modelParts.push(orch.turnsThisSession + ' turns');
-      if (w.totalTokens > 0) modelParts.push(fmtTokens(w.totalTokens) + ' tok');
+      if (info.model) modelParts.push(info.model);
+      if (info.effort) modelParts.push(info.effort);
+      if (info.ctxPct != null) modelParts.push('ctx ' + info.ctxPct + '%');
+      if (info.turns24h > 0) modelParts.push(info.turns24h + ' turns (24h)');
+      if (info.tokens24h > 0) modelParts.push(fmtTokens(info.tokens24h) + ' tok');
 
       const bargeBanner = w.orchestrationPaused
         ? '<div class="barge-banner">' +
@@ -1215,13 +1342,13 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
             '<p>Monitors are strictly scoped per Road Project. Pick a Road Project below or return to the Dashboard.</p>' +
             '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">' +
               (matchingUnassigned
-                ? '<a class="btn primary" href="/chat/' + esc(encodeURIComponent(matchingUnassigned.slug)) + '">💬 Open Unassigned Direct Chat for ' + esc(matchingUnassigned.slug) + '</a>'
+                ? '<a class="btn primary" href="' + esc(embedHref('/chat/' + encodeURIComponent(matchingUnassigned.slug))) + '">💬 Open Unassigned Direct Chat for ' + esc(matchingUnassigned.slug) + '</a>'
                 : '') +
               (matchingAssigned
-                ? '<a class="btn primary" href="/monitor/' + esc(encodeURIComponent(matchingAssigned.projectSlug)) + '">🛣️ Open ' + esc(matchingAssigned.projectSlug) + ' Monitor</a>'
+                ? '<a class="btn primary" href="' + esc(embedHref('/monitor/' + encodeURIComponent(matchingAssigned.projectSlug))) + '">🛣️ Open ' + esc(matchingAssigned.projectSlug) + ' Monitor</a>'
                 : '') +
-              projects.map((p) => '<a class="btn" href="/monitor/' + esc(encodeURIComponent(p.slug)) + '">🛣️ ' + esc(p.slug) + '</a>').join('') +
-              '<a class="btn" href="/">← Dashboard</a>' +
+              projects.map((p) => '<a class="btn" href="' + esc(embedHref('/monitor/' + encodeURIComponent(p.slug))) + '">🛣️ ' + esc(p.slug) + '</a>').join('') +
+              '<a class="btn hide-in-embed" href="/">← Dashboard</a>' +
             '</div>' +
           '</div>';
         return;
@@ -1232,7 +1359,7 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
           '<div class="empty-state">' +
             '<h2>No Crews assigned to &ldquo;' + esc(rp.slug) + '&rdquo;</h2>' +
             '<p>Provision or assign a Crew under <strong>' + esc(rp.slug) + '</strong> on the Dashboard to monitor it here.</p>' +
-            '<a class="btn primary" href="/">← Back to Dashboard</a>' +
+            '<a class="btn primary hide-in-embed" href="/">← Back to Dashboard</a>' +
           '</div>';
         return;
       }
@@ -1363,8 +1490,10 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
         if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
         const inp = document.querySelector('input[data-draft-key="prompt:' + slug + '"]');
         if (inp) inp.value = '';
+        pendingLocalPrompts.set(slug, { text: prompt, ts: new Date().toISOString(), sentAtMs: Date.now() });
         showToast('📨 Sent message to ' + slug, 'ok');
-        await loadFleet();
+        renderMonitorGrid();
+        setTimeout(loadFleet, 1200);
       } catch (err) {
         showToast('Send failed for ' + slug + ': ' + (err.message || err), 'err');
       } finally {
@@ -1382,8 +1511,9 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
         renderMonitorGrid();
 
         const pw = getProjectWorkers();
+        const anyPending = pw.some((w) => pendingLocalPrompts.has(w.slug));
         const anyActive = pw.some((w) => w.online && (w.claudeActivity === 'working' || w.orchestrationPaused || (w.operatorFeedback && w.operatorFeedback.waiting)));
-        const intervalMs = anyActive ? 4000 : 10000;
+        const intervalMs = anyPending ? 2500 : (anyActive ? 4000 : 10000);
         if (pollEl) pollEl.textContent = '🟢 Live · ' + new Date().toLocaleTimeString();
         if (refreshTimer) clearTimeout(refreshTimer);
         refreshTimer = setTimeout(loadFleet, intervalMs);
@@ -1398,7 +1528,7 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
     document.getElementById('project-switcher').addEventListener('change', (e) => {
       const next = e.target.value;
       if (next && next !== PROJECT_SLUG) {
-        window.location.href = '/monitor/' + encodeURIComponent(next);
+        window.location.href = embedHref('/monitor/' + encodeURIComponent(next));
       }
     });
     document.getElementById('select-all-btn').addEventListener('click', () => {
@@ -1478,7 +1608,7 @@ export function renderUnassignedChatHtml(env = {}, { crewSlug = '' } = {}) {
   <div class="container-fluid">
     <div class="topbar">
       <div class="topbar-left">
-        <a href="/" class="btn">← Dashboard</a>
+        <a href="/" class="btn hide-in-embed">← Dashboard</a>
         <h1>💬 ${escapeHtml(cleanCrew)}</h1>
         <span class="badge muted">Unassigned Crew · Direct Chat</span>
         ${org ? `<span class="pill">🏢 ${escapeHtml(org)}</span>` : ''}
@@ -1503,6 +1633,7 @@ export function renderUnassignedChatHtml(env = {}, { crewSlug = '' } = {}) {
     ${SHARED_CLIENT_HELPERS}
 
     const CREW_SLUG = ${JSON.stringify(cleanCrew)};
+    notifyParentNav('💬 ' + CREW_SLUG + ' — Direct Chat', '/chat/' + encodeURIComponent(CREW_SLUG));
 
     let fleetData = { workers: [], roadProjects: [] };
     let refreshTimer = null;
@@ -1521,7 +1652,7 @@ export function renderUnassignedChatHtml(env = {}, { crewSlug = '' } = {}) {
           '<div class="empty-state">' +
             '<h2>Crew &ldquo;' + esc(CREW_SLUG) + '&rdquo; not found</h2>' +
             '<p>No active Crew tunnel matched <strong>' + esc(CREW_SLUG) + '</strong>.</p>' +
-            '<a class="btn primary" href="/">← Back to Dashboard</a>' +
+            '<a class="btn primary hide-in-embed" href="/">← Back to Dashboard</a>' +
           '</div>';
         return;
       }
@@ -1533,13 +1664,14 @@ export function renderUnassignedChatHtml(env = {}, { crewSlug = '' } = {}) {
             '<h2>&ldquo;' + esc(w.slug) + '&rdquo; belongs to Road Project &ldquo;' + esc(w.projectSlug) + '&rdquo;</h2>' +
             '<p>Direct Chat is exclusive to unassigned Crews (no Super). Supervised Crews are monitored inside their Road Project Monitor.</p>' +
             '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">' +
-              '<a class="btn primary" href="/monitor/' + esc(encodeURIComponent(w.projectSlug)) + '">🛣️ Open ' + esc(w.projectSlug) + ' Monitor</a>' +
-              '<a class="btn" href="/">← Dashboard</a>' +
+              '<a class="btn primary" href="' + esc(embedHref('/monitor/' + encodeURIComponent(w.projectSlug))) + '">🛣️ Open ' + esc(w.projectSlug) + ' Monitor</a>' +
+              '<a class="btn hide-in-embed" href="/">← Dashboard</a>' +
             '</div>' +
           '</div>';
         return;
       }
 
+      const info = extractWorkerTelemetry(w);
       const isWorking = w.online && w.claudeActivity === 'working';
       const paneCls = !w.online ? 'state-offline' : (isWorking ? 'state-working' : '');
       const dotCls = !w.online ? 'red' : (isWorking ? 'green' : 'blue');
@@ -1547,14 +1679,13 @@ export function renderUnassignedChatHtml(env = {}, { crewSlug = '' } = {}) {
         ? '<span class="badge err">Offline</span>'
         : (isWorking ? '<span class="badge ok">Claude Working</span>' : '<span class="badge blue">Ready</span>');
 
-      const cs = w.claudeSettings || {};
-      const ctxPct = w.contextWindow && Number.isFinite(w.contextWindow.usedPct) ? Math.round(w.contextWindow.usedPct) : null;
       const termUrl = (w.urls && w.urls.terminal) ? w.urls.terminal : '#';
       const modelParts = [];
-      if (cs.model) modelParts.push(cs.model);
-      if (cs.effort && cs.effort !== 'default') modelParts.push(cs.effort);
-      if (ctxPct != null) modelParts.push('ctx ' + ctxPct + '%');
-      if (w.totalTokens > 0) modelParts.push(fmtTokens(w.totalTokens) + ' tok');
+      if (info.model) modelParts.push(info.model);
+      if (info.effort) modelParts.push(info.effort);
+      if (info.ctxPct != null) modelParts.push('ctx ' + info.ctxPct + '%');
+      if (info.turns24h > 0) modelParts.push(info.turns24h + ' turns (24h)');
+      if (info.tokens24h > 0) modelParts.push(fmtTokens(info.tokens24h) + ' tok');
 
       const placeholder = !w.online
         ? 'Crew is offline…'
@@ -1566,7 +1697,7 @@ export function renderUnassignedChatHtml(env = {}, { crewSlug = '' } = {}) {
 
       root.innerHTML =
         '<div class="single-crew-wrap">' +
-          '<section class="chat-pane ' + paneCls + '" style="height:calc(100vh - 120px)">' +
+          '<section class="chat-pane unassigned-pane ' + paneCls + '">' +
             '<div class="pane-header">' +
               '<div class="pane-head-row">' +
                 '<div class="pane-title-wrap">' +
@@ -1618,9 +1749,11 @@ export function renderUnassignedChatHtml(env = {}, { crewSlug = '' } = {}) {
         if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
         const inp = document.querySelector('input[data-draft-key="chat:' + CREW_SLUG + '"]');
         if (inp) inp.value = '';
-        lastStatusMsg = 'Sent to ' + CREW_SLUG + '.';
+        pendingLocalPrompts.set(CREW_SLUG, { text: prompt, ts: new Date().toISOString(), sentAtMs: Date.now() });
+        lastStatusMsg = 'Sent to ' + CREW_SLUG + ' — waiting for reply…';
         lastStatusKind = 'ok';
-        await loadChatFleet();
+        renderUnassignedChat();
+        setTimeout(loadChatFleet, 1200);
       } catch (err) {
         lastStatusMsg = err.message || String(err);
         lastStatusKind = 'err';
@@ -1640,7 +1773,8 @@ export function renderUnassignedChatHtml(env = {}, { crewSlug = '' } = {}) {
         renderUnassignedChat();
 
         const w = (Array.isArray(fleetData.workers) ? fleetData.workers : []).find((item) => item.slug === CREW_SLUG);
-        const intervalMs = (w && w.online && w.claudeActivity === 'working') ? 4000 : 10000;
+        const hasPending = pendingLocalPrompts.has(CREW_SLUG);
+        const intervalMs = hasPending ? 2500 : ((w && w.online && w.claudeActivity === 'working') ? 4000 : 10000);
         if (pollEl) pollEl.textContent = '🟢 Live · ' + new Date().toLocaleTimeString();
         if (refreshTimer) clearTimeout(refreshTimer);
         refreshTimer = setTimeout(loadChatFleet, intervalMs);

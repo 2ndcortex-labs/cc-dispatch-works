@@ -90,6 +90,11 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
 };
 
+const FRAMEABLE_SECURITY_HEADERS = {
+  ...SECURITY_HEADERS,
+  'X-Frame-Options': 'SAMEORIGIN',
+};
+
 const VALID_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const VALID_ORDER_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
 
@@ -969,6 +974,8 @@ export async function probeWorker(tunnel, env) {
     pausedReason: orchData?.pausedReason || '',
     pausedAt: orchData?.pausedAt || '',
     lastSessionId: orchData?.lastSessionId || '',
+    lastMessage: orchData?.lastMessage || '',
+    updatedAt: orchData?.updatedAt || '',
     promptMessage: orchData?.promptMessage || '',
     operatorFeedback,
     billing,
@@ -3179,6 +3186,46 @@ function renderDashboardHtml(env) {
     }
     .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid #21262d; padding-bottom: 12px; }
     .modal-head h2 { margin: 0; font-size: 17px; }
+    .modal.monitor-modal {
+      width: 96vw;
+      max-width: 1660px;
+      height: 92vh;
+      max-height: 92vh;
+      padding: 0;
+      gap: 0;
+      overflow: hidden;
+    }
+    .monitor-modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: #12171e;
+      border-bottom: 1px solid #21262d;
+      flex-shrink: 0;
+    }
+    .monitor-modal-head h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .monitor-modal-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .monitor-modal-frame {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #0d1117;
+    }
     .field { display: flex; flex-direction: column; gap: 5px; }
     .field label { font-size: 12px; font-weight: 600; color: #c9d1d9; }
     .field input, .field select, .field textarea {
@@ -3856,6 +3903,20 @@ function renderDashboardHtml(env) {
     </div>
   </div>
 
+  <!-- Single-Open Road Project Monitor / Unassigned Direct Chat Modal -->
+  <div id="monitor-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="monitor-modal-title">
+    <div class="modal monitor-modal">
+      <div class="monitor-modal-head">
+        <h2 id="monitor-modal-title">💬 Monitor</h2>
+        <div class="monitor-modal-actions">
+          <a id="monitor-modal-tab-link" class="btn" href="/monitor" target="_blank" rel="noopener noreferrer" style="padding:5px 10px;font-size:12px">↗ Open in Tab</a>
+          <button id="monitor-modal-close" type="button" style="padding:5px 10px;font-size:12px">✕ Close</button>
+        </div>
+      </div>
+      <iframe id="monitor-modal-frame" class="monitor-modal-frame" src="about:blank" title="Crew Monitor / Direct Chat"></iframe>
+    </div>
+  </div>
+
   <div id="tip-box" role="tooltip"></div>
 
   <script>
@@ -4504,10 +4565,12 @@ function renderDashboardHtml(env) {
         // Back-and-forth mini ticker with role icons
         let tickerRows = msgs.map((m) => {
           const rm = roleMeta(m.sender);
+          const rawText = String(m.text || '');
+          const tipText = rawText.length > 240 ? (rawText.slice(0, 239).trimEnd() + '…') : rawText;
           return (
             '<div class="tick-row">' +
               '<span class="tick-icon ' + rm.cls + '">' + rm.label + '</span>' +
-              '<span class="tick-text" data-tip="' + esc(m.text) + '">' + esc(m.text) + '</span>' +
+              '<span class="tick-text" data-tip="' + esc(tipText) + '">' + esc(rawText) + '</span>' +
               '<span class="tick-age" data-live-ts="' + esc(m.ts) + '">' + fmtElapsed(m.ts) + '</span>' +
             '</div>'
           );
@@ -4723,8 +4786,8 @@ function renderDashboardHtml(env) {
               '<div class="card-sec-label">Controls / Docs</div>' +
               '<div class="actions-row">' +
                 (w.projectSlug
-                  ? '<a class="btn" href="/monitor/' + esc(encodeURIComponent(w.projectSlug)) + '" data-tip="Open the ' + esc(w.projectSlug) + ' Road Project monitor (all Crews) with Barge controls.">💬 Monitor</a>'
-                  : '<a class="btn" href="/chat/' + esc(encodeURIComponent(w.slug)) + '" data-tip="Open exclusive direct chat for unassigned Crew ' + esc(w.slug) + ' (no Super).">💬 Chat</a>') +
+                  ? '<a class="btn" href="/monitor/' + esc(encodeURIComponent(w.projectSlug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(w.projectSlug) + ' Monitor" data-tip="Open the ' + esc(w.projectSlug) + ' Road Project monitor (all Crews) in a modal over the Dashboard.">💬 Monitor</a>'
+                  : '<a class="btn" href="/chat/' + esc(encodeURIComponent(w.slug)) + '" data-open-monitor-modal="1" data-modal-title="💬 ' + esc(w.slug) + ' — Direct Chat" data-tip="Open exclusive direct chat for unassigned Crew ' + esc(w.slug) + ' in a modal over the Dashboard.">💬 Chat</a>') +
                 '<button type="button" data-copy-pickup="' + esc(w.slug) + '" data-tip="Copies &quot;Super, take the lead on ' + esc(w.slug) + '.&quot; for cc-super (new machine? click ? at top right of card).">👷 Assign Super</button>' +
                 '<a class="btn primary" href="' + esc(w.urls.terminal) + '" target="_blank" rel="noopener noreferrer" data-tip="Open context-aware web terminal (auto-launches Claude if shell is idle).">Terminal</a>' +
                 '<a class="btn" href="' + esc(w.urls.control) + '" target="_blank" rel="noopener noreferrer" data-tip="Open the /control page for this crew.">Control</a>' +
@@ -4784,7 +4847,7 @@ function renderDashboardHtml(env) {
                 + (docsChips ? '<div class="rp-docs">' + docsChips + '</div>' : '')
               + '</div>'
               + '<div class="rp-actions">'
-                + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-tip="Open live chat-style monitor for all Crews in ' + esc(rp.slug) + ' (adaptive up to 3 columns) with Barge controls.">💬 Monitor</a>'
+                + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Monitor" data-tip="Open live chat-style monitor for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Monitor</a>'
                 + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
                 + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Revise this Road Project brief / docs via Voice Stand-Up.">✏️ Brief</button>'
                 + '<button type="button" data-rp-new-super="' + esc(rp.slug) + '" data-tip="Assign a Superintendent (Super) to ' + esc(rp.slug) + '.">👷 + Super</button>'
@@ -6540,8 +6603,58 @@ function renderDashboardHtml(env) {
       });
     }
 
+    const monitorModalEl = document.getElementById('monitor-modal');
+    const monitorModalTitleEl = document.getElementById('monitor-modal-title');
+    const monitorModalTabLinkEl = document.getElementById('monitor-modal-tab-link');
+    const monitorModalFrameEl = document.getElementById('monitor-modal-frame');
+    const monitorModalCloseBtn = document.getElementById('monitor-modal-close');
+
+    function openMonitorModal(standaloneUrl, title) {
+      if (!monitorModalEl || !monitorModalFrameEl) return;
+      hideTip();
+      const cleanUrl = String(standaloneUrl || '/monitor');
+      const embedUrl = cleanUrl + (cleanUrl.includes('?') ? '&' : '?') + 'embed=1';
+      if (monitorModalTitleEl) monitorModalTitleEl.textContent = title || '💬 Monitor';
+      if (monitorModalTabLinkEl) monitorModalTabLinkEl.href = cleanUrl;
+      monitorModalFrameEl.src = embedUrl;
+      monitorModalEl.classList.add('open');
+    }
+
+    function closeMonitorModal() {
+      if (!monitorModalEl || !monitorModalEl.classList.contains('open')) return;
+      monitorModalEl.classList.remove('open');
+      if (monitorModalFrameEl) monitorModalFrameEl.src = 'about:blank';
+      loadFleet();
+    }
+
+    if (monitorModalCloseBtn) {
+      monitorModalCloseBtn.addEventListener('click', closeMonitorModal);
+    }
+    if (monitorModalEl) {
+      monitorModalEl.addEventListener('click', (e) => {
+        if (e.target === monitorModalEl) closeMonitorModal();
+      });
+    }
+    document.addEventListener('click', (e) => {
+      const link = e.target && e.target.closest ? e.target.closest('a[data-open-monitor-modal]') : null;
+      if (!link) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+      openMonitorModal(link.getAttribute('href'), link.dataset.modalTitle || link.textContent.trim());
+    });
+    window.addEventListener('message', (e) => {
+      if (e.origin !== window.location.origin || !e.data || typeof e.data !== 'object') return;
+      if (e.data.type === 'close-monitor-modal') {
+        closeMonitorModal();
+      } else if (e.data.type === 'monitor-modal-nav') {
+        if (monitorModalTitleEl && e.data.title) monitorModalTitleEl.textContent = String(e.data.title);
+        if (monitorModalTabLinkEl && e.data.url) monitorModalTabLinkEl.href = String(e.data.url);
+      }
+    });
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (monitorModalEl && monitorModalEl.classList.contains('open')) closeMonitorModal();
         if (docPreviewModal && docPreviewModal.classList.contains('open')) closeDocPreview();
         if (newWorkerModal && newWorkerModal.classList.contains('open')) newWorkerModal.classList.remove('open');
         if (dashNewProjModal && dashNewProjModal.classList.contains('open')) dashNewProjModal.classList.remove('open');
@@ -6847,7 +6960,7 @@ export default {
         status: 200,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
-          ...SECURITY_HEADERS,
+          ...FRAMEABLE_SECURITY_HEADERS,
         },
       });
     }
@@ -6860,7 +6973,7 @@ export default {
         status: 200,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
-          ...SECURITY_HEADERS,
+          ...FRAMEABLE_SECURITY_HEADERS,
         },
       });
     }
@@ -6873,7 +6986,7 @@ export default {
         status: 200,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
-          ...SECURITY_HEADERS,
+          ...FRAMEABLE_SECURITY_HEADERS,
         },
       });
     }
