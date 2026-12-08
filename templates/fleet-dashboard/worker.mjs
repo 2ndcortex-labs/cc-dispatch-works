@@ -252,16 +252,18 @@ async function checkProjectSlugAvailability(env, rawSlug) {
 function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', standupToken = '' }) {
   const domain = cleanDomain(env.CF_DOMAIN) || 'mytunnels.fyi';
   const importUrl = `https://cc-dispatch-works.${domain}/import`;
+  const mcpUrl = `https://cc-dispatch-works.${domain}/mcp/standup`;
   const postUrl = standupToken ? `https://cc-dispatch-works.${domain}/api/standup/ingest/${standupToken}` : '';
   const cleanTitle = String(title || '').trim();
   const cleanNotes = String(notes || '').trim();
 
   const lines = [
     postUrl
-      ? 'Stand up a new Project in CC Dispatch Works using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed). Whenever docs are ready — and anytime I later ask you to revise or update them — POST the created/updated super-docs-bundle (Content-Type: text/markdown, or JSON {"files":[{"path":"northstar.md","content":"..."}]}) directly to STANDUP_POST_URL below (existing docs are automatically preserved with .r1.md/.r2.md revision suffixes). If your runtime cannot send HTTP POST requests, output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.'
+      ? 'Stand up a new Project in CC Dispatch Works using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed). Whenever docs are ready — and anytime I later ask you to revise or update them — call the `post_standup_docs` MCP tool with `standup_token` (or HTTP POST to `STANDUP_POST_URL`) so they are saved directly to this Project (existing docs are automatically preserved with .r1.md/.r2.md revision suffixes). If neither the MCP tool nor outbound HTTP is available, output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.'
       : 'Stand up a new Project in CC Dispatch Works using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed). When I later send "generate bundle", output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.',
     '',
     '- Project slug: ' + projectSlug,
+    ...(standupToken ? ['- STANDUP_TOKEN: ' + standupToken] : []),
     ...(postUrl ? ['- STANDUP_POST_URL: ' + postUrl] : []),
     '- Dispatch import URL (fallback): ' + importUrl,
   ];
@@ -275,12 +277,398 @@ function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', s
     project_slug: projectSlug,
     standupToken,
     postUrl,
+    mcpUrl,
     importUrl,
     plainPrompt,
     geminiPrompt,
     claudeUrl: `https://claude.ai/new?q=${encoded}`,
     chatgptUrl: `https://chatgpt.com/?q=${encoded}`,
   };
+}
+
+async function ingestStandupDocsForSession(env, rawToken, rawText, contentType = 'application/json', { source = 'standup-webhook' } = {}) {
+  if (!env.DB) {
+    const err = new Error('D1 database binding (DB) not configured');
+    err.status = 503;
+    throw err;
+  }
+  const token = String(rawToken || '').trim();
+  const session = await getStandupSession(env.DB, token, { includeRevoked: false });
+  if (!session) {
+    const err = new Error('Forbidden: Invalid or revoked Stand-Up token.');
+    err.status = 403;
+    throw err;
+  }
+
+  const { parsed, rawBundle, title, stageOnly } = normalizeStandupPayloadForProject(
+    rawText,
+    contentType,
+    session.project_slug,
+    { crewSlug: session.crew_slug }
+  );
+  const wantDirect = canWriteSuperDocs(env) && !stageOnly;
+  const targetLabel = parsed.crewSlug
+    ? `project/${session.project_slug}/${parsed.crewSlug}`
+    : `project/${session.project_slug}`;
+
+  if (wantDirect) {
+    const commit = await commitFilesToSuperDocs(env, parsed.files, {
+      message: `super(${targetLabel}): post voice stand-up docs (${parsed.files.length} files, rev #${session.post_count + 1})`,
+      preserveRevisions: true,
+    });
+    let bundle = {
+      id: `direct_${commit.shortSha}`,
+      project_slug: session.project_slug,
+      crew_slug: parsed.crewSlug,
+      status: 'imported',
+      file_count: parsed.files.length,
+      file_paths: parsed.files.map((f) => f.path),
+      warnings: parsed.warnings,
+    };
+    try {
+      const stagedRow = await stageDocBundle(
+        env.DB,
+        {
+          raw_bundle: rawBundle,
+          project_slug: session.project_slug,
+          crew_slug: parsed.crewSlug,
+          title: title || session.title || '',
+          source,
+        },
+        { actor: `standup:${session.project_slug}` }
+      );
+      bundle = await updateStagedDocBundleStatus(env.DB, stagedRow.id, 'imported', {
+        actor: `standup-direct:${commit.shortSha}`,
+      }) || stagedRow;
+    } catch {
+      // Non-fatal: GitHub commit already succeeded
+    }
+    const updatedSession = await recordStandupSessionPost(env.DB, token, { bundleId: commit.shortSha || bundle.id });
+    await markIdeasIncorporatedForProject(env.DB, session.project_slug, commit.shortSha || bundle.id);
+    return {
+      ok: true,
+      mode: 'direct_commit',
+      project_slug: session.project_slug,
+      post_count: updatedSession?.post_count ?? (session.post_count + 1),
+      revisions_archived: commit.revisionsArchived || [],
+      file_paths: parsed.files.map((f) => f.path),
+      warnings: parsed.warnings,
+      commit,
+      bundle,
+    };
+  }
+
+  const bundle = await stageDocBundle(
+    env.DB,
+    {
+      raw_bundle: rawBundle,
+      project_slug: session.project_slug,
+      crew_slug: parsed.crewSlug,
+      title: title || session.title || '',
+      source,
+    },
+    { actor: `standup:${session.project_slug}` }
+  );
+  const updatedSession = await recordStandupSessionPost(env.DB, token, { bundleId: bundle.id });
+  await markIdeasIncorporatedForProject(env.DB, session.project_slug, bundle.id);
+  return {
+    ok: true,
+    mode: 'staged',
+    project_slug: session.project_slug,
+    post_count: updatedSession?.post_count ?? (session.post_count + 1),
+    revisions_archived: [],
+    file_paths: bundle.file_paths,
+    warnings: bundle.warnings,
+    bundle,
+  };
+}
+
+const STANDUP_MCP_CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept, MCP-Protocol-Version, Mcp-Session-Id',
+  'Access-Control-Expose-Headers': 'Mcp-Session-Id',
+};
+
+const STANDUP_MCP_SUPPORTED_VERSIONS = new Set(['2025-06-18', '2025-03-26', '2024-11-05']);
+
+const STANDUP_MCP_TOOL_DEF = {
+  name: 'post_standup_docs',
+  title: 'Post Voice Stand-Up Docs',
+  description:
+    'Save or update CC Dispatch Works Project/Crew documentation files for an active Voice Stand-Up session. ' +
+    'Requires the unique standup_token (su_...) or standup_post_url provided in Turn 1. ' +
+    'Safe to call repeatedly anytime docs are updated — existing files in the project super-docs folder are ' +
+    'automatically preserved with .r1.md, .r2.md revision suffixes while the canonical filename stays current.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      standup_token: {
+        type: 'string',
+        description: 'Unique stand-up session token (su_...) from the Turn 1 kickoff message.',
+      },
+      standup_post_url: {
+        type: 'string',
+        description: 'Optional full STANDUP_POST_URL (https://.../api/standup/ingest/su_...); token is extracted automatically if standup_token is omitted.',
+      },
+      files: {
+        type: 'array',
+        description: 'List of Markdown files to create or update (shorthand paths like "northstar.md", "manifesto.md", "geometry.md", or "crews/<crew>/charter.md" are automatically scoped to the bound project).',
+        items: {
+          type: 'object',
+          properties: {
+            path: { type: 'string', description: 'Relative path inside the project (e.g. "northstar.md" or "projects/<slug>/crews/<crew>/charter.md").' },
+            content: { type: 'string', description: 'Full Markdown content of the file (never include secret values — key names only).' },
+          },
+          required: ['path', 'content'],
+        },
+      },
+      bundle: {
+        type: 'string',
+        description: 'Optional raw super-docs-bundle Markdown string (=== FILE: ... ===) instead of the files array.',
+      },
+      title: {
+        type: 'string',
+        description: 'Optional short summary of this post or revision.',
+      },
+    },
+  },
+  annotations: {
+    title: 'Post Voice Stand-Up Docs',
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+};
+
+function extractStandupTokenFromArgs(args = {}) {
+  const direct = String(args.standup_token || args.standupToken || args.token || '').trim();
+  if (/^su_[a-f0-9]{24,64}$/.test(direct)) return direct;
+  const rawUrl = String(args.standup_post_url || args.standupPostUrl || args.post_url || args.postUrl || direct || '').trim();
+  const m = rawUrl.match(/\b(su_[a-f0-9]{24,64})\b/);
+  return m ? m[1] : '';
+}
+
+async function dispatchStandupMcpMessage(msg, env) {
+  if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
+    return {
+      jsonrpc: '2.0',
+      id: msg && msg.id !== undefined ? msg.id : null,
+      error: { code: -32600, message: 'Invalid JSON-RPC 2.0 request' },
+    };
+  }
+  const isNotification = msg.id === undefined;
+  const method = msg.method;
+  const params = (msg.params && typeof msg.params === 'object') ? msg.params : {};
+
+  if (method === 'notifications/initialized' || method === 'notifications/cancelled' || method.startsWith('notifications/')) {
+    return null;
+  }
+  if (method === 'ping') {
+    return isNotification ? null : { jsonrpc: '2.0', id: msg.id, result: {} };
+  }
+  if (method === 'initialize') {
+    const requested = String(params.protocolVersion || '').trim();
+    const negotiated = STANDUP_MCP_SUPPORTED_VERSIONS.has(requested) ? requested : '2025-03-26';
+    return {
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: {
+        protocolVersion: negotiated,
+        capabilities: {
+          tools: { listChanged: false },
+        },
+        serverInfo: {
+          name: 'cc-dispatch-standup',
+          version: '1.0.0',
+        },
+        instructions:
+          'Call post_standup_docs with the standup_token (su_...) from Turn 1 whenever Project/Crew docs are ready or revised. ' +
+          'Prior docs in the Project folder are preserved automatically as <name>.r1.md, <name>.r2.md, etc.',
+      },
+    };
+  }
+  if (method === 'tools/list') {
+    return {
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: { tools: [STANDUP_MCP_TOOL_DEF] },
+    };
+  }
+  if (method === 'resources/list') {
+    return { jsonrpc: '2.0', id: msg.id, result: { resources: [] } };
+  }
+  if (method === 'prompts/list') {
+    return { jsonrpc: '2.0', id: msg.id, result: { prompts: [] } };
+  }
+  if (method === 'tools/call') {
+    const toolName = String(params.name || '').trim();
+    const args = (params.arguments && typeof params.arguments === 'object') ? params.arguments : {};
+    if (toolName !== 'post_standup_docs') {
+      return {
+        jsonrpc: '2.0',
+        id: msg.id,
+        error: { code: -32602, message: `Unknown tool "${toolName}". Available tool: post_standup_docs` },
+      };
+    }
+    const token = extractStandupTokenFromArgs(args);
+    if (!token) {
+      return {
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: 'Error: Missing or invalid standup_token (expected su_... token from Turn 1).' }],
+        },
+      };
+    }
+    const payloadObj = {};
+    if (Array.isArray(args.files) && args.files.length > 0) {
+      payloadObj.files = args.files;
+    } else if (typeof args.bundle === 'string' && args.bundle.trim()) {
+      payloadObj.bundle = args.bundle;
+    } else if (typeof args.raw_bundle === 'string' && args.raw_bundle.trim()) {
+      payloadObj.bundle = args.raw_bundle;
+    } else {
+      return {
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: 'Error: Provide either "files" (array of {path, content}) or "bundle" (super-docs-bundle string).' }],
+        },
+      };
+    }
+    if (typeof args.title === 'string' && args.title.trim()) payloadObj.title = args.title.trim();
+    if (typeof args.crew_slug === 'string' && args.crew_slug.trim()) payloadObj.crew_slug = args.crew_slug.trim();
+
+    try {
+      const res = await ingestStandupDocsForSession(
+        env,
+        token,
+        JSON.stringify(payloadObj),
+        'application/json',
+        { source: 'standup-mcp' }
+      );
+      const revText = res.revisions_archived.length
+        ? ` Archived previous revision(s): ${res.revisions_archived.join(', ')}.`
+        : '';
+      const warnText = res.warnings.length
+        ? ` Warnings: ${res.warnings.join('; ')}.`
+        : '';
+      const summary =
+        `Saved ${res.file_paths.length} file(s) to project "${res.project_slug}" ` +
+        `(post #${res.post_count}, mode: ${res.mode}). Files: ${res.file_paths.join(', ')}.${revText}${warnText}`;
+      return {
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: {
+          isError: false,
+          content: [{ type: 'text', text: summary }],
+          structuredContent: {
+            ok: true,
+            mode: res.mode,
+            project_slug: res.project_slug,
+            post_count: res.post_count,
+            revisions_archived: res.revisions_archived,
+            file_paths: res.file_paths,
+            warnings: res.warnings,
+            bundle_id: res.bundle?.id || '',
+            commit_sha: res.commit?.shortSha || '',
+          },
+        },
+      };
+    } catch (err) {
+      return {
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }],
+        },
+      };
+    }
+  }
+
+  return isNotification
+    ? null
+    : { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Method not found: ${method}` } };
+}
+
+async function handleStandupMcpRequest(request, env) {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: STANDUP_MCP_CORS_HEADERS });
+  }
+  if (request.method === 'DELETE') {
+    return new Response(null, { status: 204, headers: STANDUP_MCP_CORS_HEADERS });
+  }
+  if (request.method === 'GET') {
+    return new Response(JSON.stringify({ ok: false, error: 'Method Not Allowed: use POST with JSON-RPC 2.0 (stateless StreamableHTTP MCP).' }), {
+      status: 405,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        Allow: 'POST, OPTIONS, DELETE',
+        ...STANDUP_MCP_CORS_HEADERS,
+        ...SECURITY_HEADERS,
+      },
+    });
+  }
+  if (request.method !== 'POST') {
+    return new Response(null, { status: 405, headers: { Allow: 'POST, OPTIONS, DELETE', ...STANDUP_MCP_CORS_HEADERS } });
+  }
+
+  let parsedBody;
+  try {
+    parsedBody = JSON.parse(await request.text());
+  } catch {
+    return new Response(JSON.stringify({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32700, message: 'Parse error: invalid JSON' },
+    }), {
+      status: 400,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        ...STANDUP_MCP_CORS_HEADERS,
+        ...SECURITY_HEADERS,
+      },
+    });
+  }
+
+  if (Array.isArray(parsedBody)) {
+    if (parsedBody.length === 0) {
+      return new Response(JSON.stringify({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: 'Invalid Request: empty batch' },
+      }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...STANDUP_MCP_CORS_HEADERS, ...SECURITY_HEADERS },
+      });
+    }
+    const responses = [];
+    for (const item of parsedBody) {
+      const r = await dispatchStandupMcpMessage(item, env);
+      if (r !== null) responses.push(r);
+    }
+    if (responses.length === 0) {
+      return new Response(null, { status: 202, headers: STANDUP_MCP_CORS_HEADERS });
+    }
+    return new Response(JSON.stringify(responses), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', ...STANDUP_MCP_CORS_HEADERS, ...SECURITY_HEADERS },
+    });
+  }
+
+  const single = await dispatchStandupMcpMessage(parsedBody, env);
+  if (single === null) {
+    return new Response(null, { status: 202, headers: STANDUP_MCP_CORS_HEADERS });
+  }
+  return new Response(JSON.stringify(single), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...STANDUP_MCP_CORS_HEADERS, ...SECURITY_HEADERS },
+  });
 }
 
 async function isValidWorkerBearer(request, env, slug) {
@@ -1521,6 +1909,7 @@ function renderSuggestionBoxHtml(env) {
             <input id="np-post-url" type="text" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:11.5px" />
             <button type="button" id="np-copy-url-btn" class="subtle">Copy URL</button>
           </div>
+          <div style="font-size:11px;color:var(--muted)">One-time Gemini / Claude / ChatGPT MCP URL: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/standup</code> (No auth — calls require the unique token above).</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" id="np-gemini-btn" class="primary">🎙️ Copy &amp; Open Gemini</button>
@@ -2727,6 +3116,7 @@ function renderDashboardHtml(env) {
             <input id="dnp-post-url" type="text" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:11.5px" />
             <button type="button" id="dnp-copy-url-btn">Copy URL</button>
           </div>
+          <div style="font-size:11px;color:var(--muted)">One-time Gemini / Claude / ChatGPT MCP URL: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/standup</code> (No auth — calls require the unique token above).</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" id="dnp-gemini-btn" class="primary">🎙️ Copy &amp; Open Gemini</button>
@@ -4868,101 +5258,30 @@ export default {
       return jsonResponse({ ok: true, service: 'cc-dispatch', d1: Boolean(env.DB), retentionDays: RETENTION_DAYS });
     }
 
+    // Remote StreamableHTTP MCP server for Voice Stand-Up clients (Gemini Connected Apps, Claude, ChatGPT).
+    // Safe behind a path-scoped Cloudflare Access Bypass on /mcp/standup with "No authentication" because
+    // it exposes ONLY the write-only `post_standup_docs` tool, which requires a valid active `su_...`
+    // token in D1 `standup_sessions` and strictly pins writes to `projects/<bound-project>/`.
+    if (url.pathname === '/mcp/standup' || url.pathname === '/mcp/standup/') {
+      return handleStandupMcpRequest(request, env);
+    }
+
     // Per-Stand-Up unique capability URL for posting/reposting docs directly to the bound Project
     // (safe for a path-scoped Cloudflare Access Bypass on /api/standup/ingest/* — ignores CF Access
     // headers and strictly validates the unique token against D1 standup_sessions, pinning all files
     // inside projects/<session.project_slug>/ and preserving prior docs as <stem>.rN.md).
     const standupIngestMatch = url.pathname.match(/^\/api\/standup\/ingest\/([A-Za-z0-9_-]{8,96})$/);
     if (standupIngestMatch && request.method === 'POST') {
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
-      const token = standupIngestMatch[1];
-      const session = await getStandupSession(env.DB, token, { includeRevoked: false });
-      if (!session) {
-        return jsonResponse({ ok: false, error: 'Forbidden: Invalid or revoked Stand-Up ingest URL.' }, 403);
-      }
       try {
         const rawText = await request.text();
-        const { parsed, rawBundle, title, stageOnly } = normalizeStandupPayloadForProject(
+        const result = await ingestStandupDocsForSession(
+          env,
+          standupIngestMatch[1],
           rawText,
           request.headers.get('content-type') || '',
-          session.project_slug,
-          { crewSlug: session.crew_slug }
+          { source: 'standup-webhook' }
         );
-        const wantDirect = canWriteSuperDocs(env) && !stageOnly;
-        const targetLabel = parsed.crewSlug
-          ? `project/${session.project_slug}/${parsed.crewSlug}`
-          : `project/${session.project_slug}`;
-
-        if (wantDirect) {
-          const commit = await commitFilesToSuperDocs(env, parsed.files, {
-            message: `super(${targetLabel}): post voice stand-up docs (${parsed.files.length} files, rev #${session.post_count + 1})`,
-            preserveRevisions: true,
-          });
-          let bundle = {
-            id: `direct_${commit.shortSha}`,
-            project_slug: session.project_slug,
-            crew_slug: parsed.crewSlug,
-            status: 'imported',
-            file_count: parsed.files.length,
-            file_paths: parsed.files.map((f) => f.path),
-            warnings: parsed.warnings,
-          };
-          try {
-            const stagedRow = await stageDocBundle(
-              env.DB,
-              {
-                raw_bundle: rawBundle,
-                project_slug: session.project_slug,
-                crew_slug: parsed.crewSlug,
-                title: title || session.title || '',
-                source: 'standup-webhook',
-              },
-              { actor: `standup:${session.project_slug}` }
-            );
-            bundle = await updateStagedDocBundleStatus(env.DB, stagedRow.id, 'imported', {
-              actor: `standup-direct:${commit.shortSha}`,
-            }) || stagedRow;
-          } catch {
-            // Non-fatal: GitHub commit already succeeded
-          }
-          const updatedSession = await recordStandupSessionPost(env.DB, token, { bundleId: commit.shortSha || bundle.id });
-          await markIdeasIncorporatedForProject(env.DB, session.project_slug, commit.shortSha || bundle.id);
-          return jsonResponse({
-            ok: true,
-            mode: 'direct_commit',
-            project_slug: session.project_slug,
-            post_count: updatedSession?.post_count ?? (session.post_count + 1),
-            revisions_archived: commit.revisionsArchived || [],
-            file_paths: parsed.files.map((f) => f.path),
-            warnings: parsed.warnings,
-            commit,
-            bundle,
-          }, 201);
-        }
-
-        const bundle = await stageDocBundle(
-          env.DB,
-          {
-            raw_bundle: rawBundle,
-            project_slug: session.project_slug,
-            crew_slug: parsed.crewSlug,
-            title: title || session.title || '',
-            source: 'standup-webhook',
-          },
-          { actor: `standup:${session.project_slug}` }
-        );
-        const updatedSession = await recordStandupSessionPost(env.DB, token, { bundleId: bundle.id });
-        await markIdeasIncorporatedForProject(env.DB, session.project_slug, bundle.id);
-        return jsonResponse({
-          ok: true,
-          mode: 'staged',
-          project_slug: session.project_slug,
-          post_count: updatedSession?.post_count ?? (session.post_count + 1),
-          revisions_archived: [],
-          file_paths: bundle.file_paths,
-          warnings: bundle.warnings,
-          bundle,
-        }, 201);
+        return jsonResponse(result, 201);
       } catch (err) {
         const status = err && typeof err.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 400;
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);

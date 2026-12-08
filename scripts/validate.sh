@@ -4114,6 +4114,7 @@ echo "Suggestion Box & Route-to-Work-Order tests passed!"
 echo "34. Testing Per-Stand-Up Unique Ingest Endpoint (/api/standup/ingest/:token) & .rN.md Document Revisioning..."
 for vs_doc in templates/super-runtime/voice-standup/README.md templates/super-runtime/voice-standup/SKILL.md; do
   grep -Fq "STANDUP_POST_URL" "${vs_doc}" || { echo "ERROR: ${vs_doc} missing STANDUP_POST_URL instructions" >&2; exit 1; }
+  grep -Fq "post_standup_docs" "${vs_doc}" || { echo "ERROR: ${vs_doc} missing post_standup_docs MCP tool docs" >&2; exit 1; }
   grep -Fq ".r1.md" "${vs_doc}" || { echo "ERROR: ${vs_doc} missing revision archiving docs" >&2; exit 1; }
 done
 node --input-type=module << 'NODE_EOF'
@@ -4352,6 +4353,120 @@ try {
 } finally {
   globalThis.fetch = origFetch;
 }
+
+// 9. Test StreamableHTTP remote MCP endpoint (/mcp/standup) end-to-end
+const mcpUrl = 'https://cc-dispatch-works.mytunnels.fyi/mcp/standup';
+const rOpt = await worker.fetch(new Request(mcpUrl, { method: 'OPTIONS' }), env);
+assert.equal(rOpt.status, 204);
+assert.equal(rOpt.headers.get('access-control-allow-origin'), '*');
+
+const rGetMcp = await worker.fetch(new Request(mcpUrl, { method: 'GET' }), env);
+assert.equal(rGetMcp.status, 405);
+
+const mcpCall = async (rpc) => {
+  const res = await worker.fetch(new Request(mcpUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    body: JSON.stringify(rpc),
+  }), env);
+  return { status: res.status, json: res.status === 202 ? null : await res.json() };
+};
+
+const rInit = await mcpCall({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'gemini', version: '1.0' } } });
+assert.equal(rInit.status, 200);
+assert.equal(rInit.json.result.protocolVersion, '2025-03-26');
+assert.equal(rInit.json.result.serverInfo.name, 'cc-dispatch-standup');
+
+const rNotif = await mcpCall({ jsonrpc: '2.0', method: 'notifications/initialized' });
+assert.equal(rNotif.status, 202);
+
+const rTools = await mcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+assert.equal(rTools.status, 200);
+assert.equal(rTools.json.result.tools.length, 1);
+assert.equal(rTools.json.result.tools[0].name, 'post_standup_docs');
+
+// Mint a dedicated stand-up session for MCP testing
+const rMcpLaunch = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/launch', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ project_slug: 'mcp-standup-proj', title: 'MCP Stand-Up' }),
+}), env);
+assert.equal(rMcpLaunch.status, 201);
+const mcpLaunch = await rMcpLaunch.json();
+assert.equal(mcpLaunch.mcpUrl, mcpUrl);
+assert.ok(mcpLaunch.geminiPrompt.includes(mcpLaunch.standupToken));
+
+// Reject unknown token via MCP tool
+const rMcpBadTok = await mcpCall({
+  jsonrpc: '2.0',
+  id: 3,
+  method: 'tools/call',
+  params: { name: 'post_standup_docs', arguments: { standup_token: 'su_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', files: [{ path: 'northstar.md', content: '# Nope' }] } },
+});
+assert.equal(rMcpBadTok.status, 200);
+assert.equal(rMcpBadTok.json.result.isError, true);
+
+// Reject cross-project path via MCP tool
+const rMcpCross = await mcpCall({
+  jsonrpc: '2.0',
+  id: 4,
+  method: 'tools/call',
+  params: { name: 'post_standup_docs', arguments: { standup_token: mcpLaunch.standupToken, files: [{ path: 'projects/wrong/northstar.md', content: '# Hijack' }] } },
+});
+assert.equal(rMcpCross.status, 200);
+assert.equal(rMcpCross.json.result.isError, true);
+
+// Valid post #1 using standup_token + files array
+const rMcpOk1 = await mcpCall({
+  jsonrpc: '2.0',
+  id: 5,
+  method: 'tools/call',
+  params: {
+    name: 'post_standup_docs',
+    arguments: {
+      standup_token: mcpLaunch.standupToken,
+      files: [{ path: 'northstar.md', content: '# MCP Project v1' }],
+    },
+  },
+});
+assert.equal(rMcpOk1.status, 200);
+assert.equal(rMcpOk1.json.result.isError, false);
+assert.equal(rMcpOk1.json.result.structuredContent.project_slug, 'mcp-standup-proj');
+assert.equal(rMcpOk1.json.result.structuredContent.post_count, 1);
+
+// Valid repost #2 using standup_post_url + bundle string
+const rMcpOk2 = await mcpCall({
+  jsonrpc: '2.0',
+  id: 6,
+  method: 'tools/call',
+  params: {
+    name: 'post_standup_docs',
+    arguments: {
+      standup_post_url: mcpLaunch.postUrl,
+      bundle: '=== FILE: northstar.md ===\n# MCP Project v2\n',
+    },
+  },
+});
+assert.equal(rMcpOk2.status, 200);
+assert.equal(rMcpOk2.json.result.isError, false);
+assert.equal(rMcpOk2.json.result.structuredContent.post_count, 2);
+
+// Revoke token -> subsequent MCP call returns isError: true
+await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/standup/sessions/${mcpLaunch.standupToken}/revoke`, {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}` },
+}), env);
+const rMcpAfterRevoke = await mcpCall({
+  jsonrpc: '2.0',
+  id: 7,
+  method: 'tools/call',
+  params: {
+    name: 'post_standup_docs',
+    arguments: { standup_token: mcpLaunch.standupToken, files: [{ path: 'northstar.md', content: '# Blocked' }] },
+  },
+});
+assert.equal(rMcpAfterRevoke.status, 200);
+assert.equal(rMcpAfterRevoke.json.result.isError, true);
 NODE_EOF
 echo "Per-Stand-Up Unique Ingest Endpoint & Document Revisioning tests passed!"
 

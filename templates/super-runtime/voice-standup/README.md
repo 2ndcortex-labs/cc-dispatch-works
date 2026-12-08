@@ -1,33 +1,39 @@
 # Voice Stand-Up
 
-Phone-first voice interviewer for standing up a new Project or Crew (desktop works too).
+Voice-first (or typed) interviewer for standing up a new Project or Crew — launched straight from CC Dispatch Works on phone or desktop.
 
 ## Setup (Once)
 
-### Gemini (Skill)
+### 1. Add the Voice Stand-Up Skill
 
-1. Open the shared **Voice Stand-Up** skill: https://gemini.google.com/customize/skills/d/1Foz1D5p7MKKAHm4hfWz30ZephvDsHOUS?usp=sharing (sign in to your Google account if prompted) and add it to your Skills.
-2. Open a Gemini chat on your phone (or desktop), invoke `/voice-standup` (or `@voice-standup`), and start **Gemini Live** voice mode.
+- **Gemini (Recommended):**
+  1. Open the shared **Voice Stand-Up** skill: https://gemini.google.com/customize/skills/d/1Foz1D5p7MKKAHm4hfWz30ZephvDsHOUS?usp=sharing (sign in to your Google account if prompted) and add it to your Skills.
+- **ChatGPT (Custom GPT):**
+  1. Open [chatgpt.com](https://chatgpt.com) → **Explore GPTs → Create → Configure**, name it **Voice Stand-Up**, and paste the **Instructions if not using Gemini skill** block below (replacing `<your-domain>` on line 1). Set access to **Only me**.
+- **Claude (Project):**
+  1. Open [claude.ai](https://claude.ai) → **Projects → New Project**, name it **Voice Stand-Up**, and paste the **Instructions if not using Gemini skill** block below into **Project instructions** (replacing `<your-domain>` on line 1).
 
-### ChatGPT (Custom GPT)
+### 2. Optional: Connect Remote MCP for Live Auto-Post & Repost (Phone + Desktop)
 
-1. Open [chatgpt.com](https://chatgpt.com) and go to **Explore GPTs → Create → Configure**.
-2. Name it **Voice Stand-Up**.
-3. Click **Copy** on the **Instructions if not using Gemini skill** block below and paste it into **Instructions**.
-4. On line 1 of the pasted instructions, replace `<your-domain>` with your Works domain, then click **Create** (set access to **Only me**).
+CC Dispatch Works exposes a write-only StreamableHTTP MCP server at:
 
-### Claude (Project)
+`https://cc-dispatch-works.<your-domain>/mcp/standup`
 
-1. Open [claude.ai](https://claude.ai) and go to **Projects → New Project**.
-2. Name it **Voice Stand-Up**.
-3. Open **Set project instructions**, click **Copy** on the **Instructions if not using Gemini skill** block below, and paste it in.
-4. On line 1 of the pasted instructions, replace `<your-domain>` with your Works domain, then click **Save**.
+- **Cloudflare Access (Works Admin, once):** Add a path-scoped **Bypass** rule on `cc-dispatch-works.<your-domain>/mcp/standup` (and `/api/standup/ingest/*` for direct HTTP webhooks). No data is exposed — every call requires the unique 128-bit `su_...` token minted for that stand-up and is strictly pinned to its Project in SQLite.
+- **Gemini (`gemini.google.com` → Settings → Connected Apps → Add a custom app):** Paste `https://cc-dispatch-works.<your-domain>/mcp/standup`, choose **No authentication**, and save. (Works on both desktop and phone once added.)
+- **Claude / ChatGPT:** Add the same StreamableHTTP MCP URL (`No authentication`).
 
-## Use
+## Use (Launch from CC Dispatch Works)
 
-1. Start **Voice Stand-Up** on your phone (or desktop) and enter voice mode.
-2. Answer one question at a time until the recap is locked in.
-3. End voice mode, send `generate bundle <your-domain>`, tap **Copy**, tap the link below the block, tap **Paste**, and tap **Save**.
+1. Open **CC Dispatch Works** (`https://cc-dispatch-works.<your-domain>`) and click **`+ New Project`** on the Dashboard — or choose **`＋ New Project…`** on any idea in the **Suggestion Box** (`/suggestion-box`).
+2. Enter an unused project slug (live-checked automatically) plus your seed idea/notes, then click **Prepare Stand-Up Interview**. Dispatch mints a unique `STANDUP_TOKEN` / `STANDUP_POST_URL` scoped strictly to that Project.
+3. Launch your preferred client with the idea and unique token pre-loaded:
+   - **🎙️ Copy & Open Gemini:** Copies `/voice-standup` + your seed idea + `STANDUP_TOKEN` and opens Gemini. Paste and send as Turn 1 (if Gemini doesn't auto-attach the Skill chip on paste, type `/` → pick **`voice-standup`** → paste), then tap **Gemini Live** to talk hands-free.
+   - **Open in Claude ↗** / **Open in ChatGPT ↗:** Opens with the full kickoff prompt pre-filled in the composer.
+4. Answer one short question at a time until the recap is locked in.
+5. **Save & revise anytime:**
+   - **With `/mcp/standup` connected:** Ask to *"post the docs"* (and anytime later, *"update the charter and repost"*). The `post_standup_docs` tool saves directly to `projects/<slug>/` and automatically archives any superseded doc as `<name>.r1.md`, `<name>.r2.md`, etc.
+   - **Without MCP (fallback):** End voice mode, send `generate bundle`, tap **Copy**, tap the `/import` link below the block, tap **Paste**, and tap **Save** (re-imports also retain `.r1.md` / `.r2.md` revisions automatically).
 
 ## Instructions if not using Gemini skill
 
@@ -119,8 +125,8 @@ Once all requested stages are locked in:
 1. Give a **crisp 20–30 second spoken recap** of the key decisions, planes/crew types, and stacks.
 2. Ask if anything needs a quick tweak.
 3. Once confirmed, say clearly:
-   - If the Operator provided a unique `STANDUP_POST_URL` AND your runtime can make outbound HTTP `POST` requests:
-     - Offer to post the docs right now (or post immediately once they say *"post it"* / *"save"* / *"generate bundle"*), and remind them in one sentence that they can ask to revise any doc later and you'll repost it automatically while preserving prior revisions.
+   - If the Operator provided a `STANDUP_TOKEN` / `STANDUP_POST_URL` AND you have the `post_standup_docs` MCP tool (or an HTTP `POST` tool):
+     - Offer to save/post the docs right now (or call `post_standup_docs` immediately once they say *"post it"* / *"save"* / *"generate bundle"*), and remind them in one sentence that they can ask to revise any doc later and you'll repost it automatically while preserving prior `.r1.md` / `.r2.md` revisions.
    - Else if `DISPATCH_IMPORT_URL` still contains `<your-domain>`:
      *"We're locked in. End voice mode whenever you're ready, switch to this text chat, and send generate bundle followed by your Works domain — that's the base domain from your CC Dispatch Works dashboard URL — or just send generate bundle and paste it into your Dispatch import page."*
    - Otherwise:
@@ -128,19 +134,20 @@ Once all requested stages are locked in:
 
 ---
 
-## MODE 2 — BUNDLE OUTPUT & DIRECT POST MODE
+## MODE 2 — BUNDLE OUTPUT, MCP TOOL, & DIRECT POST MODE
 
-Triggered when the Operator asks to **save/post the docs** (`post docs`, `save docs`, `update docs`, `repost`) OR types **`generate bundle`**, **`generate bundle <domain>`**, **`print docs`**, **`output bundle`**, or equivalent in text chat — both on initial wrap-up **and any time later in the conversation when a doc is revised**.
+Triggered when the Operator asks to **save/post the docs** (`post docs`, `save docs`, `update docs`, `repost`) OR types **`generate bundle`**, **`generate bundle <domain>`**, **`print docs`**, **`output bundle`**, or equivalent — both on initial wrap-up **and any time later in the conversation when a doc is revised**.
 
-### Direct POST to `STANDUP_POST_URL` (Preferred Whenever Provided & Supported)
-If a unique `STANDUP_POST_URL` (`https://cc-dispatch-works.<domain>/api/standup/ingest/<token>`) was provided in the kickoff message and your runtime has an HTTP `POST` tool:
-1. **You can POST immediately when the docs are ready — and repost to the exact same `STANDUP_POST_URL` anytime any doc is edited or updated later in the session.**
-2. Send an HTTP `POST` directly to `STANDUP_POST_URL` (no extra auth headers needed — the unique URL token is bound strictly to this Project in SQLite):
-   - Either `Content-Type: text/markdown` with the raw `super-docs-bundle` text (same format as below), **OR**
-   - `Content-Type: application/json` with `{"files":[{"path":"projects/<project>/northstar.md","content":"..."}]}` (only the created or updated files are required; unchanged files don't need to be re-sent, and shorthand paths like `"northstar.md"` or `"crews/<crew>/charter.md"` are automatically scoped to this Project).
-3. **Automatic Revision Retention:** Every time a doc is reposted with new content, the receiving endpoint/script automatically preserves the previous version in the Project's `super-docs` folder with a revision suffix (`northstar.r1.md`, `northstar.r2.md`, etc.) while keeping the canonical filename at the newest version.
-4. Reply concisely with the HTTP result: which file paths were saved, the `post_count`, and any `revisions_archived` paths returned by the server.
-5. If the HTTP `POST` fails or your runtime cannot make outbound HTTP requests, seamlessly fall back to the **1-Tap Bundle Output Rules** below so the Operator never gets stuck.
+### Direct Post via `post_standup_docs` MCP Tool or `STANDUP_POST_URL` (Preferred Whenever Available)
+If a unique `STANDUP_TOKEN` (`su_...`) or `STANDUP_POST_URL` (`https://cc-dispatch-works.<domain>/api/standup/ingest/<token>`) was provided in Turn 1:
+1. **You can post immediately when docs are ready — and repost anytime any doc is edited or updated later in the session.**
+2. **If the `post_standup_docs` MCP tool is connected** (via Gemini Connected Apps, Claude MCP, or ChatGPT MCP at `/mcp/standup`):
+   - Call `post_standup_docs` with `standup_token` (or `standup_post_url`) and `files: [{"path": "northstar.md", "content": "..."}, ...]` (or `bundle`). Only created or modified files are required; shorthand paths like `"northstar.md"` or `"crews/<crew>/charter.md"` are automatically pinned to this Project.
+3. **Else if your runtime has an outbound HTTP `POST` tool:**
+   - Send an HTTP `POST` directly to `STANDUP_POST_URL` (no extra auth headers needed — the unique URL token is bound strictly to this Project in SQLite) with either `Content-Type: text/markdown` (raw `super-docs-bundle`) or `Content-Type: application/json` (`{"files":[{"path":"northstar.md","content":"..."}]}`).
+4. **Automatic Revision Retention:** Every time a doc is reposted with new content, the receiving endpoint/script automatically preserves the previous version in the Project's `super-docs` folder with a revision suffix (`northstar.r1.md`, `northstar.r2.md`, etc.) while keeping the canonical filename at the newest version.
+5. Reply concisely with the result: which file paths were saved, the `post_count`, and any `revisions_archived` paths returned by the server.
+6. If neither the MCP tool nor outbound HTTP `POST` is available (or if the call fails), seamlessly fall back to the **1-Tap Bundle Output Rules** below so the Operator never gets stuck.
 
 ### Output Rules (CRITICAL FOR 1-TAP PHONE COPY — Fallback / Manual `/import`)
 1. Output **ONLY ONE single fenced `markdown` code block** — **ZERO prose before it**, so the Operator can copy the entire bundle in one thumb tap.
