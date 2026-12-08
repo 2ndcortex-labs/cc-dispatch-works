@@ -13,21 +13,29 @@
  */
 
 import {
+  AUTO_CHAT_DURATION_MINUTES,
+  DEFAULT_CHAT_MODE,
   RETENTION_DAYS,
   assignCrewToRoadProject,
   claimNextWorkOrder,
   clearExternalWaitById,
+  createCrewSuperAdvice,
   createIdea,
   createStandupSession,
   createWorkOrder,
+  dismissCrewSuperAdvice,
   findExistingProjectSlugUsage,
+  getCrewChatMode,
+  getCrewChatModeMap,
   getCrewProjectMap,
   getFleetExternalWaitsSummary,
+  getFleetOpenAdviceMap,
   getFleetOrderbookSummary,
   getIdeasInboxCount,
   getRoadProject,
   getStagedDocBundle,
   getStandupSession,
+  listCrewSuperAdvice,
   listExternalWaits,
   listIdeas,
   listKnownProjectSlugs,
@@ -46,6 +54,7 @@ import {
   revokeStandupSession,
   routeIdeaToNewProject,
   routeIdeaToWorkOrder,
+  setCrewChatMode,
   stageDocBundle,
   updateIdea,
   updateProjectSuperStatus,
@@ -1111,7 +1120,7 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       entries: { total: 0, byKind: {} },
       retentionDays: RETENTION_DAYS,
     };
-    const [tunnels, hubSummary, waitsSummary, pendingBundles, rwUsage, docsSummary, crewProjectMap] = await Promise.all([
+    const [tunnels, hubSummary, waitsSummary, pendingBundles, rwUsage, docsSummary, crewProjectMap, chatModeMap, openAdviceMap] = await Promise.all([
       listWorkerTunnels(env),
       hub.available ? hub.getSummary().catch(() => emptyHubSummary) : Promise.resolve(emptyHubSummary),
       env.DB ? getFleetExternalWaitsSummary(env.DB).catch(() => ({ byWorker: new Map(), totalOpen: 0 })) : Promise.resolve({ byWorker: new Map(), totalOpen: 0 }),
@@ -1121,6 +1130,8 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
         : Promise.resolve({ enabled: false, error: '', bySlug: {} }),
       listFleetWorkerDocs(env, { forceFresh }).catch((err) => ({ enabled: false, needsToken: false, repo: '', bySlug: {}, error: err instanceof Error ? err.message : String(err) })),
       env.DB ? getCrewProjectMap(env.DB).catch(() => ({})) : Promise.resolve({}),
+      env.DB ? getCrewChatModeMap(env.DB).catch(() => ({})) : Promise.resolve({}),
+      env.DB ? getFleetOpenAdviceMap(env.DB).catch(() => ({})) : Promise.resolve({}),
     ]);
     const obSummary = hubSummary.orderbook || emptyHubSummary.orderbook;
     const ideasInboxCount = Number(hubSummary.ideasInboxCount || 0);
@@ -1160,7 +1171,45 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
         rootDir,
         files: slugFiles,
       };
-      return { ...w, projectSlug, planeName: mappedCrew?.plane_name || '', orderbook: ob, externalWaits, staleOrder, railway, docs };
+      let chatMode = chatModeMap[w.slug] || {
+        workerSlug: w.slug,
+        mode: DEFAULT_CHAT_MODE,
+        storedMode: DEFAULT_CHAT_MODE,
+        expired: false,
+        autoExpiresAt: '',
+        autoRemainingSec: 0,
+        autoAcknowledgedAt: '',
+        autoAcknowledgedBy: '',
+        updatedAt: '',
+        updatedBy: '',
+      };
+      // Enforce 1-hour Auto Chat expiry fail-closed on poll: revert to Advised Chat & pause Super on container
+      if (chatMode.expired && env.DB) {
+        try {
+          chatMode = await setCrewChatMode(env.DB, w.slug, { mode: DEFAULT_CHAT_MODE, actor: 'auto-timer-expired' });
+        } catch {}
+        if (w.online && !w.orchestrationPaused && env.MCP_BASE_SECRET && domain) {
+          try {
+            const wTok = await deriveWorkerToken(env.MCP_BASE_SECRET, w.slug);
+            await fetchJsonWithTimeout(
+              `https://${w.slug}.${domain}/orchestration/pause`,
+              {
+                'CF-Access-Client-Id': env.CF_ACCESS_CLIENT_ID || '',
+                'CF-Access-Client-Secret': env.CF_ACCESS_CLIENT_SECRET || '',
+                Authorization: `Bearer ${wTok}`,
+                'Content-Type': 'application/json',
+              },
+              'POST',
+              JSON.stringify({ source: 'auto-chat-expired', reason: 'auto-chat-expired' }),
+              4000
+            );
+            w.orchestrationPaused = true;
+            w.pausedReason = 'auto-chat-expired';
+          } catch {}
+        }
+      }
+      const superAdvice = Array.isArray(openAdviceMap[w.slug]) ? openAdviceMap[w.slug] : [];
+      return { ...w, projectSlug, planeName: mappedCrew?.plane_name || '', orderbook: ob, externalWaits, staleOrder, railway, docs, chatMode, superAdvice };
     }));
     workers.sort((a, b) => {
       const ra = workerUrgencyRank(a);
@@ -1365,6 +1414,14 @@ export async function handleWorkerAction(request, env, slug, action) {
       ok: false,
       error: res.data?.error || `Worker '${slug}' returned HTTP ${res.status}`,
     }, res.status || 502);
+  }
+  if (action === 'pause' && env.DB) {
+    try {
+      const currentMode = await getCrewChatMode(env.DB, slug);
+      if (currentMode.storedMode === 'auto' || currentMode.mode === 'auto') {
+        await setCrewChatMode(env.DB, slug, { mode: DEFAULT_CHAT_MODE, actor: 'human-barge' });
+      }
+    } catch {}
   }
   return jsonResponse({ ok: true, ...res.data });
 }
@@ -4576,9 +4633,16 @@ function renderDashboardHtml(env) {
               ? '<span class="pill" data-tip="Crew Type: Utility (bare empty /workspace; plain Claude Code).">🔧 Utility</span>'
               : '<span class="pill" data-tip="Crew Type: Roadwork (Corhub framework in /workspace/corhub/nexus).">🚧 Roadwork</span>')
           : '';
+        const cm = w.chatMode || { mode: 'advised', autoRemainingSec: 0 };
+        const chatModeBadgeHtml = cm.mode === 'auto'
+          ? '<span class="badge warn" data-tip="Auto Chat active (1-hour Operator-acknowledged Super orchestration). Automatically reverts to Advised Chat on expiry or Barge.">⚡ Auto' + (cm.autoRemainingSec > 0 ? ' · ' + Math.max(1, Math.ceil(cm.autoRemainingSec / 60)) + 'm' : '') + '</span>'
+          : (cm.mode === 'chat'
+              ? '<span class="badge muted" data-tip="Chat mode: Operator-to-Crew only (Super paused).">💬 Chat Mode</span>'
+              : '<span class="badge blue" data-tip="Advised Chat mode: Super posts judgement calls & suggested prompts for you to review and copy (Super cannot auto-send).">🧭 Advised' + (Array.isArray(w.superAdvice) && w.superAdvice.length > 0 ? ' (' + w.superAdvice.length + ')' : '') + '</span>');
         const modeStripHtml =
           '<div class="mode-strip">' +
             statusBadgeHtml +
+            chatModeBadgeHtml +
             flavorBadgeHtml +
             '<span class="badge ' + esc(modeInfo.cls) + '" data-tip="' + esc(modeInfo.tip) + '">' + esc(modeInfo.text) + '</span>' +
             (w.fullStatusAvailable ? '<span class="badge ' + esc(ccPermInfo.cls) + '" data-tip="' + esc(ccPermInfo.tip) + '">' + esc(ccPermInfo.text) + '</span>' : '') +
@@ -7948,6 +8012,142 @@ export default {
       });
       if (!cleared) return jsonResponse({ ok: false, error: 'External wait not found' }, 404);
       return jsonResponse({ ok: true, wait: cleared }, 200);
+    }
+
+    const workerChatModeMatch = url.pathname.match(/^\/api\/workers\/([a-z0-9][a-z0-9-]{0,62})\/chat-mode$/);
+    if (workerChatModeMatch && request.method === 'GET') {
+      const slug = workerChatModeMatch[1];
+      const auth = await authorizeWorkerOrAdmin(request, env, slug, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      let chatMode = await getCrewChatMode(env.DB, slug);
+      if (chatMode.expired) {
+        chatMode = await setCrewChatMode(env.DB, slug, { mode: DEFAULT_CHAT_MODE, actor: 'auto-timer-expired' });
+        const domain = cleanDomain(env.CF_DOMAIN);
+        if (env.MCP_BASE_SECRET && domain) {
+          try {
+            const wTok = await deriveWorkerToken(env.MCP_BASE_SECRET, slug);
+            await fetchJsonWithTimeout(
+              `https://${slug}.${domain}/orchestration/pause`,
+              {
+                'CF-Access-Client-Id': env.CF_ACCESS_CLIENT_ID || '',
+                'CF-Access-Client-Secret': env.CF_ACCESS_CLIENT_SECRET || '',
+                Authorization: `Bearer ${wTok}`,
+                'Content-Type': 'application/json',
+              },
+              'POST',
+              JSON.stringify({ source: 'auto-chat-expired', reason: 'auto-chat-expired' }),
+              4000
+            );
+          } catch {}
+        }
+      }
+      const superAdvice = await listCrewSuperAdvice(env.DB, { workerSlug: slug, status: 'open', limit: 15 });
+      return jsonResponse({ ok: true, worker_slug: slug, chatMode, superAdvice });
+    }
+
+    if (workerChatModeMatch && request.method === 'POST') {
+      const slug = workerChatModeMatch[1];
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      let body = {};
+      try {
+        body = await parseJsonRequest(request);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : 'Invalid JSON body' }, 400);
+      }
+      let chatMode;
+      try {
+        chatMode = await setCrewChatMode(env.DB, slug, {
+          mode: body.mode,
+          acknowledged: Boolean(body.acknowledged),
+          durationMinutes: Number(body.durationMinutes || body.duration_minutes || AUTO_CHAT_DURATION_MINUTES),
+          actor: auth.actor || 'operator',
+        });
+      } catch (err) {
+        const status = err && typeof err.status === 'number' ? err.status : 400;
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
+      }
+
+      // Sync container orchestration lock (best-effort if container is unreachable/offline)
+      let workerSynced = false;
+      let workerWarning = '';
+      const domain = cleanDomain(env.CF_DOMAIN);
+      if (env.MCP_BASE_SECRET && domain) {
+        try {
+          const wTok = await deriveWorkerToken(env.MCP_BASE_SECRET, slug);
+          const isAuto = chatMode.mode === 'auto';
+          const endpoint = isAuto
+            ? `https://${slug}.${domain}/orchestration/resume`
+            : `https://${slug}.${domain}/orchestration/pause`;
+          const payload = isAuto
+            ? { source: 'auto-chat-mode', autoExpiresAt: chatMode.autoExpiresAt }
+            : { source: `chat-mode-${chatMode.mode}`, reason: chatMode.mode === 'advised' ? 'advised-chat' : 'chat-only' };
+          const wRes = await fetchJsonWithTimeout(
+            endpoint,
+            {
+              'CF-Access-Client-Id': env.CF_ACCESS_CLIENT_ID || '',
+              'CF-Access-Client-Secret': env.CF_ACCESS_CLIENT_SECRET || '',
+              Authorization: `Bearer ${wTok}`,
+              'Content-Type': 'application/json',
+            },
+            'POST',
+            JSON.stringify(payload),
+            5000
+          );
+          if (wRes.ok) {
+            workerSynced = true;
+          } else {
+            workerWarning = wRes.data?.error || `Worker '${slug}' returned HTTP ${wRes.status}`;
+          }
+        } catch (err) {
+          workerWarning = err instanceof Error ? err.message : String(err);
+        }
+      }
+      return jsonResponse({ ok: true, worker_slug: slug, chatMode, workerSynced, workerWarning });
+    }
+
+    const workerAdviceDismissMatch = url.pathname.match(/^\/api\/workers\/([a-z0-9][a-z0-9-]{0,62})\/advice\/([A-Za-z0-9_-]{4,64})\/dismiss$/);
+    if (workerAdviceDismissMatch && request.method === 'POST') {
+      const slug = workerAdviceDismissMatch[1];
+      const adviceId = workerAdviceDismissMatch[2];
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const updated = await dismissCrewSuperAdvice(env.DB, slug, adviceId);
+      if (!updated) return jsonResponse({ ok: false, error: 'Advice item not found' }, 404);
+      return jsonResponse({ ok: true, advice: updated });
+    }
+
+    const workerAdviceMatch = url.pathname.match(/^\/api\/workers\/([a-z0-9][a-z0-9-]{0,62})\/advice$/);
+    if (workerAdviceMatch && request.method === 'GET') {
+      const slug = workerAdviceMatch[1];
+      const auth = await authorizeWorkerOrAdmin(request, env, slug, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const status = url.searchParams.get('status') || 'open';
+      const limit = url.searchParams.get('limit') || '15';
+      const advice = await listCrewSuperAdvice(env.DB, { workerSlug: slug, status, limit });
+      return jsonResponse({ ok: true, worker_slug: slug, count: advice.length, advice });
+    }
+
+    if (workerAdviceMatch && request.method === 'POST') {
+      const slug = workerAdviceMatch[1];
+      const auth = await authorizeWorkerOrAdmin(request, env, slug, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const advice = await createCrewSuperAdvice(env.DB, slug, {
+          judgement: body.judgement || body.judgment || body.summary || '',
+          suggestedPrompt: body.suggested_prompt || body.suggestedPrompt || body.prompt || '',
+          author: body.author || auth.actor || 'super',
+        });
+        return jsonResponse({ ok: true, advice }, 201);
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
+      }
     }
 
     const actionMatch = url.pathname.match(/^\/api\/workers\/([a-z0-9][a-z0-9-]{0,62})\/(pause|resume|feedback-reply|policy|prompt)$/);

@@ -1827,3 +1827,214 @@ export function normalizeStandupPayloadForProject(rawText, contentType, projectS
     stageOnly,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Crew Chat Modes (chat | advised | auto) & Super Advice Cards
+// ---------------------------------------------------------------------------
+
+export const VALID_CHAT_MODES = new Set(['chat', 'advised', 'auto']);
+export const DEFAULT_CHAT_MODE = 'advised';
+export const AUTO_CHAT_DURATION_MINUTES = 60;
+
+function formatChatModeRow(workerSlug, row, nowMs = Date.now()) {
+  const slug = String(workerSlug || '').trim().toLowerCase();
+  const rawMode = row && VALID_CHAT_MODES.has(row.mode) ? row.mode : DEFAULT_CHAT_MODE;
+  const rawExpires = row?.auto_expires_at || '';
+  const expMs = rawExpires ? Date.parse(rawExpires) : 0;
+  const expired = rawMode === 'auto' && (!Number.isFinite(expMs) || expMs <= nowMs);
+  const effectiveMode = expired ? DEFAULT_CHAT_MODE : rawMode;
+  const autoRemainingSec = effectiveMode === 'auto' && Number.isFinite(expMs) && expMs > nowMs
+    ? Math.max(0, Math.floor((expMs - nowMs) / 1000))
+    : 0;
+  return {
+    workerSlug: slug,
+    mode: effectiveMode,
+    storedMode: rawMode,
+    expired,
+    autoExpiresAt: effectiveMode === 'auto' ? rawExpires : '',
+    autoRemainingSec,
+    autoAcknowledgedAt: row?.auto_acknowledged_at || '',
+    autoAcknowledgedBy: row?.auto_acknowledged_by || '',
+    updatedAt: row?.updated_at || '',
+    updatedBy: row?.updated_by || '',
+  };
+}
+
+export async function getCrewChatMode(db, workerSlug, nowMs = Date.now()) {
+  const slug = String(workerSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(slug)) {
+    throw new Error('Invalid worker_slug');
+  }
+  try {
+    const row = await db.prepare('SELECT * FROM crew_chat_modes WHERE worker_slug = ? LIMIT 1')
+      .bind(slug)
+      .first();
+    return formatChatModeRow(slug, row, nowMs);
+  } catch {
+    return formatChatModeRow(slug, null, nowMs);
+  }
+}
+
+export async function getCrewChatModeMap(db, nowMs = Date.now()) {
+  const map = {};
+  try {
+    const res = await db.prepare('SELECT * FROM crew_chat_modes').all();
+    for (const row of (res.results || [])) {
+      const slug = String(row.worker_slug || '').trim().toLowerCase();
+      if (!slug) continue;
+      map[slug] = formatChatModeRow(slug, row, nowMs);
+    }
+  } catch {
+    // Table not migrated yet -> fall back to default advised mode
+  }
+  return map;
+}
+
+export async function setCrewChatMode(
+  db,
+  workerSlug,
+  { mode = DEFAULT_CHAT_MODE, acknowledged = false, durationMinutes = AUTO_CHAT_DURATION_MINUTES, actor = 'operator' } = {}
+) {
+  const slug = String(workerSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(slug)) {
+    throw new Error('Invalid worker_slug');
+  }
+  const cleanMode = String(mode || '').trim().toLowerCase();
+  if (!VALID_CHAT_MODES.has(cleanMode)) {
+    throw new Error('mode must be one of: chat, advised, auto');
+  }
+  if (cleanMode === 'auto' && !acknowledged) {
+    const err = new Error('Auto Chat requires explicit operator acknowledgment before enabling.');
+    err.status = 400;
+    throw err;
+  }
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const mins = Math.min(Math.max(Number(durationMinutes) || AUTO_CHAT_DURATION_MINUTES, 1), AUTO_CHAT_DURATION_MINUTES);
+  const autoExpiresAt = cleanMode === 'auto' ? new Date(nowMs + mins * 60 * 1000).toISOString() : '';
+  const autoAckAt = cleanMode === 'auto' ? nowIso : '';
+  const autoAckBy = cleanMode === 'auto' ? String(actor || 'operator').slice(0, 80) : '';
+  const cleanActor = String(actor || 'operator').slice(0, 80);
+
+  await db.prepare(
+    `INSERT INTO crew_chat_modes
+       (worker_slug, mode, auto_expires_at, auto_acknowledged_at, auto_acknowledged_by, updated_at, updated_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(worker_slug) DO UPDATE SET
+       mode = excluded.mode,
+       auto_expires_at = excluded.auto_expires_at,
+       auto_acknowledged_at = CASE WHEN excluded.mode = 'auto' THEN excluded.auto_acknowledged_at ELSE crew_chat_modes.auto_acknowledged_at END,
+       auto_acknowledged_by = CASE WHEN excluded.mode = 'auto' THEN excluded.auto_acknowledged_by ELSE crew_chat_modes.auto_acknowledged_by END,
+       updated_at = excluded.updated_at,
+       updated_by = excluded.updated_by`
+  ).bind(slug, cleanMode, autoExpiresAt, autoAckAt, autoAckBy, nowIso, cleanActor).run();
+
+  const row = await db.prepare('SELECT * FROM crew_chat_modes WHERE worker_slug = ? LIMIT 1')
+    .bind(slug)
+    .first();
+  return formatChatModeRow(slug, row, nowMs);
+}
+
+function formatSuperAdviceRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    workerSlug: row.worker_slug,
+    judgement: row.judgement,
+    suggestedPrompt: row.suggested_prompt,
+    author: row.author || 'super',
+    status: row.status || 'open',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function createCrewSuperAdvice(
+  db,
+  workerSlug,
+  { judgement = '', suggestedPrompt = '', author = 'super' } = {}
+) {
+  const slug = String(workerSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(slug)) {
+    throw new Error('Invalid worker_slug');
+  }
+  const cleanJudgement = redactText(String(judgement || '').trim(), 1200);
+  const cleanPrompt = redactText(String(suggestedPrompt || '').trim(), 6000);
+  if (!cleanJudgement) {
+    throw new Error('judgement is required (brief judgement call explaining the recommendation)');
+  }
+  if (!cleanPrompt) {
+    throw new Error('suggested_prompt is required');
+  }
+
+  const id = `adv_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const nowIso = new Date().toISOString();
+  const cleanAuthor = String(author || 'super').trim().slice(0, 80) || 'super';
+
+  await db.prepare(
+    `INSERT INTO crew_super_advice
+       (id, worker_slug, judgement, suggested_prompt, author, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'open', ?, ?)`
+  ).bind(id, slug, cleanJudgement, cleanPrompt, cleanAuthor, nowIso, nowIso).run();
+
+  const created = await db.prepare('SELECT * FROM crew_super_advice WHERE id = ? LIMIT 1')
+    .bind(id)
+    .first();
+  return formatSuperAdviceRow(created);
+}
+
+export async function listCrewSuperAdvice(db, { workerSlug = '', status = 'open', limit = 15 } = {}) {
+  const slug = String(workerSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(slug)) {
+    throw new Error('Invalid worker_slug');
+  }
+  const lim = Math.min(Math.max(Number.parseInt(String(limit || '15'), 10) || 15, 1), 50);
+  const cleanStatus = String(status || 'open').trim().toLowerCase();
+  try {
+    const res = cleanStatus === 'all'
+      ? await db.prepare(
+          'SELECT * FROM crew_super_advice WHERE worker_slug = ? ORDER BY created_at DESC LIMIT ?'
+        ).bind(slug, lim).all()
+      : await db.prepare(
+          'SELECT * FROM crew_super_advice WHERE worker_slug = ? AND status = ? ORDER BY created_at DESC LIMIT ?'
+        ).bind(slug, cleanStatus === 'dismissed' ? 'dismissed' : 'open', lim).all();
+    return (res.results || []).map(formatSuperAdviceRow);
+  } catch {
+    return [];
+  }
+}
+
+export async function getFleetOpenAdviceMap(db, limitPerCrew = 8) {
+  const map = {};
+  try {
+    const res = await db.prepare(
+      "SELECT * FROM crew_super_advice WHERE status = 'open' ORDER BY created_at DESC LIMIT 200"
+    ).all();
+    for (const row of (res.results || [])) {
+      const slug = String(row.worker_slug || '').trim().toLowerCase();
+      if (!slug) continue;
+      if (!map[slug]) map[slug] = [];
+      if (map[slug].length < limitPerCrew) {
+        map[slug].push(formatSuperAdviceRow(row));
+      }
+    }
+  } catch {
+    // Table not migrated yet
+  }
+  return map;
+}
+
+export async function dismissCrewSuperAdvice(db, workerSlug, adviceId) {
+  const slug = String(workerSlug || '').trim().toLowerCase();
+  const id = String(adviceId || '').trim();
+  if (!VALID_SLUG_RE.test(slug) || !id) return null;
+  const nowIso = new Date().toISOString();
+  await db.prepare(
+    "UPDATE crew_super_advice SET status = 'dismissed', updated_at = ? WHERE id = ? AND worker_slug = ?"
+  ).bind(nowIso, id, slug).run();
+  const row = await db.prepare('SELECT * FROM crew_super_advice WHERE id = ? AND worker_slug = ? LIMIT 1')
+    .bind(id, slug)
+    .first();
+  return formatSuperAdviceRow(row);
+}

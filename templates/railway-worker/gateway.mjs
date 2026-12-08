@@ -742,7 +742,8 @@ function handleOrchestrationToggle(req, res, paused) {
     const source = typeof parsed.source === 'string' && parsed.source.trim()
       ? parsed.source.trim()
       : (isValidToken(req) ? 'api' : 'web-control');
-    const result = setOrchestrationPaused(paused, { reason, source, syncState: true });
+    const autoExpiresAt = !paused && typeof parsed.autoExpiresAt === 'string' ? parsed.autoExpiresAt.trim() : '';
+    const result = setOrchestrationPaused(paused, { reason, source, autoExpiresAt, syncState: true });
     const merged = readClaudeState();
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({
@@ -753,6 +754,7 @@ function handleOrchestrationToggle(req, res, paused) {
       pausedAt: result.lock.pausedAt,
       pausedReason: result.lock.pausedReason,
       resumedAt: result.lock.resumedAt,
+      autoExpiresAt: result.lock.autoExpiresAt || '',
       state: merged.state,
       claudeActivity: merged.claudeActivity,
       seq: merged.seq,

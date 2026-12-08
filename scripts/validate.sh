@@ -5268,7 +5268,14 @@ try {
   assert.ok(projMonHtml.includes('col-md-6'));
   assert.ok(projMonHtml.includes('✋ Barge'));
   assert.ok(projMonHtml.includes('✋ Barge All'));
-  assert.ok(projMonHtml.includes('▶ Resume All'));
+  assert.ok(!projMonHtml.includes('▶ Resume All'), 'Resume All must not bypass per-crew 1-hour Auto Chat warning');
+  assert.ok(projMonHtml.includes('id="auto-chat-modal"'));
+  assert.ok(projMonHtml.includes('advisor-rail'));
+  assert.ok(projMonHtml.includes('📋 Copy'));
+  assert.ok(projMonHtml.includes('✓ Copied'));
+  assert.ok(projMonHtml.includes('💬 Chat'));
+  assert.ok(projMonHtml.includes('🧭 Advised'));
+  assert.ok(projMonHtml.includes('⚡ Auto'));
   const projMonScript = projMonHtml.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(projMonScript, 'project monitor page must include client script');
   new Function(projMonScript[1]);
@@ -5293,5 +5300,134 @@ try {
 }
 NODE_EOF
 echo "Hippocampus Standalone Hub Adapter tests passed!"
+
+echo "37. Testing 3 Chat Modes (Chat / Advised Chat / 1h Auto Chat with ToS ack + auto-expiry) & Super Advice API..."
+node --input-type=module <<'NODE_EOF'
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const workerMod = await import('./templates/fleet-dashboard/worker.mjs');
+const worker = workerMod.default;
+const orchCtrl = await import('./templates/railway-worker/orchestration-control.mjs');
+
+assert.ok(fs.existsSync('./scripts/super-advice.sh'));
+assert.ok(fs.readFileSync('./scripts/sync-cc-super.sh', 'utf8').includes('super-advice.sh'));
+assert.ok(fs.readFileSync('./.agents/skills/cc-super-drive/SKILL.md', 'utf8').includes('super-advice.sh'));
+
+// Minimal D1 adapter over node:sqlite
+function makeD1(sqlite) {
+  return {
+    prepare(sql) {
+      return {
+        _params: [],
+        bind(...args) { this._params = args; return this; },
+        async first() { return sqlite.prepare(sql).get(...this._params) || null; },
+        async all() { return { results: sqlite.prepare(sql).all(...this._params) }; },
+        async run() { return sqlite.prepare(sql).run(...this._params); },
+      };
+    },
+  };
+}
+
+const sqlite = new DatabaseSync(':memory:');
+sqlite.exec(fs.readFileSync('./templates/fleet-dashboard/schema.sql', 'utf8'));
+const db = makeD1(sqlite);
+
+const baseSecret = 'chat-modes-test-secret';
+const adminTok = await workerMod.deriveWorkerToken(baseSecret, 'orderbook-admin');
+const crewTok = await workerMod.deriveWorkerToken(baseSecret, 'api-core');
+const env = { DB: db, MCP_BASE_SECRET: baseSecret, ORG_NAME: 'test-works' };
+
+// 1. Default mode is advised
+const rDef = await worker.fetch(new Request('https://cc-dispatch-works.example/api/workers/api-core/chat-mode', {
+  headers: { Authorization: `Bearer ${crewTok}` },
+}), env);
+assert.equal(rDef.status, 200);
+const defData = await rDef.json();
+assert.equal(defData.chatMode.mode, 'advised');
+
+// 2. Auto Chat rejects without explicit acknowledgment
+const rNoAck = await worker.fetch(new Request('https://cc-dispatch-works.example/api/workers/api-core/chat-mode', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ mode: 'auto', acknowledged: false }),
+}), env);
+assert.equal(rNoAck.status, 400);
+
+// 3. Auto Chat succeeds with acknowledgment and sets ~60m expiry
+const rAuto = await worker.fetch(new Request('https://cc-dispatch-works.example/api/workers/api-core/chat-mode', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ mode: 'auto', acknowledged: true }),
+}), env);
+assert.equal(rAuto.status, 200);
+const autoData = await rAuto.json();
+assert.equal(autoData.chatMode.mode, 'auto');
+assert.ok(autoData.chatMode.autoRemainingSec >= 3550 && autoData.chatMode.autoRemainingSec <= 3600);
+
+// 4. Force expiry in D1 -> GET /chat-mode auto-reverts to advised
+sqlite.prepare("UPDATE crew_chat_modes SET auto_expires_at = '2020-01-01T00:00:00.000Z' WHERE worker_slug = 'api-core'").run();
+const rExp = await worker.fetch(new Request('https://cc-dispatch-works.example/api/workers/api-core/chat-mode', {
+  headers: { Authorization: `Bearer ${crewTok}` },
+}), env);
+assert.equal(rExp.status, 200);
+const expData = await rExp.json();
+assert.equal(expData.chatMode.mode, 'advised');
+assert.equal(expData.chatMode.autoExpiresAt, '');
+
+// 5. Super posts advice card with crew bearer token; Operator lists & dismisses it
+const rAdv = await worker.fetch(new Request('https://cc-dispatch-works.example/api/workers/api-core/advice', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${crewTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    judgement: 'Missing auth mock in unit test; fix before continuing.',
+    suggested_prompt: 'Fix the token mock in tests/auth.spec.ts and re-run npm test.',
+    author: 'Super',
+  }),
+}), env);
+assert.equal(rAdv.status, 201);
+const advJson = await rAdv.json();
+assert.ok(advJson.advice.id.startsWith('adv_'));
+assert.equal(advJson.advice.judgement, 'Missing auth mock in unit test; fix before continuing.');
+
+const rList = await worker.fetch(new Request('https://cc-dispatch-works.example/api/workers/api-core/advice', {
+  headers: { Authorization: `Bearer ${adminTok}` },
+}), env);
+assert.equal(rList.status, 200);
+assert.equal((await rList.json()).count, 1);
+
+const rDis = await worker.fetch(new Request(`https://cc-dispatch-works.example/api/workers/api-core/advice/${advJson.advice.id}/dismiss`, {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: '{}',
+}), env);
+assert.equal(rDis.status, 200);
+assert.equal((await rDis.json()).advice.status, 'dismissed');
+
+// 6. Container-level fail-safe auto-expiry in orchestration-control.mjs
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-exp-test-'));
+const lockFile = path.join(tmpDir, 'lock.json');
+const stateFile = path.join(tmpDir, 'state.json');
+const fbFile = path.join(tmpDir, 'fb.json');
+try {
+  orchCtrl.setOrchestrationPaused(false, {
+    source: 'auto-chat-mode',
+    autoExpiresAt: '2020-01-01T00:00:00.000Z',
+    lockFile,
+    stateFile,
+    feedbackFile: fbFile,
+  });
+  const lockAfter = orchCtrl.readOrchestrationLock(lockFile);
+  assert.equal(lockAfter.paused, true);
+  assert.equal(lockAfter.pausedReason, 'auto-chat-expired');
+} finally {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}
+NODE_EOF
+echo "3 Chat Modes & Super Advice tests passed!"
 
 echo "VALIDATION PASSED SUCCESSFULLY."

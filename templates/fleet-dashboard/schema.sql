@@ -177,3 +177,27 @@ CREATE TABLE IF NOT EXISTS project_crews (
 
 CREATE INDEX IF NOT EXISTS idx_project_crews_project
   ON project_crews(project_slug, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS crew_chat_modes (
+  worker_slug TEXT PRIMARY KEY,
+  mode TEXT NOT NULL DEFAULT 'advised' CHECK (mode IN ('chat', 'advised', 'auto')),
+  auto_expires_at TEXT NOT NULL DEFAULT '',
+  auto_acknowledged_at TEXT NOT NULL DEFAULT '',
+  auto_acknowledged_by TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS crew_super_advice (
+  id TEXT PRIMARY KEY,
+  worker_slug TEXT NOT NULL,
+  judgement TEXT NOT NULL,
+  suggested_prompt TEXT NOT NULL,
+  author TEXT NOT NULL DEFAULT 'super',
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_crew_super_advice_worker
+  ON crew_super_advice(worker_slug, status, created_at DESC);

@@ -40,7 +40,7 @@ Verify operator credentials and save the session parameters to `/tmp/cc-session-
     export NEXUS_GIT_REMOTE="${NEXUS_GIT_REMOTE:-}"
     EOF2
 
-## 2. Verify Worker Health
+## 2. Verify Worker Health & Active Chat Mode (`Chat` | `Advised Chat` | `Auto Chat`)
 Check that the worker container and Cloudflare Tunnel are online:
 
     source "/tmp/cc-session-${SCL_ORG:-default}-${PROJECT_SLUG}.env"
@@ -49,6 +49,21 @@ Check that the worker container and Cloudflare Tunnel are online:
       -H "CF-Access-Client-Secret: ${SCL_CF_ACCESS_CLIENT_SECRET}"
 
 If `/health` is unreachable (`530` / `404`), stop and hand off provisioning to the Operator's **Works Admin** session (or the **`+ New Crew`** button on `https://cc-dispatch-works.<domain>`). Never provision Railway services or run `cc-dispatch-bootstrap` inside a Superintendent session.
+
+**Check the Crew's active Chat Mode BEFORE sending any prompt to `/tmux`:**
+
+    ./scripts/super-advice.sh mode "${PROJECT_SLUG}"
+
+Respect the returned `chatMode.mode` strictly:
+- **`advised` (Default — Advised Chat):** Super is **read-only advisor** (tmux writes are locked with HTTP `423`). Inspect the Crew's transcript, `/files`, and status, form a concise judgement call and exact suggested prompt, and post it to the right-side **Super Advice** rail in the Road Project Monitor so the Operator can review and copy it:
+
+      ./scripts/super-advice.sh post "${PROJECT_SLUG}" \
+        --judgement "Tests failed in auth middleware due to missing mock; fix test setup before continuing." \
+        --prompt "Inspect tests/auth.spec.ts, fix the missing token mock, re-run npm test, and report the result."
+
+  NEVER write directly to `/tmux` while in `advised` mode.
+- **`chat` (Chat — Operator Only):** Operator is chatting directly with the Crew (tmux writes locked with HTTP `423`). Do NOT send to `/tmux` and do NOT post unsolicited advice cards unless asked.
+- **`auto` (Auto Chat — 1-Hour Operator-Acknowledged Window):** Full orchestration via `send-and-wait.sh` is enabled ONLY until `chatMode.autoExpiresAt` (automatically reverts to `advised` and locks `/tmux` with `423` after 60 minutes or immediately if the Operator clicks **✋ Barge**). If `/tmux` returns `423`, immediately stop sending and switch to `advised` behavior.
 
 ## 3. Crew Runtime Layout (`Roadwork` vs. `Utility`) & Launching Claude Code
 

@@ -126,13 +126,32 @@ export function readOrchestrationLock(lockFile = getOrchestrationLockFile()) {
     const raw = fs.readFileSync(lockFile, 'utf8');
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object') {
+      const autoExpiresAt = typeof parsed.autoExpiresAt === 'string' ? parsed.autoExpiresAt.trim() : '';
+      const paused = Boolean(parsed.paused);
+      if (!paused && autoExpiresAt) {
+        const expMs = Date.parse(autoExpiresAt);
+        if (Number.isFinite(expMs) && expMs <= Date.now()) {
+          const expiredLock = {
+            paused: true,
+            pausedAt: new Date().toISOString(),
+            pausedReason: 'auto-chat-expired',
+            pausedSource: 'auto-timer',
+            resumedAt: parsed.resumedAt || '',
+            resumedSource: parsed.resumedSource || '',
+            autoExpiresAt: '',
+          };
+          try { writeAtomicJson(lockFile, expiredLock); } catch {}
+          return expiredLock;
+        }
+      }
       return {
-        paused: Boolean(parsed.paused),
+        paused,
         pausedAt: parsed.pausedAt || '',
         pausedReason: parsed.pausedReason || '',
         pausedSource: parsed.pausedSource || '',
         resumedAt: parsed.resumedAt || '',
         resumedSource: parsed.resumedSource || '',
+        autoExpiresAt: paused ? '' : autoExpiresAt,
       };
     }
   } catch {
@@ -145,6 +164,7 @@ export function readOrchestrationLock(lockFile = getOrchestrationLockFile()) {
     pausedSource: '',
     resumedAt: '',
     resumedSource: '',
+    autoExpiresAt: '',
   };
 }
 
@@ -714,6 +734,7 @@ export function setOrchestrationPaused(
   {
     reason = '',
     source = '',
+    autoExpiresAt = '',
     syncState = true,
     stateFile = getClaudeStateFile(),
     lockFile = getOrchestrationLockFile(),
@@ -722,6 +743,9 @@ export function setOrchestrationPaused(
 ) {
   const prevLock = readOrchestrationLock(lockFile);
   const now = new Date().toISOString();
+  const cleanAutoExp = !paused && typeof autoExpiresAt === 'string' && Number.isFinite(Date.parse(autoExpiresAt))
+    ? new Date(Date.parse(autoExpiresAt)).toISOString()
+    : '';
   const nextLock = paused
     ? {
         paused: true,
@@ -730,6 +754,7 @@ export function setOrchestrationPaused(
         pausedSource: source || prevLock.pausedSource || 'manual',
         resumedAt: prevLock.resumedAt || '',
         resumedSource: prevLock.resumedSource || '',
+        autoExpiresAt: '',
       }
     : {
         paused: false,
@@ -738,6 +763,7 @@ export function setOrchestrationPaused(
         pausedSource: '',
         resumedAt: now,
         resumedSource: source || 'manual',
+        autoExpiresAt: cleanAutoExp,
       };
 
   writeAtomicJson(lockFile, nextLock);

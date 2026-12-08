@@ -87,6 +87,7 @@ for f in \
   wait-for-claude.sh \
   session-role-guard.sh \
   request-feedback.sh \
+  super-advice.sh \
   dispatch.sh \
   super-docs.sh \
   crew-secrets.sh \

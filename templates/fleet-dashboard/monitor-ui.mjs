@@ -84,8 +84,278 @@ const SHARED_BASE_CSS = `
       .col-lg-4 { flex: 0 0 33.333333%; max-width: 33.333333%; }
     }
     .single-crew-wrap {
-      max-width: 960px;
+      max-width: 1240px;
       margin: 0 auto;
+    }
+
+    /* 3-Mode Segmented Switcher (Chat | Advised Chat | Auto Chat) */
+    .mode-switch {
+      display: inline-flex;
+      align-items: center;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 999px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .mode-switch button.mode-opt {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #8b949e;
+      cursor: pointer;
+    }
+    .mode-switch button.mode-opt:hover {
+      color: #e6edf3;
+      background: #21262d;
+    }
+    .mode-switch button.mode-opt.active-chat {
+      background: #30363d;
+      border-color: #6e7681;
+      color: #f0f6fc;
+    }
+    .mode-switch button.mode-opt.active-advised {
+      background: #1f6feb33;
+      border-color: #388bfd;
+      color: #9ecbff;
+    }
+    .mode-switch button.mode-opt.active-auto {
+      background: #9e6a0344;
+      border-color: #d29922;
+      color: #f2cc60;
+    }
+
+    /* Split pane body: almost-black chat stream on left + Super Advice rail on right (Advised Chat) */
+    .pane-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: row;
+      overflow: hidden;
+    }
+    .advisor-rail {
+      display: none;
+      flex: 0 0 38%;
+      min-width: 215px;
+      max-width: 390px;
+      border-left: 1px solid #30363d;
+      background: #161b22;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    body.embed-mode .advisor-rail {
+      background: #252b34;
+      border-left-color: #444c56;
+    }
+    .pane-body.with-advisor .advisor-rail {
+      display: flex;
+    }
+    @media (max-width: 640px) {
+      .pane-body.with-advisor { flex-direction: column; }
+      .pane-body.with-advisor .advisor-rail {
+        flex: 0 0 auto;
+        max-width: none;
+        min-width: 0;
+        max-height: 44%;
+        border-left: 0;
+        border-top: 1px solid #30363d;
+      }
+    }
+    .advisor-head {
+      padding: 8px 11px;
+      border-bottom: 1px solid #21262d;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #9ecbff;
+      flex-shrink: 0;
+    }
+    body.embed-mode .advisor-head { border-bottom-color: #3b434f; }
+    .advisor-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .advisor-empty {
+      margin: auto;
+      text-align: center;
+      font-size: 12px;
+      color: #8b949e;
+      line-height: 1.5;
+      padding: 12px 6px;
+    }
+    .advice-card {
+      background: #1c222b;
+      border: 1px solid #388bfd55;
+      border-radius: 10px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    body.embed-mode .advice-card { background: #1e242c; border-color: #444c56; }
+    .advice-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      color: #8b949e;
+    }
+    .advice-dismiss {
+      background: transparent;
+      border: 1px solid transparent;
+      color: #8b949e;
+      padding: 1px 5px;
+      font-size: 11px;
+      border-radius: 4px;
+    }
+    .advice-dismiss:hover { background: #30363d; color: #f0f6fc; border-color: #484f58; }
+    .advice-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #8b949e;
+      margin-bottom: 3px;
+    }
+    .advice-judgement {
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: #f2cc60;
+      background: #9e6a031a;
+      border-left: 3px solid #d29922;
+      padding: 6px 8px;
+      border-radius: 0 6px 6px 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .advice-prompt-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+    .copy-advice-btn {
+      padding: 3px 9px;
+      font-size: 11.5px;
+      border-radius: 999px;
+      background: #1f6feb26;
+      border: 1px solid #388bfd88;
+      color: #a5d6ff;
+      font-weight: 600;
+    }
+    .copy-advice-btn:hover { background: #1f6feb44; color: #fff; border-color: #58a6ff; }
+    .copy-advice-btn.copied {
+      background: #23863644;
+      border-color: #2ea043;
+      color: #7ee787;
+    }
+    .advice-prompt-box {
+      background: #080a0e;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 8px 9px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: #e6edf3;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+
+    .auto-banner {
+      background: #9e6a0328;
+      border-bottom: 1px solid #d2992288;
+      padding: 7px 13px;
+      font-size: 12px;
+      color: #f2cc60;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    /* Auto Chat 1-Hour Warning Confirmation Modal */
+    .warn-modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(1, 4, 9, 0.78);
+      z-index: 1200;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .warn-modal-backdrop.open { display: flex; }
+    .warn-modal {
+      width: 100%;
+      max-width: 520px;
+      background: #232830;
+      border: 1px solid #d29922aa;
+      border-radius: 14px;
+      padding: 18px 20px;
+      box-shadow: 0 22px 56px rgba(0, 0, 0, 0.75);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .warn-modal h2 {
+      margin: 0;
+      font-size: 16px;
+      color: #f2cc60;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .warn-modal p {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #d0d7de;
+    }
+    .warn-callout {
+      background: #9e6a0322;
+      border: 1px solid #d2992277;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: #f8e3a1;
+    }
+    .warn-check-label {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: #e6edf3;
+      cursor: pointer;
+      user-select: none;
+    }
+    .warn-check-label input { margin-top: 2px; flex-shrink: 0; }
+    .warn-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding-top: 4px;
     }
 
     /* Top bar & controls */
@@ -617,6 +887,11 @@ const SHARED_CLIENT_HELPERS = `
       document.body.classList.add('embed-mode');
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
+          const warnModal = document.getElementById('auto-chat-modal');
+          if (warnModal && warnModal.classList.contains('open')) {
+            warnModal.classList.remove('open');
+            return;
+          }
           try { window.parent.postMessage({ type: 'close-monitor-modal' }, window.location.origin); } catch {}
         }
       });
@@ -889,6 +1164,52 @@ const SHARED_CLIENT_HELPERS = `
       return true;
     }
 
+    function computeAdvisorSignature(w) {
+      const items = Array.isArray(w && w.superAdvice) ? w.superAdvice : [];
+      return JSON.stringify(items.map((a) => [a.id, a.judgement, a.suggestedPrompt, a.author, a.createdAt]));
+    }
+
+    function renderAdvisorRailHtml(w) {
+      const items = Array.isArray(w && w.superAdvice) ? w.superAdvice : [];
+      const countBadge = items.length > 0 ? '<span class="badge blue">' + items.length + '</span>' : '';
+      let body = '';
+      if (items.length === 0) {
+        body =
+          '<div class="advisor-empty">' +
+            '<strong>Waiting for Super Advice</strong><br />' +
+            'In Advised Chat, Super inspects this Crew and posts a brief judgement call and suggested prompt here for you to copy.' +
+          '</div>';
+      } else {
+        body = items.map((a) => {
+          const ts = fmtRelTime(a.createdAt);
+          return (
+            '<div class="advice-card" data-advice-id="' + esc(a.id) + '">' +
+              '<div class="advice-meta">' +
+                '<span>👷 ' + esc(a.author || 'Super') + (ts ? ' · <span class="msg-ts" data-msg-ts="' + esc(a.createdAt) + '">' + esc(ts) + '</span>' : '') + '</span>' +
+                '<button type="button" class="advice-dismiss" data-dismiss-advice="' + esc(a.id) + '" data-slug="' + esc(w.slug) + '" title="Dismiss advice card">✕</button>' +
+              '</div>' +
+              '<div>' +
+                '<div class="advice-label">Judgement Call</div>' +
+                '<div class="advice-judgement">' + esc(a.judgement || '') + '</div>' +
+              '</div>' +
+              '<div>' +
+                '<div class="advice-prompt-head">' +
+                  '<div class="advice-label" style="margin:0">Suggested Prompt</div>' +
+                  '<button type="button" class="copy-advice-btn" data-copy-advice="' + esc(a.id) + '" data-slug="' + esc(w.slug) + '">📋 Copy</button>' +
+                '</div>' +
+                '<div class="advice-prompt-box">' + esc(a.suggestedPrompt || '') + '</div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+      }
+      return (
+        '<div class="advisor-head"><span>🧭 Super Advice</span>' + countBadge + '</div>' +
+        '<div class="advisor-list">' + body + '</div>'
+      );
+    }
+
+    let autoExpiryFired = false;
     function tickLiveTimers() {
       document.querySelectorAll('.live-thinking[data-live-since]').forEach((el) => {
         const since = Number(el.dataset.liveSince || 0);
@@ -901,6 +1222,24 @@ const SHARED_CLIENT_HELPERS = `
         const next = fmtRelTime(el.dataset.msgTs);
         if (next && el.textContent !== next) el.textContent = next;
       });
+      let anyExpiredNow = false;
+      document.querySelectorAll('[data-auto-expires]').forEach((el) => {
+        const expMs = Date.parse(el.dataset.autoExpires || '');
+        if (!Number.isFinite(expMs)) return;
+        const remSec = Math.max(0, Math.floor((expMs - Date.now()) / 1000));
+        const prefix = el.dataset.autoPrefix || '';
+        const suffix = el.dataset.autoSuffix || '';
+        const next = prefix + (remSec > 0 ? fmtDur(remSec) : '0s') + suffix;
+        if (el.textContent !== next) el.textContent = next;
+        if (remSec <= 0) anyExpiredNow = true;
+      });
+      if (anyExpiredNow && !autoExpiryFired) {
+        autoExpiryFired = true;
+        if (typeof window.__onAutoChatExpired === 'function') {
+          window.__onAutoChatExpired();
+        }
+        setTimeout(() => { autoExpiryFired = false; }, 5000);
+      }
     }
 `;
 
@@ -1127,6 +1466,27 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
     </div>
   </div>
 
+  <!-- Auto Chat (1-Hour) Acknowledgment Warning Modal -->
+  <div id="auto-chat-modal" class="warn-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="auto-modal-title">
+    <div class="warn-modal">
+      <h2 id="auto-modal-title">⚠️ Enable Auto Chat (1 Hour)</h2>
+      <p>You are about to enable <strong>Auto Chat</strong> (full unattended Superintendent orchestration) for <strong id="auto-modal-slug"></strong>.</p>
+      <div class="warn-callout">
+        • <strong>Time-boxed to 1 hour:</strong> Auto Chat automatically expires after 60 minutes, reverting to <strong>Advised Chat</strong> and re-engaging the Super tmux write lock.<br />
+        • <strong>Interrupt anytime:</strong> Click <strong>✋ Barge</strong> (or switch back to Chat / Advised) to pause Super immediately.<br />
+        • <strong>Terms &amp; Usage:</strong> Confirm that unattended orchestration aligns with your Claude Terms of Service and account billing configuration before proceeding.
+      </div>
+      <label class="warn-check-label">
+        <input type="checkbox" id="auto-modal-ack" />
+        <span>I acknowledge this warning and want to enable Auto Chat for <strong id="auto-modal-slug-ack"></strong> for 1 hour.</span>
+      </label>
+      <div class="warn-actions">
+        <button type="button" id="auto-modal-cancel">Cancel</button>
+        <button type="button" id="auto-modal-confirm" class="barge-btn" disabled>⚡ Enable Auto Chat (1 hr)</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -1143,8 +1503,20 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
     let pendingActions = new Set();
     let projectActionBusy = false;
     let lastGridLayoutKey = '';
+    let pendingAutoSlug = '';
     const lastChromeSigs = new Map();
     const lastFeedSigs = new Map();
+    const lastAdvisorSigs = new Map();
+
+    function getWorkerChatMode(w) {
+      const cm = (w && w.chatMode && typeof w.chatMode === 'object') ? w.chatMode : {};
+      const m = cm.mode === 'chat' || cm.mode === 'auto' || cm.mode === 'advised' ? cm.mode : 'advised';
+      return {
+        mode: m,
+        autoExpiresAt: m === 'auto' ? (cm.autoExpiresAt || '') : '',
+        autoRemainingSec: m === 'auto' ? Number(cm.autoRemainingSec || 0) : 0,
+      };
+    }
 
     function getProjectMeta() {
       const list = Array.isArray(fleetData.roadProjects) ? fleetData.roadProjects : [];
@@ -1168,24 +1540,28 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
     }
 
     function statusMeta(w) {
+      const cm = getWorkerChatMode(w);
       if (!w.online) {
         return { paneCls: 'state-offline', dotCls: 'red', badgeCls: 'err', label: 'Offline' };
-      }
-      if (w.orchestrationPaused) {
-        return {
-          paneCls: 'state-barge',
-          dotCls: 'purple',
-          badgeCls: 'purple',
-          label: 'Barged In (Super Paused)' + (w.pausedReason ? ' · ' + w.pausedReason : ''),
-        };
       }
       if (w.operatorFeedback && w.operatorFeedback.waiting) {
         return { paneCls: 'state-attention', dotCls: 'amber', badgeCls: 'warn', label: 'Feedback Needed' };
       }
+      if (cm.mode === 'auto') {
+        return {
+          paneCls: w.claudeActivity === 'working' ? 'state-working' : 'state-attention',
+          dotCls: w.claudeActivity === 'working' ? 'green' : 'amber',
+          badgeCls: 'warn',
+          label: w.claudeActivity === 'working' ? 'Auto Chat · Working' : 'Auto Chat Active',
+        };
+      }
       if (w.claudeActivity === 'working') {
         return { paneCls: 'state-working', dotCls: 'green', badgeCls: 'ok', label: 'Claude Working' };
       }
-      return { paneCls: '', dotCls: 'blue', badgeCls: 'blue', label: 'Super Active · Idle' };
+      if (cm.mode === 'chat') {
+        return { paneCls: '', dotCls: 'blue', badgeCls: 'muted', label: 'Chat · Ready' };
+      }
+      return { paneCls: '', dotCls: 'blue', badgeCls: 'blue', label: 'Advised Chat · Ready' };
     }
 
     function renderProjectHeader() {
@@ -1229,20 +1605,11 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
 
       if (bargeAllSlot) {
         const onlineWorkers = pw.filter((w) => w.online);
-        const unpausedOnline = onlineWorkers.filter((w) => !w.orchestrationPaused);
-        const pausedOnline = onlineWorkers.filter((w) => w.orchestrationPaused);
-
-        if (onlineWorkers.length === 0) {
+        const autoOrUnpaused = onlineWorkers.filter((w) => getWorkerChatMode(w).mode === 'auto' || !w.orchestrationPaused);
+        if (autoOrUnpaused.length === 0) {
           bargeAllSlot.innerHTML = '';
         } else {
-          let btns = '';
-          if (unpausedOnline.length > 0) {
-            btns += '<button type="button" class="barge-btn" data-project-barge="pause"' + (projectActionBusy ? ' disabled' : '') + '>✋ Barge All (' + unpausedOnline.length + ')</button>';
-          }
-          if (pausedOnline.length > 0) {
-            btns += '<button type="button" class="resume-btn" data-project-barge="resume"' + (projectActionBusy ? ' disabled' : '') + '>▶ Resume All (' + pausedOnline.length + ')</button>';
-          }
-          bargeAllSlot.innerHTML = btns;
+          bargeAllSlot.innerHTML = '<button type="button" class="barge-btn" data-project-barge="pause"' + (projectActionBusy ? ' disabled' : '') + '>✋ Barge All (' + autoOrUnpaused.length + ')</button>';
         }
       }
     }
@@ -1280,11 +1647,13 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
 
     function buildCrewPaneParts(w) {
       const st = statusMeta(w);
+      const cm = getWorkerChatMode(w);
       const info = extractWorkerTelemetry(w);
       const fb = w.operatorFeedback || { waiting: false, question: '' };
       const busy = pendingActions.has(w.slug) || projectActionBusy;
       const isWorking = w.online && w.claudeActivity === 'working';
       const termUrl = (w.urls && w.urls.terminal) ? w.urls.terminal : '#';
+      const showAdvisor = cm.mode === 'advised';
 
       const modelParts = [];
       if (info.model) modelParts.push(info.model);
@@ -1293,10 +1662,24 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
       if (info.turns24h > 0) modelParts.push(info.turns24h + ' turns (24h)');
       if (info.tokens24h > 0) modelParts.push(fmtTokens(info.tokens24h) + ' tok');
 
-      const bargeBanner = w.orchestrationPaused
-        ? '<div class="barge-banner">' +
-            '<span>✋ <strong>Barge Active</strong> — Super is paused for <strong>' + esc(w.slug) + '</strong>. Message Claude directly below or open Terminal.</span>' +
-            '<a class="btn" style="padding:3px 9px;font-size:11.5px" href="' + esc(termUrl) + '" target="_blank" rel="noopener noreferrer">💻 Terminal</a>' +
+      const autoRemText = cm.autoExpiresAt
+        ? fmtDur(Math.max(0, Math.floor((Date.parse(cm.autoExpiresAt) - Date.now()) / 1000)))
+        : '';
+      const modeSwitchHtml =
+        '<div class="mode-switch" role="group" aria-label="Chat mode for ' + esc(w.slug) + '">' +
+          '<button type="button" class="mode-opt' + (cm.mode === 'chat' ? ' active-chat' : '') + '" data-set-mode="chat" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + ' title="Operator-to-Crew direct chat only (Super paused)">💬 Chat</button>' +
+          '<button type="button" class="mode-opt' + (cm.mode === 'advised' ? ' active-advised' : '') + '" data-set-mode="advised" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + ' title="Super posts brief judgement call + copyable prompt on the right (cannot auto-send)">🧭 Advised</button>' +
+          '<button type="button" class="mode-opt' + (cm.mode === 'auto' ? ' active-auto' : '') + '" data-set-mode="auto" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + ' title="Full Super orchestration for 1 hour (requires acknowledgment)">' +
+            (cm.mode === 'auto' && cm.autoExpiresAt
+              ? ('⚡ <span data-auto-expires="' + esc(cm.autoExpiresAt) + '" data-auto-prefix="Auto · ">Auto · ' + esc(autoRemText) + '</span>')
+              : '⚡ Auto') +
+          '</button>' +
+        '</div>';
+
+      const autoBanner = cm.mode === 'auto'
+        ? '<div class="auto-banner">' +
+            '<span>⚡ <strong>Auto Chat Active</strong> — Super has orchestration control (<strong data-auto-expires="' + esc(cm.autoExpiresAt) + '" data-auto-suffix=" remaining">' + esc(autoRemText || '60m') + ' remaining</strong>). Reverts to Advised Chat on expiry.</span>' +
+            '<button type="button" class="barge-btn" style="padding:3px 9px;font-size:11.5px" data-barge-action="pause" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + '>✋ Barge</button>' +
           '</div>'
         : '';
 
@@ -1304,11 +1687,11 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
         ? '<div class="feedback-banner">🔔 <strong>Operator Feedback Requested:</strong> ' + esc(fb.question || 'Waiting for your input below.') + '</div>'
         : '';
 
-      const bargeBtnHtml = w.online
-        ? (w.orchestrationPaused
-            ? '<button type="button" class="resume-btn" data-barge-action="resume" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + '>▶ Resume Super</button>'
-            : '<button type="button" class="barge-btn" data-barge-action="pause" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + '>✋ Barge</button>')
-        : '<button type="button" disabled>Offline</button>';
+      const bargeBtnHtml = !w.online
+        ? '<button type="button" disabled>Offline</button>'
+        : (cm.mode === 'auto' || !w.orchestrationPaused
+            ? '<button type="button" class="barge-btn" data-barge-action="pause" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + '>✋ Barge</button>'
+            : '<span class="pill" style="font-size:11.5px">' + (cm.mode === 'advised' ? '🧭 Super Advised Only (tmux locked)' : '💬 Operator Chat Only (tmux locked)') + '</span>');
 
       const replyFormHtml = fb.waiting
         ? '<form class="reply-form" data-reply-form="' + esc(w.slug) + '">' +
@@ -1317,9 +1700,10 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
           '</form>'
         : '';
 
-      const bargeComposerHtml = (w.online && w.orchestrationPaused)
+      const canDirectChat = w.online && (cm.mode === 'chat' || cm.mode === 'advised' || w.orchestrationPaused);
+      const chatComposerHtml = canDirectChat
         ? '<form class="chat-composer" data-prompt-form="' + esc(w.slug) + '">' +
-            '<input type="text" data-draft-key="prompt:' + esc(w.slug) + '" placeholder="' + (isWorking ? 'Claude is working… wait for turn to finish' : ('Send direct message to ' + esc(w.slug) + '…')) + '" autocomplete="off" />' +
+            '<input type="text" data-draft-key="prompt:' + esc(w.slug) + '" placeholder="' + (isWorking ? 'Claude is working… wait for turn to finish' : (cm.mode === 'advised' ? ('Paste Super suggestion or message ' + esc(w.slug) + '…') : ('Send message to ' + esc(w.slug) + '…'))) + '" autocomplete="off" />' +
             '<button type="submit" class="primary"' + (busy || isWorking ? ' disabled' : '') + '>Send ↵</button>' +
           '</form>'
         : '';
@@ -1330,19 +1714,20 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
             '<div class="pane-title-wrap">' +
               '<span class="dot ' + st.dotCls + '"></span>' +
               '<span class="pane-slug">' + esc(w.slug) + '</span>' +
+              '<span class="badge ' + st.badgeCls + '">' + esc(st.label) + '</span>' +
             '</div>' +
-            '<span class="badge ' + st.badgeCls + '">' + esc(st.label) + '</span>' +
+            modeSwitchHtml +
           '</div>' +
           '<div class="pane-meta">' +
             (modelParts.length ? modelParts.map((p) => '<code>' + esc(p) + '</code>').join('') : '<span>No session telemetry yet</span>') +
           '</div>' +
         '</div>' +
-        bargeBanner +
+        autoBanner +
         fbBanner;
 
       const footerHtml =
         replyFormHtml +
-        bargeComposerHtml +
+        chatComposerHtml +
         '<div class="pane-actions">' +
           '<div class="pane-actions-left">' +
             bargeBtnHtml +
@@ -1355,16 +1740,26 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
 
       const chromeSig = JSON.stringify({
         cls: st.paneCls,
-        top: topHtml,
-        foot: footerHtml,
+        mode: cm.mode,
+        exp: cm.autoExpiresAt,
+        adv: showAdvisor,
+        online: Boolean(w.online),
+        working: isWorking,
+        paused: Boolean(w.orchestrationPaused),
+        fbW: Boolean(fb.waiting),
+        fbQ: fb.question || '',
+        busy,
+        meta: modelParts,
       });
 
       return {
         paneCls: st.paneCls,
+        showAdvisor,
         topHtml,
         footerHtml,
         chromeSig,
         feedSig: computeChatFeedSignature(w, false),
+        advisorSig: computeAdvisorSignature(w),
       };
     }
 
@@ -1372,8 +1767,13 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
       return (
         '<section class="chat-pane ' + parts.paneCls + '" data-pane-slug="' + esc(w.slug) + '">' +
           '<div class="pane-chrome-top" data-chrome-top="' + esc(w.slug) + '">' + parts.topHtml + '</div>' +
-          '<div class="chat-feed" data-feed-slug="' + esc(w.slug) + '">' +
-            renderChatBubblesHtml(w, false) +
+          '<div class="pane-body' + (parts.showAdvisor ? ' with-advisor' : '') + '" data-pane-body="' + esc(w.slug) + '">' +
+            '<div class="chat-feed" data-feed-slug="' + esc(w.slug) + '">' +
+              renderChatBubblesHtml(w, false) +
+            '</div>' +
+            '<aside class="advisor-rail" data-advisor-slug="' + esc(w.slug) + '">' +
+              renderAdvisorRailHtml(w) +
+            '</aside>' +
           '</div>' +
           '<div class="pane-footer" data-chrome-footer="' + esc(w.slug) + '">' + parts.footerHtml + '</div>' +
         '</section>'
@@ -1457,11 +1857,13 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
         lastGridLayoutKey = layoutKey;
         lastChromeSigs.clear();
         lastFeedSigs.clear();
+        lastAdvisorSigs.clear();
 
         const innerHtml = visible.map((w) => {
           const parts = buildCrewPaneParts(w);
           lastChromeSigs.set(w.slug, parts.chromeSig);
           lastFeedSigs.set(w.slug, parts.feedSig);
+          lastAdvisorSigs.set(w.slug, parts.advisorSig);
           const pane = renderCrewPaneShell(w, parts);
           return '<div class="' + colCls + '">' + (visible.length === 1 ? '<div class="single-crew-wrap">' + pane + '</div>' : pane) + '</div>';
         }).join('');
@@ -1474,7 +1876,7 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
         return;
       }
 
-      // Same crew layout: patch ONLY panes/feeds whose content actually changed on this poll
+      // Same crew layout: patch ONLY panes/feeds/advisor rails whose content actually changed on this poll
       for (const w of visible) {
         const parts = buildCrewPaneParts(w);
         const paneEl = root.querySelector('section.chat-pane[data-pane-slug="' + w.slug + '"]');
@@ -1484,8 +1886,10 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
           const drafts = captureDrafts(paneEl);
           paneEl.className = 'chat-pane ' + parts.paneCls;
           const topEl = paneEl.querySelector('[data-chrome-top]');
+          const bodyEl = paneEl.querySelector('[data-pane-body]');
           const footEl = paneEl.querySelector('[data-chrome-footer]');
           if (topEl) topEl.innerHTML = parts.topHtml;
+          if (bodyEl) bodyEl.classList.toggle('with-advisor', Boolean(parts.showAdvisor));
           if (footEl) footEl.innerHTML = parts.footerHtml;
           restoreDrafts(paneEl, drafts);
           lastChromeSigs.set(w.slug, parts.chromeSig);
@@ -1497,8 +1901,97 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
           patchFeedIfChanged(feedEl, renderChatBubblesHtml(w, false), prevFeedSig, parts.feedSig);
           lastFeedSigs.set(w.slug, parts.feedSig);
         }
+
+        const prevAdvSig = lastAdvisorSigs.get(w.slug);
+        if (parts.advisorSig !== prevAdvSig) {
+          const advEl = paneEl.querySelector('.advisor-rail[data-advisor-slug]');
+          if (advEl) advEl.innerHTML = renderAdvisorRailHtml(w);
+          lastAdvisorSigs.set(w.slug, parts.advisorSig);
+        }
       }
     }
+
+    const autoModalEl = document.getElementById('auto-chat-modal');
+    const autoModalSlugEl = document.getElementById('auto-modal-slug');
+    const autoModalSlugAckEl = document.getElementById('auto-modal-slug-ack');
+    const autoModalAckEl = document.getElementById('auto-modal-ack');
+    const autoModalCancelBtn = document.getElementById('auto-modal-cancel');
+    const autoModalConfirmBtn = document.getElementById('auto-modal-confirm');
+
+    function openAutoChatWarning(slug) {
+      pendingAutoSlug = slug;
+      if (autoModalSlugEl) autoModalSlugEl.textContent = slug;
+      if (autoModalSlugAckEl) autoModalSlugAckEl.textContent = slug;
+      if (autoModalAckEl) autoModalAckEl.checked = false;
+      if (autoModalConfirmBtn) autoModalConfirmBtn.disabled = true;
+      if (autoModalEl) autoModalEl.classList.add('open');
+    }
+
+    function closeAutoChatWarning() {
+      pendingAutoSlug = '';
+      if (autoModalEl) autoModalEl.classList.remove('open');
+    }
+
+    if (autoModalAckEl && autoModalConfirmBtn) {
+      autoModalAckEl.addEventListener('change', () => {
+        autoModalConfirmBtn.disabled = !autoModalAckEl.checked;
+      });
+    }
+    if (autoModalCancelBtn) autoModalCancelBtn.addEventListener('click', closeAutoChatWarning);
+    if (autoModalEl) {
+      autoModalEl.addEventListener('click', (e) => {
+        if (e.target === autoModalEl) closeAutoChatWarning();
+      });
+    }
+    if (autoModalConfirmBtn) {
+      autoModalConfirmBtn.addEventListener('click', async () => {
+        const slug = pendingAutoSlug;
+        if (!slug || !autoModalAckEl || !autoModalAckEl.checked) return;
+        closeAutoChatWarning();
+        await doSetChatMode(slug, 'auto', true);
+      });
+    }
+
+    async function doSetChatMode(slug, mode, acknowledged) {
+      pendingActions.add(slug);
+      renderMonitorGrid();
+      try {
+        const res = await fetch('/api/workers/' + encodeURIComponent(slug) + '/chat-mode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          body: JSON.stringify({ mode, acknowledged: Boolean(acknowledged), durationMinutes: 60 }),
+        });
+        const data = await res.json().catch(() => ({ ok: false }));
+        if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        const label = mode === 'auto'
+          ? ('⚡ Enabled Auto Chat on ' + slug + ' for 1 hour')
+          : (mode === 'advised' ? ('🧭 Switched ' + slug + ' to Advised Chat (Super tmux locked)') : ('💬 Switched ' + slug + ' to Chat (Operator only)'));
+        showToast(label, 'ok');
+        await loadFleet();
+      } catch (err) {
+        showToast('Failed to switch mode for ' + slug + ': ' + (err.message || err), 'err');
+      } finally {
+        pendingActions.delete(slug);
+        renderMonitorGrid();
+      }
+    }
+
+    async function doDismissAdvice(slug, adviceId) {
+      try {
+        const res = await fetch('/api/workers/' + encodeURIComponent(slug) + '/advice/' + encodeURIComponent(adviceId) + '/dismiss', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          body: '{}',
+        });
+        const data = await res.json().catch(() => ({ ok: false }));
+        if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        await loadFleet();
+      } catch (err) {
+        showToast('Dismiss failed: ' + (err.message || err), 'err');
+      }
+    }
+
+    window.__onAutoChatExpired = () => { loadFleet(); };
 
     async function doWorkerBarge(slug, action) {
       pendingActions.add(slug);
@@ -1673,6 +2166,51 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
       const bargeBtn = e.target.closest('[data-barge-action]');
       if (bargeBtn) {
         doWorkerBarge(bargeBtn.dataset.slug, bargeBtn.dataset.bargeAction);
+        return;
+      }
+      const modeBtn = e.target.closest('[data-set-mode]');
+      if (modeBtn) {
+        const slug = modeBtn.dataset.slug;
+        const nextMode = modeBtn.dataset.setMode;
+        const w = getProjectWorkers().find((x) => x.slug === slug);
+        const currentMode = w ? getWorkerChatMode(w).mode : 'advised';
+        if (nextMode === currentMode) return;
+        if (nextMode === 'auto') {
+          openAutoChatWarning(slug);
+        } else {
+          doSetChatMode(slug, nextMode, false);
+        }
+        return;
+      }
+      const copyBtn = e.target.closest('[data-copy-advice]');
+      if (copyBtn) {
+        const slug = copyBtn.dataset.slug;
+        const advId = copyBtn.dataset.copyAdvice;
+        const w = getProjectWorkers().find((x) => x.slug === slug);
+        const item = (w && Array.isArray(w.superAdvice)) ? w.superAdvice.find((a) => a.id === advId) : null;
+        if (item && item.suggestedPrompt) {
+          const text = item.suggestedPrompt;
+          const finish = () => {
+            copyBtn.textContent = '✓ Copied';
+            copyBtn.classList.add('copied');
+            setTimeout(() => {
+              copyBtn.textContent = '📋 Copy';
+              copyBtn.classList.remove('copied');
+            }, 2000);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(finish).catch(() => {
+              showToast('Clipboard copy blocked — select text manually.', 'err');
+            });
+          } else {
+            showToast('Clipboard unavailable — select text manually.', 'err');
+          }
+        }
+        return;
+      }
+      const dismissBtn = e.target.closest('[data-dismiss-advice]');
+      if (dismissBtn) {
+        doDismissAdvice(dismissBtn.dataset.slug, dismissBtn.dataset.dismissAdvice);
       }
     });
 
