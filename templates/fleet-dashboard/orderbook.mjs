@@ -1372,6 +1372,33 @@ export async function revokeStandupSession(db, rawToken) {
   return formatStandupSessionRow(row);
 }
 
+export async function listKnownProjectSlugs(db) {
+  const slugs = new Set();
+  if (!db) return [];
+  try {
+    const r1 = await db.prepare('SELECT DISTINCT project_slug FROM standup_sessions WHERE project_slug != ""').all();
+    for (const row of r1.results || []) {
+      const s = String(row?.project_slug || '').trim().toLowerCase();
+      if (VALID_SLUG_RE.test(s)) slugs.add(s);
+    }
+  } catch {}
+  try {
+    const r2 = await db.prepare("SELECT DISTINCT project_slug FROM staged_doc_bundles WHERE project_slug != '' AND status != 'discarded'").all();
+    for (const row of r2.results || []) {
+      const s = String(row?.project_slug || '').trim().toLowerCase();
+      if (VALID_SLUG_RE.test(s)) slugs.add(s);
+    }
+  } catch {}
+  try {
+    const r3 = await db.prepare("SELECT DISTINCT routed_worker_slug FROM ideas WHERE routed_worker_slug LIKE 'project:%' AND status = 'routed'").all();
+    for (const row of r3.results || []) {
+      const s = String(row?.routed_worker_slug || '').replace(/^project:/, '').trim().toLowerCase();
+      if (VALID_SLUG_RE.test(s)) slugs.add(s);
+    }
+  } catch {}
+  return Array.from(slugs).sort();
+}
+
 /**
  * Normalize an incoming Stand-Up POST payload (raw Markdown bundle, JSON { bundle / raw_bundle },
  * or structured JSON { files: [{ path, content }] }) and strictly pin every path inside

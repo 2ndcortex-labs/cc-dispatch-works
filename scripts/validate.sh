@@ -4467,6 +4467,36 @@ const rMcpAfterRevoke = await mcpCall({
 });
 assert.equal(rMcpAfterRevoke.status, 200);
 assert.equal(rMcpAfterRevoke.json.result.isError, true);
+
+// 10. Test GET /api/projects, Revise Existing Project (allow_existing: true), & Dashboard Stand-Up Sessions UI
+const rProjects = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects', {
+  headers: { Authorization: `Bearer ${adminTok}` },
+}), env);
+assert.equal(rProjects.status, 200);
+const projJson = await rProjects.json();
+assert.ok(projJson.projects.some((p) => p.slug === 'voice-sync'));
+assert.ok(projJson.projects.some((p) => p.slug === 'mcp-standup-proj'));
+
+const rRevLaunch = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/launch', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ project_slug: 'voice-sync', title: 'Add webhooks plane', notes: 'Update geometry.md', allow_existing: true }),
+}), env);
+assert.equal(rRevLaunch.status, 201);
+const revLaunch = await rRevLaunch.json();
+assert.equal(revLaunch.isRevision, true);
+assert.equal(revLaunch.project_slug, 'voice-sync');
+assert.ok(revLaunch.geminiPrompt.includes('Revise or expand docs for existing Project "voice-sync"'));
+assert.ok(revLaunch.geminiPrompt.includes('Revision focus: Add webhooks plane'));
+
+const rDashUi = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt' },
+}), env);
+assert.equal(rDashUi.status, 200);
+const dashUiHtml = await rDashUi.text();
+assert.ok(dashUiHtml.includes('dash-revise-project-form'));
+assert.ok(dashUiHtml.includes('dnp-sessions-panel'));
+assert.ok(dashUiHtml.includes('data-dnp-tab="sessions"'));
 NODE_EOF
 echo "Per-Stand-Up Unique Ingest Endpoint & Document Revisioning tests passed!"
 

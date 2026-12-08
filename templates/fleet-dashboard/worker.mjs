@@ -27,6 +27,7 @@ import {
   getStandupSession,
   listExternalWaits,
   listIdeas,
+  listKnownProjectSlugs,
   listProgressUpdates,
   listStagedDocBundles,
   listStandupSessions,
@@ -249,7 +250,7 @@ async function checkProjectSlugAvailability(env, rawSlug) {
   return { slug, available: true, reason: '' };
 }
 
-function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', standupToken = '' }) {
+function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', standupToken = '', isRevision = false }) {
   const domain = cleanDomain(env.CF_DOMAIN) || 'mytunnels.fyi';
   const importUrl = `https://cc-dispatch-works.${domain}/import`;
   const mcpUrl = `https://cc-dispatch-works.${domain}/mcp/standup`;
@@ -257,17 +258,22 @@ function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', s
   const cleanTitle = String(title || '').trim();
   const cleanNotes = String(notes || '').trim();
 
+  const opener = isRevision
+    ? 'Revise or expand docs for existing Project "' + projectSlug + '" in CC Dispatch Works using the notes below. Confirm what we are revising in one short sentence and interview me one question at a time (voice or typed).'
+    : 'Stand up a new Project in CC Dispatch Works using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed).';
+
   const lines = [
     postUrl
-      ? 'Stand up a new Project in CC Dispatch Works using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed). Whenever docs are ready — and anytime I later ask you to revise or update them — call the `post_standup_docs` MCP tool with `standup_token` (or HTTP POST to `STANDUP_POST_URL`) so they are saved directly to this Project (existing docs are automatically preserved with .r1.md/.r2.md revision suffixes). If neither the MCP tool nor outbound HTTP is available, output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.'
-      : 'Stand up a new Project in CC Dispatch Works using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed). When I later send "generate bundle", output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.',
+      ? opener + ' Whenever docs are ready — and anytime I later ask you to revise or update them — call the `post_standup_docs` MCP tool with `standup_token` (or HTTP POST to `STANDUP_POST_URL`) so they are saved directly to this Project (existing docs are automatically preserved with .r1.md/.r2.md revision suffixes). If neither the MCP tool nor outbound HTTP is available, output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.'
+      : opener + ' When I later send "generate bundle", output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.',
     '',
     '- Project slug: ' + projectSlug,
+    ...(isRevision ? ['- Mode: Revise existing Project docs (only post new or updated files)'] : []),
     ...(standupToken ? ['- STANDUP_TOKEN: ' + standupToken] : []),
     ...(postUrl ? ['- STANDUP_POST_URL: ' + postUrl] : []),
     '- Dispatch import URL (fallback): ' + importUrl,
   ];
-  if (cleanTitle) lines.push('- Seed idea: ' + cleanTitle);
+  if (cleanTitle) lines.push((isRevision ? '- Revision focus: ' : '- Seed idea: ') + cleanTitle);
   if (cleanNotes) lines.push('- Notes: ' + cleanNotes);
 
   const plainPrompt = lines.join('\n');
@@ -275,6 +281,7 @@ function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', s
   const encoded = encodeURIComponent(plainPrompt);
   return {
     project_slug: projectSlug,
+    isRevision: Boolean(isRevision),
     standupToken,
     postUrl,
     mcpUrl,
@@ -3081,13 +3088,19 @@ function renderDashboardHtml(env) {
     </main>
   </div>
 
-  <!-- Start New Project Stand-Up Modal -->
+  <!-- Start / Revise Project Stand-Up & Manage Active Links Modal -->
   <div id="new-project-modal" class="modal-backdrop">
     <div class="modal">
       <div class="modal-head">
-        <h2>🚀 Start New Project Stand-Up</h2>
+        <h2>🚀 Project Stand-Up</h2>
         <button type="button" data-close-modal="new-project-modal">✕</button>
       </div>
+      <div id="dnp-tabs" style="display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:8px">
+        <button type="button" class="primary" data-dnp-tab="new">🚀 New Project</button>
+        <button type="button" data-dnp-tab="revise">✏️ Revise Existing</button>
+        <button type="button" data-dnp-tab="sessions">🔗 Active Links <span id="dnp-sessions-count" style="opacity:0.8"></span></button>
+      </div>
+
       <form id="dash-new-project-form" style="display:flex;flex-direction:column;gap:12px">
         <div class="field">
           <label for="dnp-slug">Project Slug (unused, lowercase with hyphens)</label>
@@ -3107,6 +3120,43 @@ function renderDashboardHtml(env) {
           <button id="dnp-submit-btn" type="submit" class="primary">Prepare Stand-Up Interview</button>
         </div>
       </form>
+
+      <form id="dash-revise-project-form" style="display:none;flex-direction:column;gap:12px">
+        <div class="field">
+          <label for="drp-project-select">Existing Project</label>
+          <select id="drp-project-select">
+            <option value="">Loading projects...</option>
+          </select>
+        </div>
+        <div class="field" id="drp-custom-wrap" style="display:none">
+          <label for="drp-custom-slug">Or Enter Project Slug</label>
+          <input id="drp-custom-slug" type="text" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="e.g. acme-billing" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="drp-title">Revision Focus (optional)</label>
+          <input id="drp-title" type="text" placeholder="e.g. Add webhook plane to geometry & tighten red lines" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="drp-notes">Revision Notes (pre-loaded into the Stand-Up interview)</label>
+          <textarea id="drp-notes" placeholder="What changed or what docs should be updated? Prior docs are preserved as .r1.md, .r2.md..."></textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" data-close-modal="new-project-modal">Cancel</button>
+          <button id="drp-submit-btn" type="submit" class="primary">Mint Revision Stand-Up Link</button>
+        </div>
+      </form>
+
+      <div id="dnp-sessions-panel" style="display:none;flex-direction:column;gap:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <div style="font-size:12px;color:var(--muted)">Each Stand-Up link is pinned strictly to one Project in SQLite. Revoke a link anytime to block further posts.</div>
+          <button type="button" id="dnp-sessions-refresh-btn">Refresh</button>
+        </div>
+        <div id="dnp-sessions-list" style="display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" data-close-modal="new-project-modal">Close</button>
+        </div>
+      </div>
+
       <div id="dnp-result" style="display:none;flex-direction:column;gap:10px">
         <div id="dnp-result-msg" style="padding:9px 12px;border-radius:8px;background:#052e16;border:1px solid #16a34a;color:#bbf7d0;font-size:13px"></div>
         <div style="font-size:12px;color:var(--muted)">Launch the Stand-Up interview (voice or typed, phone or desktop) with your idea and unique post endpoint pre-loaded. Reposts automatically keep prior doc revisions (<code>.r1.md</code>, <code>.r2.md</code>):</div>
@@ -5141,6 +5191,180 @@ function renderDashboardHtml(env) {
       }
     }
 
+    const drpForm = document.getElementById('dash-revise-project-form');
+    const drpSelect = document.getElementById('drp-project-select');
+    const drpCustomWrap = document.getElementById('drp-custom-wrap');
+    const drpCustomSlug = document.getElementById('drp-custom-slug');
+    const drpTitleInput = document.getElementById('drp-title');
+    const drpNotesInput = document.getElementById('drp-notes');
+    const drpSubmitBtn = document.getElementById('drp-submit-btn');
+    const dnpSessionsPanel = document.getElementById('dnp-sessions-panel');
+    const dnpSessionsList = document.getElementById('dnp-sessions-list');
+    const dnpSessionsCount = document.getElementById('dnp-sessions-count');
+    const dnpTabsEl = document.getElementById('dnp-tabs');
+    let dnpActiveTab = 'new';
+
+    function showDnpLaunchResult(data, msgText) {
+      dnpLastLaunch = data;
+      dnpForm.style.display = 'none';
+      if (drpForm) drpForm.style.display = 'none';
+      if (dnpSessionsPanel) dnpSessionsPanel.style.display = 'none';
+      dnpResult.style.display = 'flex';
+      document.getElementById('dnp-result-msg').textContent = msgText;
+      const dUrlWrap = document.getElementById('dnp-post-url-wrap');
+      const dUrlInput = document.getElementById('dnp-post-url');
+      if (data.postUrl && dUrlWrap && dUrlInput) {
+        dUrlInput.value = data.postUrl;
+        dUrlWrap.style.display = 'flex';
+      } else if (dUrlWrap) {
+        dUrlWrap.style.display = 'none';
+      }
+      document.getElementById('dnp-prompt-box').textContent = data.geminiPrompt || '';
+      document.getElementById('dnp-claude-link').href = data.claudeUrl || 'https://claude.ai/new';
+      document.getElementById('dnp-chatgpt-link').href = data.chatgptUrl || 'https://chatgpt.com/';
+      loadStandupSessionsList();
+    }
+
+    async function loadExistingProjectsDropdown() {
+      if (!drpSelect) return;
+      drpSelect.innerHTML = '<option value="">Loading projects...</option>';
+      try {
+        const res = await fetch('/api/projects', { headers: { 'X-Requested-With': 'fetch' } });
+        const data = await res.json();
+        const projects = Array.isArray(data?.projects) ? data.projects : [];
+        drpSelect.innerHTML = '';
+        if (projects.length === 0) {
+          const opt = document.createElement('option');
+          opt.value = '__custom__';
+          opt.textContent = 'No existing projects found — enter slug manually';
+          drpSelect.appendChild(opt);
+          if (drpCustomWrap) drpCustomWrap.style.display = 'flex';
+          return;
+        }
+        for (const p of projects) {
+          const opt = document.createElement('option');
+          opt.value = p.slug;
+          const extra = p.crews?.length ? ' (' + p.crews.length + ' crew' + (p.crews.length === 1 ? '' : 's') + ')' : '';
+          opt.textContent = p.slug + extra;
+          drpSelect.appendChild(opt);
+        }
+        const manual = document.createElement('option');
+        manual.value = '__custom__';
+        manual.textContent = 'Other slug (type manually)…';
+        drpSelect.appendChild(manual);
+        if (drpCustomWrap) drpCustomWrap.style.display = 'none';
+      } catch {
+        drpSelect.innerHTML = '<option value="__custom__">Enter project slug manually</option>';
+        if (drpCustomWrap) drpCustomWrap.style.display = 'flex';
+      }
+    }
+
+    async function loadStandupSessionsList() {
+      if (!dnpSessionsList) return;
+      try {
+        const res = await fetch('/api/standup/sessions?status=all&limit=30', { headers: { 'X-Requested-With': 'fetch' } });
+        const data = await res.json();
+        const sessions = Array.isArray(data?.sessions) ? data.sessions : [];
+        const activeCount = sessions.filter((s) => s.status === 'active').length;
+        if (dnpSessionsCount) dnpSessionsCount.textContent = activeCount ? '(' + activeCount + ')' : '';
+        if (sessions.length === 0) {
+          dnpSessionsList.innerHTML = '<div style="padding:12px;border:1px dashed var(--border);border-radius:8px;color:var(--muted);font-size:12px;text-align:center">No Stand-Up links minted yet.</div>';
+          return;
+        }
+        dnpSessionsList.innerHTML = sessions.map((s) => {
+          const isActive = s.status === 'active';
+          const postUrl = window.location.origin + '/api/standup/ingest/' + s.token;
+          const statusStyle = isActive
+            ? 'background:#052e16;border:1px solid #16a34a;color:#86efac'
+            : 'background:#2a1618;border:1px solid #991b1b;color:#fca5a5';
+          const postsLabel = (s.post_count || 0) + ' post' + (s.post_count === 1 ? '' : 's');
+          const lastLabel = s.last_posted_at ? (' · last ' + s.last_posted_at.slice(0, 16).replace('T', ' ') + 'Z') : ' · not posted yet';
+          return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 11px;border-radius:8px;background:#0d1117;border:1px solid #30363d">'
+            + '<div style="min-width:0;flex:1">'
+            + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'
+            + '<strong style="font-size:13px;color:#e6edf3">' + esc(s.project_slug) + '</strong>'
+            + '<span style="font-size:10.5px;padding:1px 6px;border-radius:999px;' + statusStyle + '">' + esc(s.status) + '</span>'
+            + '<span style="font-size:11px;color:var(--muted)">' + esc(postsLabel + lastLabel) + '</span>'
+            + '</div>'
+            + (s.title ? '<div style="font-size:11.5px;color:#94a3b8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(s.title) + '</div>' : '')
+            + '<div style="font-family:ui-monospace,monospace;font-size:10.5px;color:var(--muted);margin-top:2px">' + esc(s.token.slice(0, 14) + '…') + '</div>'
+            + '</div>'
+            + '<div style="display:flex;gap:6px;flex-shrink:0">'
+            + (isActive ? '<button type="button" data-copy-session-url="' + esc(postUrl) + '">Copy URL</button>' : '')
+            + (isActive ? '<button type="button" data-revoke-session="' + esc(s.token) + '" style="border-color:#991b1b;color:#fca5a5">Revoke</button>' : '')
+            + '</div>'
+            + '</div>';
+        }).join('');
+      } catch {
+        dnpSessionsList.innerHTML = '<div style="color:#fca5a5;font-size:12px">Failed to load Stand-Up links.</div>';
+      }
+    }
+
+    function setDnpTab(tab) {
+      dnpActiveTab = tab;
+      dnpResult.style.display = 'none';
+      dnpForm.style.display = tab === 'new' ? 'flex' : 'none';
+      if (drpForm) drpForm.style.display = tab === 'revise' ? 'flex' : 'none';
+      if (dnpSessionsPanel) dnpSessionsPanel.style.display = tab === 'sessions' ? 'flex' : 'none';
+      if (dnpTabsEl) {
+        dnpTabsEl.querySelectorAll('[data-dnp-tab]').forEach((b) => {
+          b.classList.toggle('primary', b.getAttribute('data-dnp-tab') === tab);
+        });
+      }
+      if (tab === 'revise') loadExistingProjectsDropdown();
+      if (tab === 'sessions') loadStandupSessionsList();
+    }
+
+    if (dnpTabsEl) {
+      dnpTabsEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-dnp-tab]');
+        if (btn) setDnpTab(btn.getAttribute('data-dnp-tab'));
+      });
+    }
+    if (drpSelect) {
+      drpSelect.addEventListener('change', () => {
+        if (drpCustomWrap) drpCustomWrap.style.display = drpSelect.value === '__custom__' ? 'flex' : 'none';
+      });
+    }
+    if (dnpSessionsList) {
+      dnpSessionsList.addEventListener('click', async (e) => {
+        const copyBtn = e.target.closest('[data-copy-session-url]');
+        if (copyBtn) {
+          const u = copyBtn.getAttribute('data-copy-session-url');
+          try {
+            await navigator.clipboard.writeText(u);
+            const orig = copyBtn.textContent;
+            copyBtn.textContent = '✓ Copied';
+            setTimeout(() => { copyBtn.textContent = orig; }, 1400);
+          } catch {}
+          return;
+        }
+        const revBtn = e.target.closest('[data-revoke-session]');
+        if (revBtn) {
+          const tok = revBtn.getAttribute('data-revoke-session');
+          revBtn.disabled = true;
+          try {
+            const res = await fetch('/api/standup/sessions/' + encodeURIComponent(tok) + '/revoke', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+              body: '{}',
+            });
+            const data = await res.json().catch(() => ({ ok: false }));
+            if (res.ok && data.ok) {
+              showBanner('ok', 'Revoked Stand-Up link for "' + (data.session?.project_slug || 'project') + '".');
+              await loadStandupSessionsList();
+            } else {
+              showBanner('err', data.error || 'Failed to revoke link');
+            }
+          } finally {
+            revBtn.disabled = false;
+          }
+        }
+      });
+    }
+    const dnpSessRefreshBtn = document.getElementById('dnp-sessions-refresh-btn');
+    if (dnpSessRefreshBtn) dnpSessRefreshBtn.addEventListener('click', loadStandupSessionsList);
+
     if (dnpSlugInput) {
       dnpSlugInput.addEventListener('input', () => {
         clearTimeout(dnpSlugTimer);
@@ -5151,15 +5375,45 @@ function renderDashboardHtml(env) {
       dashNewProjBtn.addEventListener('click', () => {
         dnpLastLaunch = null;
         dnpForm.reset();
-        dnpForm.style.display = 'flex';
-        dnpResult.style.display = 'none';
+        if (drpForm) drpForm.reset();
         if (dnpSlugStatus) dnpSlugStatus.textContent = '';
         if (dnpSubmitBtn) dnpSubmitBtn.disabled = false;
+        setDnpTab('new');
+        loadStandupSessionsList();
         dashNewProjModal.classList.add('open');
         if (dnpSlugInput) dnpSlugInput.focus();
       });
       dashNewProjModal.addEventListener('click', (e) => {
         if (e.target === dashNewProjModal) dashNewProjModal.classList.remove('open');
+      });
+    }
+    if (drpForm) {
+      drpForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const selected = (drpSelect?.value || '').trim().toLowerCase();
+        const project_slug = (selected === '__custom__' ? (drpCustomSlug?.value || '') : selected).trim().toLowerCase();
+        if (!project_slug) {
+          showBanner('err', 'Choose or enter a project slug.');
+          return;
+        }
+        const title = (drpTitleInput?.value || '').trim();
+        const notes = (drpNotesInput?.value || '').trim();
+        drpSubmitBtn.disabled = true;
+        try {
+          const res = await fetch('/api/standup/launch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({ project_slug, title, notes, allow_existing: true }),
+          });
+          const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
+          if (!res.ok || !data.ok) {
+            showBanner('err', data.error || 'Failed to prepare revision stand-up');
+            return;
+          }
+          showDnpLaunchResult(data, '✓ Revision Stand-Up link ready for "' + data.project_slug + '".');
+        } finally {
+          drpSubmitBtn.disabled = false;
+        }
       });
     }
     if (dnpForm) {
@@ -5180,21 +5434,7 @@ function renderDashboardHtml(env) {
             showBanner('err', data.error || 'Failed to prepare stand-up');
             return;
           }
-          dnpLastLaunch = data;
-          dnpForm.style.display = 'none';
-          dnpResult.style.display = 'flex';
-          document.getElementById('dnp-result-msg').textContent = '✓ "' + data.project_slug + '" is ready for Stand-Up.';
-          const dUrlWrap = document.getElementById('dnp-post-url-wrap');
-          const dUrlInput = document.getElementById('dnp-post-url');
-          if (data.postUrl && dUrlWrap && dUrlInput) {
-            dUrlInput.value = data.postUrl;
-            dUrlWrap.style.display = 'flex';
-          } else if (dUrlWrap) {
-            dUrlWrap.style.display = 'none';
-          }
-          document.getElementById('dnp-prompt-box').textContent = data.geminiPrompt || '';
-          document.getElementById('dnp-claude-link').href = data.claudeUrl || 'https://claude.ai/new';
-          document.getElementById('dnp-chatgpt-link').href = data.chatgptUrl || 'https://chatgpt.com/';
+          showDnpLaunchResult(data, '✓ "' + data.project_slug + '" is ready for Stand-Up.');
         } finally {
           dnpSubmitBtn.disabled = false;
         }
@@ -5396,6 +5636,37 @@ export default {
       }
     }
 
+    if (url.pathname === '/api/projects' && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      const bySlug = new Map();
+      try {
+        const docsSummary = await listFleetWorkerDocs(env, { forceFresh: false });
+        if (docsSummary?.enabled && docsSummary.projects) {
+          for (const [slug, info] of Object.entries(docsSummary.projects)) {
+            bySlug.set(slug, {
+              slug,
+              crews: Array.isArray(info?.crews) ? info.crews : [],
+              docCount: Array.isArray(info?.docs) ? info.docs.length : 0,
+              source: 'super-docs',
+            });
+          }
+        }
+      } catch {
+        // Best-effort super-docs lookup
+      }
+      if (env.DB) {
+        const dbSlugs = await listKnownProjectSlugs(env.DB);
+        for (const slug of dbSlugs) {
+          if (!bySlug.has(slug)) {
+            bySlug.set(slug, { slug, crews: [], docCount: 0, source: 'dispatch' });
+          }
+        }
+      }
+      const projects = Array.from(bySlug.values()).sort((a, b) => a.slug.localeCompare(b.slug));
+      return jsonResponse({ ok: true, count: projects.length, projects });
+    }
+
     if (url.pathname === '/api/projects/check' && request.method === 'GET') {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
@@ -5454,6 +5725,7 @@ export default {
           title: finalTitle,
           notes: finalNotes,
           standupToken: session?.token || '',
+          isRevision: allowExisting,
         });
         return jsonResponse({
           ok: true,
