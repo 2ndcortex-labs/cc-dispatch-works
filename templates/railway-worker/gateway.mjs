@@ -30,6 +30,10 @@ import {
   renderToolingSecretsPage,
   syncCrewSecrets,
 } from './crew-secrets.mjs';
+import {
+  readCrewReposStatus,
+  syncCrewRepos,
+} from './crew-repos.mjs';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const PREVIEW_PORT = Number(process.env.PREVIEW_PORT ?? 8081);
@@ -3692,6 +3696,7 @@ export function isAuthorized(req) {
     '/github-auth/status',
     '/tooling-secrets',
     '/secrets/keys',
+    '/repos/status',
     '/control',
     '/control/super-status',
     '/control/supers',
@@ -3928,6 +3933,52 @@ export const server = http.createServer((req, res) => {
         const status = Number(err?.status) || 400;
         res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         return res.end(JSON.stringify({ ok: false, error: err?.message || 'Failed to sync tooling secrets' }));
+      }
+    });
+    return;
+  }
+  if (req.method === 'GET' && urlObj.pathname === '/repos/status') {
+    const status = readCrewReposStatus();
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ worker: process.env.PROJECT_SLUG || 'claude-worker', ...status }));
+  }
+  if (req.method === 'POST' && urlObj.pathname === '/repos/sync') {
+    if (!isValidToken(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ ok: false, error: 'Unauthorized: /repos/sync requires Bearer MCP_BEARER_TOKEN' }));
+    }
+    const chunks = [];
+    let totalBytes = 0;
+    let aborted = false;
+    req.on('data', (chunk) => {
+      totalBytes += chunk.length;
+      if (totalBytes > 512 * 1024) {
+        aborted = true;
+        res.writeHead(413, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ ok: false, error: 'Payload too large' }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (aborted) return;
+      let body = {};
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8').trim();
+        body = raw ? JSON.parse(raw) : {};
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ok: false, error: 'Invalid JSON payload' }));
+      }
+      try {
+        const result = syncCrewRepos(body);
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ worker: process.env.PROJECT_SLUG || 'claude-worker', ...result }));
+      } catch (err) {
+        const status = Number(err?.status) || 400;
+        res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ok: false, error: err?.message || 'Failed to sync crew repositories' }));
       }
     });
     return;

@@ -2061,3 +2061,619 @@ export async function dismissCrewSuperAdvice(db, workerSlug, adviceId) {
     .first();
   return formatSuperAdviceRow(row);
 }
+
+// ---------------------------------------------------------------------------
+// Road Project Repo Pool (Encrypted FGT Vault) + Crew Target/Reference Seats
+// ---------------------------------------------------------------------------
+
+const repoVaultMigratedDbs = new WeakSet();
+const VALID_MOUNT_DIR_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+const RESERVED_MOUNT_DIRS = new Set([
+  'corhub',
+  'preview',
+  'node_modules',
+  '.config',
+  '.secrets',
+  '.claude',
+  '.git',
+  '.onboarding',
+]);
+
+export async function ensureRepoVaultTables(db) {
+  if (!db || repoVaultMigratedDbs.has(db)) return;
+  try {
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS project_repos (
+        id TEXT PRIMARY KEY,
+        project_slug TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        repo_name TEXT NOT NULL,
+        full_name TEXT NOT NULL,
+        html_url TEXT NOT NULL,
+        clone_url TEXT NOT NULL,
+        default_branch TEXT NOT NULL DEFAULT 'main',
+        description TEXT NOT NULL DEFAULT '',
+        rw_token_enc TEXT NOT NULL DEFAULT '',
+        rw_token_name TEXT NOT NULL DEFAULT '',
+        rw_token_updated_at TEXT NOT NULL DEFAULT '',
+        ro_token_enc TEXT NOT NULL DEFAULT '',
+        ro_token_name TEXT NOT NULL DEFAULT '',
+        ro_token_updated_at TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL DEFAULT 'operator',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(project_slug, full_name)
+      )`
+    ).run();
+    await db.prepare(
+      'CREATE INDEX IF NOT EXISTS idx_project_repos_project ON project_repos(project_slug, created_at ASC)'
+    ).run();
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS crew_repos (
+        id TEXT PRIMARY KEY,
+        crew_slug TEXT NOT NULL,
+        repo_id TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'target' CHECK (role IN ('target', 'reference')),
+        mount_dir TEXT NOT NULL DEFAULT '',
+        scope_paths TEXT NOT NULL DEFAULT '',
+        branch_prefix TEXT NOT NULL DEFAULT '',
+        secret_key TEXT NOT NULL DEFAULT '',
+        last_synced_at TEXT NOT NULL DEFAULT '',
+        last_sync_status TEXT NOT NULL DEFAULT '',
+        last_sync_error TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(crew_slug, repo_id)
+      )`
+    ).run();
+    await db.prepare(
+      'CREATE INDEX IF NOT EXISTS idx_crew_repos_crew ON crew_repos(crew_slug, created_at ASC)'
+    ).run();
+    await db.prepare(
+      'CREATE INDEX IF NOT EXISTS idx_crew_repos_repo ON crew_repos(repo_id, crew_slug ASC)'
+    ).run();
+    repoVaultMigratedDbs.add(db);
+  } catch {
+    // Allow retry on transient failures
+  }
+}
+
+function bytesToBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+async function deriveVaultAesKey(secretMaterial) {
+  const raw = String(secretMaterial || '').trim();
+  if (!raw) {
+    const err = new Error('Repo FGT vault requires MCP_BASE_SECRET (or REPO_VAULT_KEY) configured on CC Dispatch Works.');
+    err.status = 503;
+    throw err;
+  }
+  const enc = new TextEncoder();
+  const digest = await crypto.subtle.digest('SHA-256', enc.encode(`cc-dispatch-repo-vault-v1:${raw}`));
+  return crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+export async function encryptVaultToken(secretMaterial, plaintext) {
+  const clean = String(plaintext || '').trim();
+  if (!clean) return '';
+  const key = await deriveVaultAesKey(secretMaterial);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ctBuf = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(clean)
+  );
+  return `v1:${bytesToBase64(iv)}:${bytesToBase64(new Uint8Array(ctBuf))}`;
+}
+
+export async function decryptVaultToken(secretMaterial, encoded) {
+  const raw = String(encoded || '').trim();
+  if (!raw) return '';
+  const parts = raw.split(':');
+  if (parts.length !== 3 || parts[0] !== 'v1') {
+    throw new Error('Unsupported encrypted vault token format');
+  }
+  const key = await deriveVaultAesKey(secretMaterial);
+  const iv = base64ToBytes(parts[1]);
+  const ct = base64ToBytes(parts[2]);
+  const ptBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+  return new TextDecoder().decode(ptBuf);
+}
+
+export function suggestRepoTokenName(projectSlug, repoName, access = 'rw') {
+  const p = String(projectSlug || 'proj').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'proj';
+  const r = String(repoName || 'repo').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'repo';
+  const suffix = access === 'ro' ? 'ro' : 'rw';
+  return `ccw-${p}-${r}-${suffix}`;
+}
+
+export function deriveRepoSecretKey(owner, repoName) {
+  const norm = `${String(owner || '')}_${String(repoName || '')}`
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const suffix = norm.slice(0, 48) || 'REPO';
+  return `GH_REPO_TOKEN_${suffix}`.slice(0, 64);
+}
+
+export function sanitizeMountDir(rawMountDir, fallbackRepoName = '') {
+  const candidate = String(rawMountDir || fallbackRepoName || '').trim().replace(/^\/+|\/+$/g, '');
+  if (!candidate || !VALID_MOUNT_DIR_RE.test(candidate) || RESERVED_MOUNT_DIRS.has(candidate.toLowerCase())) {
+    const safeFallback = String(fallbackRepoName || 'repo')
+      .trim()
+      .replace(/[^A-Za-z0-9._-]+/g, '-')
+      .replace(/^[-.]+|[-.]+$/g, '')
+      .slice(0, 64) || 'repo';
+    return RESERVED_MOUNT_DIRS.has(safeFallback.toLowerCase()) ? `repo-${safeFallback}` : safeFallback;
+  }
+  return candidate;
+}
+
+function formatProjectRepoRow(row, { seats = [], includeEncrypted = false } = {}) {
+  if (!row) return null;
+  const suggestedRwTokenName = suggestRepoTokenName(row.project_slug, row.repo_name, 'rw');
+  const suggestedRoTokenName = suggestRepoTokenName(row.project_slug, row.repo_name, 'ro');
+  const out = {
+    id: row.id,
+    project_slug: row.project_slug,
+    owner: row.owner,
+    repo_name: row.repo_name,
+    full_name: row.full_name,
+    html_url: row.html_url,
+    clone_url: row.clone_url,
+    default_branch: row.default_branch || 'main',
+    description: row.description || '',
+    hasRwToken: Boolean(row.rw_token_enc),
+    rwTokenName: row.rw_token_name || (row.rw_token_enc ? suggestedRwTokenName : ''),
+    rwTokenUpdatedAt: row.rw_token_updated_at || '',
+    hasRoToken: Boolean(row.ro_token_enc),
+    roTokenName: row.ro_token_name || (row.ro_token_enc ? suggestedRoTokenName : ''),
+    roTokenUpdatedAt: row.ro_token_updated_at || '',
+    suggestedRwTokenName,
+    suggestedRoTokenName,
+    secretKey: deriveRepoSecretKey(row.owner, row.repo_name),
+    created_by: row.created_by || 'operator',
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    seats,
+  };
+  if (includeEncrypted) {
+    out._rwTokenEnc = row.rw_token_enc || '';
+    out._roTokenEnc = row.ro_token_enc || '';
+  }
+  return out;
+}
+
+function formatCrewRepoSeatRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    crew_slug: row.crew_slug,
+    repo_id: row.repo_id,
+    role: row.role === 'reference' ? 'reference' : 'target',
+    mount_dir: row.mount_dir || row.repo_name || '',
+    scope_paths: row.scope_paths || '',
+    branch_prefix: row.branch_prefix || '',
+    secret_key: row.secret_key || (row.owner && row.repo_name ? deriveRepoSecretKey(row.owner, row.repo_name) : ''),
+    last_synced_at: row.last_synced_at || '',
+    last_sync_status: row.last_sync_status || '',
+    last_sync_error: row.last_sync_error || '',
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    ...(row.full_name ? {
+      project_slug: row.project_slug || '',
+      owner: row.owner || '',
+      repo_name: row.repo_name || '',
+      full_name: row.full_name,
+      html_url: row.html_url || '',
+      clone_url: row.clone_url || '',
+      default_branch: row.default_branch || 'main',
+      hasRwToken: Boolean(row.rw_token_enc),
+      hasRoToken: Boolean(row.ro_token_enc),
+      hasToken: row.role === 'reference' ? Boolean(row.ro_token_enc || row.rw_token_enc) : Boolean(row.rw_token_enc),
+      tokenMode: row.role === 'reference'
+        ? (row.ro_token_enc ? 'ro' : (row.rw_token_enc ? 'rw-fallback' : 'default'))
+        : (row.rw_token_enc ? 'rw' : 'default'),
+    } : {}),
+  };
+}
+
+export async function listProjectRepos(db, projectSlug, { includeEncrypted = false } = {}) {
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  if (!db || !VALID_SLUG_RE.test(cleanProject)) return [];
+  await ensureRepoVaultTables(db);
+  const rRes = await db.prepare(
+    'SELECT * FROM project_repos WHERE project_slug = ? ORDER BY created_at ASC'
+  ).bind(cleanProject).all();
+  const repoRows = rRes.results || [];
+  if (repoRows.length === 0) return [];
+  const sRes = await db.prepare(
+    `SELECT cr.*, pr.project_slug, pr.owner, pr.repo_name, pr.full_name, pr.html_url, pr.clone_url, pr.default_branch, pr.rw_token_enc, pr.ro_token_enc
+     FROM crew_repos cr
+     JOIN project_repos pr ON pr.id = cr.repo_id
+     WHERE pr.project_slug = ?
+     ORDER BY cr.crew_slug ASC`
+  ).bind(cleanProject).all();
+  const seatsByRepo = new Map();
+  for (const s of (sRes.results || [])) {
+    if (!seatsByRepo.has(s.repo_id)) seatsByRepo.set(s.repo_id, []);
+    seatsByRepo.get(s.repo_id).push(formatCrewRepoSeatRow(s));
+  }
+  return repoRows.map((r) => formatProjectRepoRow(r, {
+    seats: seatsByRepo.get(r.id) || [],
+    includeEncrypted,
+  }));
+}
+
+export async function getProjectRepoById(db, repoId, { includeEncrypted = false } = {}) {
+  const cleanId = String(repoId || '').trim();
+  if (!db || !cleanId) return null;
+  await ensureRepoVaultTables(db);
+  const row = await db.prepare('SELECT * FROM project_repos WHERE id = ? LIMIT 1').bind(cleanId).first();
+  if (!row) return null;
+  const sRes = await db.prepare(
+    `SELECT cr.*, pr.project_slug, pr.owner, pr.repo_name, pr.full_name, pr.html_url, pr.clone_url, pr.default_branch, pr.rw_token_enc, pr.ro_token_enc
+     FROM crew_repos cr
+     JOIN project_repos pr ON pr.id = cr.repo_id
+     WHERE cr.repo_id = ?
+     ORDER BY cr.crew_slug ASC`
+  ).bind(cleanId).all();
+  const seats = (sRes.results || []).map(formatCrewRepoSeatRow);
+  return formatProjectRepoRow(row, { seats, includeEncrypted });
+}
+
+export async function upsertProjectRepo(
+  db,
+  vaultSecret,
+  {
+    projectSlug,
+    owner,
+    repoName,
+    fullName,
+    htmlUrl,
+    cloneUrl,
+    defaultBranch = 'main',
+    description = '',
+    rwToken = '',
+    rwTokenName = '',
+    clearRwToken = false,
+    roToken = '',
+    roTokenName = '',
+    clearRoToken = false,
+    actor = 'operator',
+  } = {}
+) {
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanProject)) throw new Error('Invalid Road Project slug');
+  const cleanOwner = String(owner || '').trim();
+  const cleanRepo = String(repoName || '').trim();
+  const cleanFull = String(fullName || `${cleanOwner}/${cleanRepo}`).trim();
+  if (!cleanOwner || !cleanRepo || !cleanFull.includes('/')) {
+    throw new Error('Valid GitHub owner and repository name are required');
+  }
+  await ensureRepoVaultTables(db);
+  const cleanBranch = String(defaultBranch || 'main').trim().replace(/[^A-Za-z0-9._/-]/g, '').slice(0, 80) || 'main';
+  const cleanDesc = redactText(String(description || '').trim(), 240);
+  const cleanHtml = String(htmlUrl || `https://github.com/${cleanFull}`).trim();
+  const cleanClone = String(cloneUrl || `https://github.com/${cleanFull}.git`).trim();
+  const now = new Date().toISOString();
+
+  const existing = await db.prepare(
+    'SELECT * FROM project_repos WHERE project_slug = ? AND LOWER(full_name) = LOWER(?) LIMIT 1'
+  ).bind(cleanProject, cleanFull).first();
+
+  let rwEnc = existing?.rw_token_enc || '';
+  let rwName = existing?.rw_token_name || '';
+  let rwUpdatedAt = existing?.rw_token_updated_at || '';
+  if (clearRwToken) {
+    rwEnc = '';
+    rwName = '';
+    rwUpdatedAt = '';
+  } else if (String(rwToken || '').trim()) {
+    rwEnc = await encryptVaultToken(vaultSecret, rwToken);
+    rwName = String(rwTokenName || '').trim().slice(0, 120) || suggestRepoTokenName(cleanProject, cleanRepo, 'rw');
+    rwUpdatedAt = now;
+  } else if (String(rwTokenName || '').trim() && rwEnc) {
+    rwName = String(rwTokenName).trim().slice(0, 120);
+  }
+
+  let roEnc = existing?.ro_token_enc || '';
+  let roName = existing?.ro_token_name || '';
+  let roUpdatedAt = existing?.ro_token_updated_at || '';
+  if (clearRoToken) {
+    roEnc = '';
+    roName = '';
+    roUpdatedAt = '';
+  } else if (String(roToken || '').trim()) {
+    roEnc = await encryptVaultToken(vaultSecret, roToken);
+    roName = String(roTokenName || '').trim().slice(0, 120) || suggestRepoTokenName(cleanProject, cleanRepo, 'ro');
+    roUpdatedAt = now;
+  } else if (String(roTokenName || '').trim() && roEnc) {
+    roName = String(roTokenName).trim().slice(0, 120);
+  }
+
+  if (!existing) {
+    const id = `repo_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    await db.prepare(
+      `INSERT INTO project_repos (
+        id, project_slug, owner, repo_name, full_name, html_url, clone_url,
+        default_branch, description,
+        rw_token_enc, rw_token_name, rw_token_updated_at,
+        ro_token_enc, ro_token_name, ro_token_updated_at,
+        created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      id, cleanProject, cleanOwner, cleanRepo, cleanFull, cleanHtml, cleanClone,
+      cleanBranch, cleanDesc,
+      rwEnc, rwName, rwUpdatedAt,
+      roEnc, roName, roUpdatedAt,
+      String(actor || 'operator').slice(0, 80), now, now
+    ).run();
+    return { created: true, repo: await getProjectRepoById(db, id) };
+  }
+
+  await db.prepare(
+    `UPDATE project_repos SET
+      default_branch = ?,
+      description = ?,
+      rw_token_enc = ?,
+      rw_token_name = ?,
+      rw_token_updated_at = ?,
+      ro_token_enc = ?,
+      ro_token_name = ?,
+      ro_token_updated_at = ?,
+      updated_at = ?
+     WHERE id = ?`
+  ).bind(
+    cleanBranch,
+    cleanDesc || existing.description || '',
+    rwEnc, rwName, rwUpdatedAt,
+    roEnc, roName, roUpdatedAt,
+    now, existing.id
+  ).run();
+  return { created: false, repo: await getProjectRepoById(db, existing.id) };
+}
+
+export async function updateProjectRepoById(
+  db,
+  vaultSecret,
+  repoId,
+  {
+    defaultBranch,
+    description,
+    rwToken = '',
+    rwTokenName = '',
+    clearRwToken = false,
+    roToken = '',
+    roTokenName = '',
+    clearRoToken = false,
+  } = {}
+) {
+  const cleanId = String(repoId || '').trim();
+  if (!db || !cleanId) return null;
+  await ensureRepoVaultTables(db);
+  const existing = await db.prepare('SELECT * FROM project_repos WHERE id = ? LIMIT 1').bind(cleanId).first();
+  if (!existing) return null;
+  const now = new Date().toISOString();
+
+  const nextBranch = defaultBranch !== undefined
+    ? (String(defaultBranch || 'main').trim().replace(/[^A-Za-z0-9._/-]/g, '').slice(0, 80) || 'main')
+    : existing.default_branch;
+  const nextDesc = description !== undefined
+    ? redactText(String(description || '').trim(), 240)
+    : existing.description;
+
+  let rwEnc = existing.rw_token_enc || '';
+  let rwName = existing.rw_token_name || '';
+  let rwUpdatedAt = existing.rw_token_updated_at || '';
+  if (clearRwToken) {
+    rwEnc = '';
+    rwName = '';
+    rwUpdatedAt = '';
+  } else if (String(rwToken || '').trim()) {
+    rwEnc = await encryptVaultToken(vaultSecret, rwToken);
+    rwName = String(rwTokenName || '').trim().slice(0, 120) || suggestRepoTokenName(existing.project_slug, existing.repo_name, 'rw');
+    rwUpdatedAt = now;
+  } else if (String(rwTokenName || '').trim() && rwEnc) {
+    rwName = String(rwTokenName).trim().slice(0, 120);
+  }
+
+  let roEnc = existing.ro_token_enc || '';
+  let roName = existing.ro_token_name || '';
+  let roUpdatedAt = existing.ro_token_updated_at || '';
+  if (clearRoToken) {
+    roEnc = '';
+    roName = '';
+    roUpdatedAt = '';
+  } else if (String(roToken || '').trim()) {
+    roEnc = await encryptVaultToken(vaultSecret, roToken);
+    roName = String(roTokenName || '').trim().slice(0, 120) || suggestRepoTokenName(existing.project_slug, existing.repo_name, 'ro');
+    roUpdatedAt = now;
+  } else if (String(roTokenName || '').trim() && roEnc) {
+    roName = String(roTokenName).trim().slice(0, 120);
+  }
+
+  await db.prepare(
+    `UPDATE project_repos SET
+      default_branch = ?,
+      description = ?,
+      rw_token_enc = ?,
+      rw_token_name = ?,
+      rw_token_updated_at = ?,
+      ro_token_enc = ?,
+      ro_token_name = ?,
+      ro_token_updated_at = ?,
+      updated_at = ?
+     WHERE id = ?`
+  ).bind(
+    nextBranch, nextDesc,
+    rwEnc, rwName, rwUpdatedAt,
+    roEnc, roName, roUpdatedAt,
+    now, cleanId
+  ).run();
+  return getProjectRepoById(db, cleanId);
+}
+
+export async function deleteProjectRepo(db, repoId) {
+  const cleanId = String(repoId || '').trim();
+  if (!db || !cleanId) return null;
+  await ensureRepoVaultTables(db);
+  const existing = await getProjectRepoById(db, cleanId);
+  if (!existing) return null;
+  await db.prepare('DELETE FROM crew_repos WHERE repo_id = ?').bind(cleanId).run();
+  await db.prepare('DELETE FROM project_repos WHERE id = ?').bind(cleanId).run();
+  return existing;
+}
+
+export async function upsertCrewRepoSeat(
+  db,
+  { crewSlug, repoId, role = 'target', mountDir = '', scopePaths = '', branchPrefix = '' } = {}
+) {
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  const cleanRepoId = String(repoId || '').trim();
+  if (!VALID_SLUG_RE.test(cleanCrew)) throw new Error('Invalid crew slug');
+  if (!cleanRepoId) throw new Error('repo_id is required');
+  await ensureRepoVaultTables(db);
+  const repo = await db.prepare('SELECT * FROM project_repos WHERE id = ? LIMIT 1').bind(cleanRepoId).first();
+  if (!repo) {
+    const err = new Error(`Project repo "${cleanRepoId}" not found.`);
+    err.status = 404;
+    throw err;
+  }
+  const cleanRole = String(role || 'target').trim().toLowerCase() === 'reference' ? 'reference' : 'target';
+  const cleanMount = sanitizeMountDir(mountDir, repo.repo_name);
+  const cleanScope = redactText(String(scopePaths || '').trim(), 200);
+  let cleanBranchPrefix = String(branchPrefix || '').trim().replace(/[^A-Za-z0-9._/-]/g, '').slice(0, 80);
+
+  // Guardrail: when multiple crews share a Target seat on the same repo, auto-suggest crew/<slug>/ branch prefix if blank
+  if (cleanRole === 'target' && !cleanBranchPrefix) {
+    const otherTargets = await db.prepare(
+      "SELECT COUNT(*) AS cnt FROM crew_repos WHERE repo_id = ? AND role = 'target' AND crew_slug != ?"
+    ).bind(cleanRepoId, cleanCrew).first();
+    if (Number(otherTargets?.cnt || 0) > 0) {
+      cleanBranchPrefix = `crew/${cleanCrew}/`;
+    }
+  }
+
+  const secretKey = deriveRepoSecretKey(repo.owner, repo.repo_name);
+  const now = new Date().toISOString();
+  const id = `seat_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+
+  await db.prepare(
+    `INSERT INTO crew_repos (
+      id, crew_slug, repo_id, role, mount_dir, scope_paths, branch_prefix, secret_key, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(crew_slug, repo_id) DO UPDATE SET
+      role = excluded.role,
+      mount_dir = excluded.mount_dir,
+      scope_paths = excluded.scope_paths,
+      branch_prefix = excluded.branch_prefix,
+      secret_key = excluded.secret_key,
+      updated_at = excluded.updated_at`
+  ).bind(id, cleanCrew, cleanRepoId, cleanRole, cleanMount, cleanScope, cleanBranchPrefix, secretKey, now, now).run();
+
+  const row = await db.prepare(
+    `SELECT cr.*, pr.project_slug, pr.owner, pr.repo_name, pr.full_name, pr.html_url, pr.clone_url, pr.default_branch, pr.rw_token_enc, pr.ro_token_enc
+     FROM crew_repos cr
+     JOIN project_repos pr ON pr.id = cr.repo_id
+     WHERE cr.crew_slug = ? AND cr.repo_id = ? LIMIT 1`
+  ).bind(cleanCrew, cleanRepoId).first();
+  return formatCrewRepoSeatRow(row);
+}
+
+export async function removeCrewRepoSeat(db, crewSlug, repoId) {
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  const cleanRepoId = String(repoId || '').trim();
+  if (!db || !VALID_SLUG_RE.test(cleanCrew) || !cleanRepoId) return null;
+  await ensureRepoVaultTables(db);
+  const row = await db.prepare(
+    `SELECT cr.*, pr.project_slug, pr.owner, pr.repo_name, pr.full_name, pr.html_url, pr.clone_url, pr.default_branch, pr.rw_token_enc, pr.ro_token_enc
+     FROM crew_repos cr
+     JOIN project_repos pr ON pr.id = cr.repo_id
+     WHERE cr.crew_slug = ? AND cr.repo_id = ? LIMIT 1`
+  ).bind(cleanCrew, cleanRepoId).first();
+  if (!row) return null;
+  await db.prepare('DELETE FROM crew_repos WHERE crew_slug = ? AND repo_id = ?').bind(cleanCrew, cleanRepoId).run();
+  return formatCrewRepoSeatRow(row);
+}
+
+export async function recordCrewRepoSyncResult(db, { crewSlug, repoId, status = 'synced', error = '' } = {}) {
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  const cleanRepoId = String(repoId || '').trim();
+  if (!db || !VALID_SLUG_RE.test(cleanCrew) || !cleanRepoId) return;
+  await ensureRepoVaultTables(db);
+  const now = new Date().toISOString();
+  await db.prepare(
+    `UPDATE crew_repos SET last_synced_at = ?, last_sync_status = ?, last_sync_error = ?, updated_at = ?
+     WHERE crew_slug = ? AND repo_id = ?`
+  ).bind(now, String(status || 'synced').slice(0, 40), redactText(String(error || ''), 240), now, cleanCrew, cleanRepoId).run();
+}
+
+export async function listCrewRepos(db, crewSlug, { includeEncrypted = false } = {}) {
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  if (!db || !VALID_SLUG_RE.test(cleanCrew)) return [];
+  await ensureRepoVaultTables(db);
+  const res = await db.prepare(
+    `SELECT cr.*, pr.project_slug, pr.owner, pr.repo_name, pr.full_name, pr.html_url, pr.clone_url, pr.default_branch, pr.rw_token_enc, pr.ro_token_enc
+     FROM crew_repos cr
+     JOIN project_repos pr ON pr.id = cr.repo_id
+     WHERE cr.crew_slug = ?
+     ORDER BY cr.created_at ASC`
+  ).bind(cleanCrew).all();
+  return (res.results || []).map((row) => {
+    const formatted = formatCrewRepoSeatRow(row);
+    if (includeEncrypted) {
+      formatted._rwTokenEnc = row.rw_token_enc || '';
+      formatted._roTokenEnc = row.ro_token_enc || '';
+    }
+    return formatted;
+  });
+}
+
+export async function getFleetReposMaps(db) {
+  const byProject = {};
+  const byCrew = {};
+  if (!db) return { byProject, byCrew };
+  try {
+    await ensureRepoVaultTables(db);
+    const [rRes, sRes] = await Promise.all([
+      db.prepare('SELECT * FROM project_repos ORDER BY created_at ASC').all(),
+      db.prepare(
+        `SELECT cr.*, pr.project_slug, pr.owner, pr.repo_name, pr.full_name, pr.html_url, pr.clone_url, pr.default_branch, pr.rw_token_enc, pr.ro_token_enc
+         FROM crew_repos cr
+         JOIN project_repos pr ON pr.id = cr.repo_id
+         ORDER BY cr.created_at ASC`
+      ).all(),
+    ]);
+    const seatsByRepo = new Map();
+    for (const s of (sRes.results || [])) {
+      const seat = formatCrewRepoSeatRow(s);
+      if (!seatsByRepo.has(seat.repo_id)) seatsByRepo.set(seat.repo_id, []);
+      seatsByRepo.get(seat.repo_id).push(seat);
+      if (!byCrew[seat.crew_slug]) byCrew[seat.crew_slug] = [];
+      byCrew[seat.crew_slug].push(seat);
+    }
+    for (const r of (rRes.results || [])) {
+      const repo = formatProjectRepoRow(r, { seats: seatsByRepo.get(r.id) || [] });
+      if (!byProject[repo.project_slug]) byProject[repo.project_slug] = [];
+      byProject[repo.project_slug].push(repo);
+    }
+  } catch {
+    // Tables not migrated yet
+  }
+  return { byProject, byCrew };
+}

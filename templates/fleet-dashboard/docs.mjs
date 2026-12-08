@@ -1092,3 +1092,144 @@ export async function ensureNexusRepo(
     error: `GitHub create for ${fullName} failed (HTTP ${createRes.status}): ${errBody.message || 'check SCL_GITHUB_ADMIN_TOKEN permissions (Administration + Contents: Read & Write)'}`,
   };
 }
+
+const VALID_GH_SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+/**
+ * Parse a GitHub repository reference (`https://github.com/owner/repo(.git)`, `owner/repo`, or bare `repo`
+ * when `defaultOwner` is provided) into normalized GitHub fields.
+ */
+export function parseGitHubRepoInput(raw = '', defaultOwner = '') {
+  let s = String(raw || '').trim();
+  if (!s) return null;
+  s = s.replace(/^git@github\.com:/i, '');
+  s = s.replace(/^https?:\/\/(?:www\.)?github\.com\//i, '');
+  s = s.replace(/\.git$/i, '');
+  s = s.replace(/^\/+|\/+$/g, '');
+  const parts = s.split('/').filter(Boolean);
+  let owner = '';
+  let repoName = '';
+  if (parts.length === 1) {
+    owner = String(defaultOwner || '').trim();
+    repoName = parts[0];
+  } else if (parts.length >= 2) {
+    owner = parts[0];
+    repoName = parts[1];
+  } else {
+    return null;
+  }
+  if (!VALID_GH_SEGMENT_RE.test(owner) || !VALID_GH_SEGMENT_RE.test(repoName)) {
+    return null;
+  }
+  if (repoName === '.' || repoName === '..' || owner === '.' || owner === '..') {
+    return null;
+  }
+  const fullName = `${owner}/${repoName}`;
+  return {
+    owner,
+    repoName,
+    fullName,
+    htmlUrl: `https://github.com/${fullName}`,
+    cloneUrl: `https://github.com/${fullName}.git`,
+  };
+}
+
+/**
+ * Idempotently ensure a private GitHub repository (`owner/repoName`) exists for a Road Project,
+ * initialized with `README.md` on `main` when newly created.
+ */
+export async function ensureProjectGitHubRepo(
+  env = {},
+  {
+    owner = '',
+    repoName = '',
+    description = '',
+    privateRepo = true,
+    autoInit = true,
+    apiBase = GITHUB_API_BASE,
+    fetchImpl = fetch,
+  } = {}
+) {
+  const parsed = parseGitHubRepoInput(owner ? `${owner}/${repoName}` : repoName, resolveGitHubOwner(env));
+  if (!parsed) {
+    return { ok: false, skipped: false, error: 'Invalid GitHub owner/repo name.' };
+  }
+  const token = cleanToken(env.GITHUB_ADMIN_TOKEN);
+  if (!token) {
+    return {
+      ok: false,
+      skipped: true,
+      reason: 'GITHUB_ADMIN_TOKEN is not configured on CC Dispatch Works.',
+    };
+  }
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  const repoUrl = `${base}/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repoName)}`;
+
+  const checkRes = await fetchImpl(repoUrl, {
+    method: 'GET',
+    headers: githubHeaders(token),
+  });
+  if (checkRes.ok) {
+    const existing = await checkRes.json().catch(() => ({}));
+    return formatNexusRepoResult(existing, { owner: parsed.owner, repo: parsed.repoName, created: false, reused: true });
+  }
+  if (checkRes.status !== 404) {
+    const errBody = await checkRes.json().catch(() => ({}));
+    return {
+      ok: false,
+      skipped: false,
+      status: checkRes.status,
+      owner: parsed.owner,
+      repo: parsed.repoName,
+      fullName: parsed.fullName,
+      error: `GitHub lookup for ${parsed.fullName} failed (HTTP ${checkRes.status}): ${errBody.message || 'unexpected error'}`,
+    };
+  }
+
+  const payload = {
+    name: parsed.repoName,
+    description: String(description || '').trim().slice(0, 300),
+    private: privateRepo !== false,
+    auto_init: autoInit !== false,
+  };
+  const createHeaders = {
+    ...githubHeaders(token),
+    'Content-Type': 'application/json',
+  };
+  let createRes = await fetchImpl(`${base}/orgs/${encodeURIComponent(parsed.owner)}/repos`, {
+    method: 'POST',
+    headers: createHeaders,
+    body: JSON.stringify(payload),
+  });
+  if (createRes.status === 404) {
+    createRes = await fetchImpl(`${base}/user/repos`, {
+      method: 'POST',
+      headers: createHeaders,
+      body: JSON.stringify(payload),
+    });
+  }
+  if (createRes.ok) {
+    const created = await createRes.json().catch(() => ({}));
+    return formatNexusRepoResult(created, { owner: parsed.owner, repo: parsed.repoName, created: true, reused: false });
+  }
+  if (createRes.status === 422) {
+    const recheckRes = await fetchImpl(repoUrl, {
+      method: 'GET',
+      headers: githubHeaders(token),
+    });
+    if (recheckRes.ok) {
+      const existing = await recheckRes.json().catch(() => ({}));
+      return formatNexusRepoResult(existing, { owner: parsed.owner, repo: parsed.repoName, created: false, reused: true });
+    }
+  }
+  const errBody = await createRes.json().catch(() => ({}));
+  return {
+    ok: false,
+    skipped: false,
+    status: createRes.status,
+    owner: parsed.owner,
+    repo: parsed.repoName,
+    fullName: parsed.fullName,
+    error: `GitHub create for ${parsed.fullName} failed (HTTP ${createRes.status}): ${errBody.message || 'check SCL_GITHUB_ADMIN_TOKEN permissions'}`,
+  };
+}

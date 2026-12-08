@@ -202,3 +202,51 @@ CREATE TABLE IF NOT EXISTS crew_super_advice (
 
 CREATE INDEX IF NOT EXISTS idx_crew_super_advice_worker
   ON crew_super_advice(worker_slug, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS project_repos (
+  id TEXT PRIMARY KEY,
+  project_slug TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  repo_name TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  html_url TEXT NOT NULL,
+  clone_url TEXT NOT NULL,
+  default_branch TEXT NOT NULL DEFAULT 'main',
+  description TEXT NOT NULL DEFAULT '',
+  rw_token_enc TEXT NOT NULL DEFAULT '',
+  rw_token_name TEXT NOT NULL DEFAULT '',
+  rw_token_updated_at TEXT NOT NULL DEFAULT '',
+  ro_token_enc TEXT NOT NULL DEFAULT '',
+  ro_token_name TEXT NOT NULL DEFAULT '',
+  ro_token_updated_at TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT 'operator',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(project_slug, full_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_repos_project
+  ON project_repos(project_slug, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS crew_repos (
+  id TEXT PRIMARY KEY,
+  crew_slug TEXT NOT NULL,
+  repo_id TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'target' CHECK (role IN ('target', 'reference')),
+  mount_dir TEXT NOT NULL DEFAULT '',
+  scope_paths TEXT NOT NULL DEFAULT '',
+  branch_prefix TEXT NOT NULL DEFAULT '',
+  secret_key TEXT NOT NULL DEFAULT '',
+  last_synced_at TEXT NOT NULL DEFAULT '',
+  last_sync_status TEXT NOT NULL DEFAULT '',
+  last_sync_error TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(crew_slug, repo_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_crew_repos_crew
+  ON crew_repos(crew_slug, created_at ASC);
+
+CREATE INDEX IF NOT EXISTS idx_crew_repos_repo
+  ON crew_repos(repo_id, crew_slug ASC);

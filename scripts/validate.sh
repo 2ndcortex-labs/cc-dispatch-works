@@ -81,6 +81,7 @@ echo "4. Checking Node.js syntax on orchestration-control.mjs, gateway.mjs, clau
 node --check templates/railway-worker/orchestration-control.mjs
 node --check templates/railway-worker/preview-server.mjs
 node --check templates/railway-worker/crew-secrets.mjs
+node --check templates/railway-worker/crew-repos.mjs
 node --check templates/railway-worker/gateway.mjs
 node --check templates/railway-worker/claude-hook.mjs
 node --check templates/railway-worker/claude-statusline.mjs
@@ -5730,5 +5731,293 @@ assert.ok(deploySh.includes('SCL_GITHUB_ADMIN_TOKEN'));
 assert.ok(deploySh.includes('payload.GITHUB_ADMIN_TOKEN = ghAdminTok'));
 NODE_EOF
 echo "Automatic Nexus Repo Creation tests passed!"
+
+echo "39. Testing Target/Reference Repo Pool, AES-256-GCM FGT Vault, Shared-Repo Branch Guard, & Container URL-Scoped Git Auth..."
+node --no-warnings --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+
+const schemaSql = fs.readFileSync('./templates/fleet-dashboard/schema.sql', 'utf8');
+const docsMod = await import('./templates/fleet-dashboard/docs.mjs');
+const obMod = await import('./templates/fleet-dashboard/orderbook.mjs');
+const workerMod = await import('./templates/fleet-dashboard/worker.mjs');
+const crewReposMod = await import('./templates/railway-worker/crew-repos.mjs');
+const crewSecretsMod = await import('./templates/railway-worker/crew-secrets.mjs');
+const worker = workerMod.default;
+
+// 1. parseGitHubRepoInput
+const p1 = docsMod.parseGitHubRepoInput('https://github.com/2ndcortex-labs/acme-app.git');
+assert.equal(p1.fullName, '2ndcortex-labs/acme-app');
+assert.equal(p1.htmlUrl, 'https://github.com/2ndcortex-labs/acme-app');
+assert.equal(p1.cloneUrl, 'https://github.com/2ndcortex-labs/acme-app.git');
+const p2 = docsMod.parseGitHubRepoInput('acme-app', '2ndcortex-labs');
+assert.equal(p2.fullName, '2ndcortex-labs/acme-app');
+assert.equal(docsMod.parseGitHubRepoInput('../bad/repo'), null);
+
+// 2. AES-256-GCM FGT Vault encryption & decryption
+const vaultSecret = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+const rawRw = 'github_pat_11DEMO_RW_SECRET_VALUE_ABC';
+const rawRo = 'github_pat_11DEMO_RO_SECRET_VALUE_XYZ';
+const enc1 = await obMod.encryptVaultToken(vaultSecret, rawRw);
+const enc2 = await obMod.encryptVaultToken(vaultSecret, rawRw);
+assert.ok(enc1.startsWith('v1:'));
+assert.notEqual(enc1, enc2, 'random IV must produce distinct ciphertexts');
+assert.ok(!enc1.includes(rawRw), 'ciphertext must never contain plaintext');
+assert.equal(await obMod.decryptVaultToken(vaultSecret, enc1), rawRw);
+await assert.rejects(() => obMod.decryptVaultToken('wrong-secret-key-0000000000000000', enc1));
+
+// 3. Real SQLite D1 test for Road Project Repo Pool + Crew Seats + Shared-Target Guard
+const sqlite = new DatabaseSync(':memory:');
+sqlite.exec(schemaSql);
+const db = {
+  prepare(sql) {
+    let bound = [];
+    const stmt = {
+      bind(...args) { bound = args; return stmt; },
+      async first() { return sqlite.prepare(sql).get(...bound) ?? null; },
+      async all() { return { results: sqlite.prepare(sql).all(...bound) }; },
+      async run() {
+        const info = sqlite.prepare(sql).run(...bound);
+        return { success: true, meta: { changes: Number(info.changes || 0) } };
+      },
+    };
+    return stmt;
+  },
+};
+
+const env = {
+  DB: db,
+  CF_DOMAIN: 'mytunnels.fyi',
+  ORG_NAME: '2ndcortex-labs',
+  SUPER_DOCS_REPO: '2ndcortex-labs/super-docs',
+  MCP_BASE_SECRET: vaultSecret,
+  CF_ACCESS_CLIENT_ID: 'cid',
+  CF_ACCESS_CLIENT_SECRET: 'csec',
+  GITHUB_ADMIN_TOKEN: 'ghp_admin_test',
+};
+
+const adminHeaders = {
+  'Cf-Access-Jwt-Assertion': 'fake-jwt',
+  'X-Requested-With': 'fetch',
+  'Content-Type': 'application/json',
+};
+
+// Create Road Project
+await obMod.upsertRoadProject(db, { slug: 'demo-road', name: 'Demo Road', status: 'active' });
+
+// Add repo with encrypted R/W + RO FGTs
+const addRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/demo-road/repos', {
+  method: 'POST',
+  headers: adminHeaders,
+  body: JSON.stringify({
+    repo: 'https://github.com/2ndcortex-labs/acme-app',
+    defaultBranch: 'main',
+    rwToken: rawRw,
+    roToken: rawRo,
+  }),
+}), env);
+assert.equal(addRes.status, 201);
+const addData = await addRes.json();
+assert.equal(addData.ok, true);
+assert.equal(addData.repo.full_name, '2ndcortex-labs/acme-app');
+assert.equal(addData.repo.hasRwToken, true);
+assert.equal(addData.repo.hasRoToken, true);
+assert.equal(addData.repo.suggestedRwTokenName, 'ccw-demo-road-acme-app-rw');
+assert.equal(addData.repo.suggestedRoTokenName, 'ccw-demo-road-acme-app-ro');
+const addJsonText = JSON.stringify(addData);
+assert.ok(!addJsonText.includes(rawRw), 'API must never return raw R/W token');
+assert.ok(!addJsonText.includes(rawRo), 'API must never return raw RO token');
+
+// Confirm D1 stores only ciphertext, never plaintext
+const dbRow = sqlite.prepare('SELECT rw_token_enc, ro_token_enc FROM project_repos WHERE id = ?').get(addData.repo.id);
+assert.ok(dbRow.rw_token_enc.startsWith('v1:') && !dbRow.rw_token_enc.includes(rawRw));
+assert.ok(dbRow.ro_token_enc.startsWith('v1:') && !dbRow.ro_token_enc.includes(rawRo));
+
+// Attach crew-a (Target) and crew-b (Shared Target -> auto branch prefix crew/crew-b/) and crew-c (Reference -> receives RO token!)
+const origFetch = globalThis.fetch;
+const syncPayloads = [];
+globalThis.fetch = async (url, init = {}) => {
+  const s = String(url);
+  if (s.endsWith('/repos/sync')) {
+    const parsed = JSON.parse(init.body);
+    syncPayloads.push({ url: s, body: parsed });
+    return new Response(JSON.stringify({
+      ok: true,
+      results: (parsed.repos || []).map((r) => ({
+        repoId: r.repoId,
+        fullName: r.fullName,
+        role: r.role,
+        status: 'cloned',
+        error: '',
+      })),
+      revokedCount: (parsed.revoke || []).length,
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  return origFetch(url, init);
+};
+
+try {
+  const seatARes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/crews/crew-a/repos', {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({ repoId: addData.repo.id, role: 'target', scopePaths: 'apps/web/**' }),
+  }), env);
+  assert.equal(seatARes.status, 200);
+  const seatAData = await seatARes.json();
+  assert.equal(seatAData.seat.role, 'target');
+  assert.equal(seatAData.seat.last_sync_status, 'cloned');
+  assert.equal(syncPayloads[0].body.repos[0].token, rawRw, 'Target seat must receive decrypted R/W FGT');
+
+  const seatBRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/crews/crew-b/repos', {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({ repoId: addData.repo.id, role: 'target', scopePaths: 'services/api/**' }),
+  }), env);
+  assert.equal(seatBRes.status, 200);
+  const seatBData = await seatBRes.json();
+  assert.equal(seatBData.seat.branch_prefix, 'crew/crew-b/', 'Shared Target seat must auto-default crew/<slug>/ branch prefix');
+
+  const seatCRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/crews/crew-c/repos', {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({ repoId: addData.repo.id, role: 'reference' }),
+  }), env);
+  assert.equal(seatCRes.status, 200);
+  assert.equal(syncPayloads[2].body.repos[0].token, rawRo, 'Reference seat must receive decrypted RO FGT (not R/W)');
+
+  // Rotate RO token -> pushes rotated RO token to crew-c
+  const newRo = 'github_pat_11DEMO_RO_ROTATED_999';
+  const rotRes = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/projects/demo-road/repos/${addData.repo.id}`, {
+    method: 'PATCH',
+    headers: adminHeaders,
+    body: JSON.stringify({ roToken: newRo, syncAttachedCrews: true }),
+  }), env);
+  assert.equal(rotRes.status, 200);
+  const rotData = await rotRes.json();
+  assert.equal(rotData.crewSyncs.length, 3);
+  const crewCSync = syncPayloads.find((p) => p.url.includes('crew-c') && p.body.repos[0].token === newRo);
+  assert.ok(crewCSync, 'Rotated RO FGT must push to Reference crew');
+
+  // Detach crew-c -> sends revoke payload
+  const detRes = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/crews/crew-c/repos/${addData.repo.id}`, {
+    method: 'DELETE',
+    headers: { 'Cf-Access-Jwt-Assertion': 'fake-jwt', 'X-Requested-With': 'fetch' },
+  }), env);
+  assert.equal(detRes.status, 200);
+  const lastRev = syncPayloads[syncPayloads.length - 1];
+  assert.ok(lastRev.url.includes('crew-c'));
+  assert.equal(lastRev.body.repos.length, 0, 'Detaching must not re-sync other seats');
+  assert.equal(lastRev.body.revoke.length, 1);
+  assert.equal(lastRev.body.revoke[0].secretKey, addData.repo.secretKey);
+} finally {
+  globalThis.fetch = origFetch;
+}
+
+// 4. Container-side crew-repos.mjs: URL-scoped git cred helper, RO push guard, & revocation
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-crew-repos-test-'));
+try {
+  const wsDir = path.join(tmpRoot, 'workspace');
+  const cfgDir = path.join(wsDir, '.config');
+  const secretsFile = path.join(cfgDir, 'crew-secrets.env');
+  const gitConfigFile = path.join(cfgDir, 'git', 'config');
+  fs.mkdirSync(wsDir, { recursive: true });
+
+  // Pre-seed a local git repo to test present + RO pushurl guard without hitting external network
+  const repoDir = path.join(wsDir, 'acme-app');
+  fs.mkdirSync(repoDir, { recursive: true });
+  spawnSync('git', ['init', '-b', 'main', repoDir], { encoding: 'utf8' });
+  spawnSync('git', ['-C', repoDir, 'remote', 'add', 'origin', 'https://github.com/2ndcortex-labs/acme-app.git'], { encoding: 'utf8' });
+
+  const syncRes = crewReposMod.syncCrewRepos({
+    repos: [{
+      repoId: 'repo_test1',
+      fullName: '2ndcortex-labs/acme-app',
+      cloneUrl: 'https://github.com/2ndcortex-labs/acme-app.git',
+      role: 'reference',
+      mountDir: 'acme-app',
+      secretKey: 'GH_REPO_TOKEN_2NDCORTEX_LABS_ACME_APP',
+      token: rawRo,
+    }],
+    autoClone: true,
+  }, {
+    workspaceDir: wsDir,
+    configDir: cfgDir,
+    secretsFile,
+    gitConfigFile,
+    skipTmux: true,
+  });
+  assert.equal(syncRes.ok, true);
+  assert.equal(syncRes.results[0].status, 'present');
+  assert.equal(syncRes.results[0].hasToken, true);
+
+  // Manifest must NOT contain raw token
+  const manifestText = fs.readFileSync(path.join(cfgDir, 'crew-repos.json'), 'utf8');
+  assert.ok(!manifestText.includes(rawRo), 'crew-repos.json manifest must never contain raw tokens');
+
+  // Invoke the 0700 URL-scoped git credential helper directly
+  const helperPath = path.join(cfgDir, 'git-repo-cred-helper.mjs');
+  const helperOut = spawnSync(process.execPath, [helperPath, 'get'], {
+    input: 'protocol=https\nhost=github.com\npath=2ndcortex-labs/acme-app.git\n\n',
+    encoding: 'utf8',
+  });
+  assert.equal(helperOut.status, 0);
+  assert.ok(helperOut.stdout.includes('username=x-access-token'));
+  assert.ok(helperOut.stdout.includes(`password=${rawRo}`));
+
+  // Reference role must set local pushurl guard
+  const pushUrl = spawnSync('git', ['-C', repoDir, 'config', '--get', 'remote.origin.pushurl'], { encoding: 'utf8' });
+  assert.equal(pushUrl.stdout.trim(), 'DISABLED_REFERENCE_REPO_READ_ONLY');
+
+  // Git global config must have useHttpPath=true and URL-scoped helper
+  const gitCfgText = fs.readFileSync(gitConfigFile, 'utf8');
+  assert.ok(gitCfgText.includes('useHttpPath = true'));
+  assert.ok(gitCfgText.includes('https://github.com/2ndcortex-labs/acme-app'));
+
+  // Revoke removes secret key, manifest entry, and git URL helper
+  const revRes = crewReposMod.syncCrewRepos({
+    repos: [],
+    revoke: [{
+      fullName: '2ndcortex-labs/acme-app',
+      secretKey: 'GH_REPO_TOKEN_2NDCORTEX_LABS_ACME_APP',
+    }],
+    autoClone: false,
+  }, {
+    workspaceDir: wsDir,
+    configDir: cfgDir,
+    secretsFile,
+    gitConfigFile,
+    skipTmux: true,
+  });
+  assert.equal(revRes.revokedCount, 1);
+  assert.equal(crewSecretsMod.readCrewSecretsStatus(secretsFile).keys.includes('GH_REPO_TOKEN_2NDCORTEX_LABS_ACME_APP'), false);
+  const helperAfter = spawnSync(process.execPath, [helperPath, 'get'], {
+    input: 'protocol=https\nhost=github.com\npath=2ndcortex-labs/acme-app.git\n\n',
+    encoding: 'utf8',
+  });
+  assert.equal(helperAfter.stdout.trim(), '', 'Revoked repo must not return credentials');
+} finally {
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+}
+
+// 5. Dashboard HTML includes #rp-repos-modal, GitHub FGT link/flow guide, and valid client JS
+const dashRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'fake-jwt' },
+}), env);
+assert.equal(dashRes.status, 200);
+const dashHtml = await dashRes.text();
+assert.ok(dashHtml.includes('id="rp-repos-modal"'));
+assert.ok(dashHtml.includes('https://github.com/settings/personal-access-tokens/new'));
+assert.ok(dashHtml.includes('id="rpr-rw-name-preview"'));
+assert.ok(dashHtml.includes('id="rpr-ro-name-preview"'));
+assert.ok(dashHtml.includes('id="nw-repos-wrap"'));
+const dashScript = dashHtml.match(/<script>([\s\S]*?)<\/script>/);
+assert.ok(dashScript, 'Dashboard must include client script');
+new Function(dashScript[1]);
+NODE_EOF
+echo "Target/Reference Repo Pool & Encrypted FGT Vault tests passed!"
 
 echo "VALIDATION PASSED SUCCESSFULLY."

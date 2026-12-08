@@ -23,6 +23,8 @@ import {
   createIdea,
   createStandupSession,
   createWorkOrder,
+  decryptVaultToken,
+  deleteProjectRepo,
   dismissCrewSuperAdvice,
   findExistingProjectSlugUsage,
   getCrewChatMode,
@@ -31,15 +33,19 @@ import {
   getFleetExternalWaitsSummary,
   getFleetOpenAdviceMap,
   getFleetOrderbookSummary,
+  getFleetReposMaps,
   getIdeasInboxCount,
+  getProjectRepoById,
   getRoadProject,
   getStagedDocBundle,
   getStandupSession,
+  listCrewRepos,
   listCrewSuperAdvice,
   listExternalWaits,
   listIdeas,
   listKnownProjectSlugs,
   listProgressUpdates,
+  listProjectRepos,
   listRoadProjects,
   listStagedDocBundles,
   listStandupSessions,
@@ -48,20 +54,26 @@ import {
   normalizeStandupPayloadForProject,
   parseSuperDocsBundle,
   pruneExpiredRecords,
+  recordCrewRepoSyncResult,
   recordProgressUpdate,
   recordStandupSessionPost,
   registerProjectSuper,
+  removeCrewRepoSeat,
   revokeStandupSession,
   routeIdeaToNewProject,
   routeIdeaToWorkOrder,
   setCrewChatMode,
   stageDocBundle,
+  suggestRepoTokenName,
   updateIdea,
+  updateProjectRepoById,
   updateProjectSuperStatus,
   updateRoadProject,
   updateStagedDocBundleStatus,
   updateWorkOrder,
+  upsertCrewRepoSeat,
   upsertExternalWait,
+  upsertProjectRepo,
   upsertRoadProject,
 } from './orderbook.mjs';
 import {
@@ -74,6 +86,7 @@ import {
   canWriteSuperDocs,
   commitFilesToSuperDocs,
   ensureNexusRepo,
+  ensureProjectGitHubRepo,
   getGuidebookTemplate,
   getProjectDocContent,
   getWorkerDocContent,
@@ -81,6 +94,7 @@ import {
   listFleetWorkerDocs,
   listGuidebookTemplates,
   parseGeometryPlanes,
+  parseGitHubRepoInput,
   resolveGitHubOwner,
 } from './docs.mjs';
 import {
@@ -1147,7 +1161,7 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       entries: { total: 0, byKind: {} },
       retentionDays: RETENTION_DAYS,
     };
-    const [tunnels, hubSummary, waitsSummary, pendingBundles, rwUsage, docsSummary, crewProjectMap, chatModeMap, openAdviceMap] = await Promise.all([
+    const [tunnels, hubSummary, waitsSummary, pendingBundles, rwUsage, docsSummary, crewProjectMap, chatModeMap, openAdviceMap, reposMaps] = await Promise.all([
       listWorkerTunnels(env),
       hub.available ? hub.getSummary().catch(() => emptyHubSummary) : Promise.resolve(emptyHubSummary),
       env.DB ? getFleetExternalWaitsSummary(env.DB).catch(() => ({ byWorker: new Map(), totalOpen: 0 })) : Promise.resolve({ byWorker: new Map(), totalOpen: 0 }),
@@ -1159,10 +1173,15 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       env.DB ? getCrewProjectMap(env.DB).catch(() => ({})) : Promise.resolve({}),
       env.DB ? getCrewChatModeMap(env.DB).catch(() => ({})) : Promise.resolve({}),
       env.DB ? getFleetOpenAdviceMap(env.DB).catch(() => ({})) : Promise.resolve({}),
+      env.DB ? getFleetReposMaps(env.DB).catch(() => ({ byProject: {}, byCrew: {} })) : Promise.resolve({ byProject: {}, byCrew: {} }),
     ]);
     const obSummary = hubSummary.orderbook || emptyHubSummary.orderbook;
     const ideasInboxCount = Number(hubSummary.ideasInboxCount || 0);
-    const roadProjects = await buildMergedRoadProjects(env, { docsSummary });
+    const roadProjectsRaw = await buildMergedRoadProjects(env, { docsSummary });
+    const roadProjects = roadProjectsRaw.map((rp) => ({
+      ...rp,
+      repos: Array.isArray(reposMaps?.byProject?.[rp.slug]) ? reposMaps.byProject[rp.slug] : [],
+    }));
     const superDocsRepo = cleanSuperDocsRepo(env.SUPER_DOCS_REPO);
     const activeDocsRepo = docsSummary?.repo || superDocsRepo;
     const workers = await Promise.all(tunnels.map(async (t) => {
@@ -1238,7 +1257,8 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
         }
       }
       const superAdvice = Array.isArray(openAdviceMap[w.slug]) ? openAdviceMap[w.slug] : [];
-      return { ...w, projectSlug, planeName: mappedCrew?.plane_name || '', nexusRepoUrl, orderbook: ob, externalWaits, staleOrder, railway, docs, chatMode, superAdvice };
+      const attachedRepos = Array.isArray(reposMaps?.byCrew?.[w.slug]) ? reposMaps.byCrew[w.slug] : [];
+      return { ...w, projectSlug, planeName: mappedCrew?.plane_name || '', nexusRepoUrl, attachedRepos, orderbook: ob, externalWaits, staleOrder, railway, docs, chatMode, superAdvice };
     }));
     workers.sort((a, b) => {
       const ra = workerUrgencyRank(a);
@@ -1574,6 +1594,7 @@ export async function handleProvisionWorker(request, env) {
     });
 
     let initialOrder = null;
+    const attachedRepos = [];
     if (env.DB && projectSlug) {
       await assignCrewToRoadProject(env.DB, {
         crewSlug: slug,
@@ -1582,6 +1603,24 @@ export async function handleProvisionWorker(request, env) {
         planeName,
         nexusRepoUrl,
       });
+      if (Array.isArray(body.repoAttachments)) {
+        for (const att of body.repoAttachments) {
+          if (!att || typeof att !== 'object' || !att.repoId) continue;
+          const role = String(att.role || '').trim().toLowerCase();
+          if (role !== 'target' && role !== 'reference') continue;
+          try {
+            const seat = await upsertCrewRepoSeat(env.DB, {
+              crewSlug: slug,
+              repoId: att.repoId,
+              role,
+              mountDir: att.mountDir || '',
+              scopePaths: att.scopePaths || '',
+              branchPrefix: att.branchPrefix || '',
+            });
+            attachedRepos.push(seat);
+          } catch {}
+        }
+      }
     }
     const provisionHub = getHub(env);
     if (initialWorkTitle && provisionHub.available) {
@@ -1612,6 +1651,7 @@ export async function handleProvisionWorker(request, env) {
         ...(nexusRepoUrl ? { nexusRepo: nexusRepoUrl } : {}),
       },
       nexusRepo,
+      attachedRepos,
       tunnel: {
         id: tunnel.tunnelId,
         name: tunnel.tunnelName,
@@ -1634,6 +1674,119 @@ export async function handleProvisionWorker(request, env) {
       error: err instanceof Error ? err.message : String(err),
     }, 502);
   }
+}
+
+function resolveRepoVaultSecret(env) {
+  return String(env?.REPO_VAULT_KEY || env?.MCP_BASE_SECRET || '').trim();
+}
+
+/**
+ * Push decrypted Project FGTs + URL-scoped git credential config + auto-clone instructions
+ * over the private Cloudflare Tunnel to a Crew container's `/repos/sync` endpoint.
+ * Never throws fatally if the Crew is offline/booting; records per-seat sync state in D1.
+ */
+async function syncCrewReposToContainer(
+  env,
+  crewSlug,
+  { repoIds = null, revoke = [], autoClone = true } = {}
+) {
+  const domain = cleanDomain(env.CF_DOMAIN);
+  if (!domain || !env.MCP_BASE_SECRET) {
+    return { ok: false, skipped: true, error: 'CF_DOMAIN or MCP_BASE_SECRET not configured on Works.' };
+  }
+  const vaultSecret = resolveRepoVaultSecret(env);
+  const allSeats = env.DB ? await listCrewRepos(env.DB, crewSlug, { includeEncrypted: true }) : [];
+  const targetSeats = Array.isArray(repoIds)
+    ? allSeats.filter((s) => repoIds.includes(s.repo_id))
+    : allSeats;
+
+  const payloadRepos = [];
+  for (const seat of targetSeats) {
+    const encTok = seat.role === 'reference'
+      ? (seat._roTokenEnc || seat._rwTokenEnc || '')
+      : (seat._rwTokenEnc || '');
+    let plainToken = '';
+    if (encTok && vaultSecret) {
+      try {
+        plainToken = await decryptVaultToken(vaultSecret, encTok);
+      } catch {
+        plainToken = '';
+      }
+    }
+    payloadRepos.push({
+      repoId: seat.repo_id,
+      fullName: seat.full_name,
+      cloneUrl: seat.clone_url,
+      htmlUrl: seat.html_url,
+      role: seat.role,
+      mountDir: seat.mount_dir,
+      defaultBranch: seat.default_branch,
+      scopePaths: seat.scope_paths,
+      branchPrefix: seat.branch_prefix,
+      secretKey: seat.secret_key,
+      token: plainToken,
+      clearToken: !plainToken,
+    });
+  }
+
+  const revokeEntries = (Array.isArray(revoke) ? revoke : []).map((r) => ({
+    fullName: r.fullName || r.full_name || '',
+    cloneUrl: r.cloneUrl || r.clone_url || '',
+    htmlUrl: r.htmlUrl || r.html_url || '',
+    secretKey: r.secretKey || r.secret_key || '',
+  })).filter((r) => r.fullName || r.secretKey);
+
+  if (payloadRepos.length === 0 && revokeEntries.length === 0) {
+    return { ok: true, results: [], revokedCount: 0 };
+  }
+
+  const workerToken = await deriveWorkerToken(env.MCP_BASE_SECRET, crewSlug);
+  const url = `https://${crewSlug}.${domain}/repos/sync`;
+  const res = await fetchJsonWithTimeout(
+    url,
+    {
+      'CF-Access-Client-Id': env.CF_ACCESS_CLIENT_ID || '',
+      'CF-Access-Client-Secret': env.CF_ACCESS_CLIENT_SECRET || '',
+      Authorization: `Bearer ${workerToken}`,
+      'Content-Type': 'application/json',
+    },
+    'POST',
+    JSON.stringify({ repos: payloadRepos, revoke: revokeEntries, autoClone }),
+    25000
+  );
+
+  if (!res.ok) {
+    const errMsg = res.data?.error || (res.status ? `Crew returned HTTP ${res.status}` : 'Crew unreachable / offline');
+    if (env.DB) {
+      for (const s of targetSeats) {
+        await recordCrewRepoSyncResult(env.DB, {
+          crewSlug,
+          repoId: s.repo_id,
+          status: res.status ? 'sync_failed' : 'pending_offline',
+          error: errMsg,
+        }).catch(() => {});
+      }
+    }
+    return { ok: false, offline: !res.status, status: res.status || 0, error: errMsg };
+  }
+
+  const results = Array.isArray(res.data?.results) ? res.data.results : [];
+  if (env.DB) {
+    for (const r of results) {
+      if (!r?.repoId) continue;
+      await recordCrewRepoSyncResult(env.DB, {
+        crewSlug,
+        repoId: r.repoId,
+        status: r.status || 'synced',
+        error: r.error || '',
+      }).catch(() => {});
+    }
+  }
+  return {
+    ok: true,
+    results,
+    revokedCount: Number(res.data?.revokedCount || revokeEntries.length),
+  };
 }
 
 function renderStandupImportHtml(env) {
@@ -3833,6 +3986,81 @@ function renderDashboardHtml(env) {
     </div>
   </div>
 
+  <!-- Road Project Target & Reference Repos + Encrypted FGT Vault Modal -->
+  <div id="rp-repos-modal" class="modal-backdrop">
+    <div class="modal" style="max-width:840px;max-height:90vh;overflow-y:auto">
+      <div class="modal-head">
+        <h2 id="rpr-title">📦 Target &amp; Reference Repos</h2>
+        <button type="button" data-close-modal="rp-repos-modal">✕</button>
+      </div>
+      <div style="font-size:12px;color:#8b949e;line-height:1.45">
+        Register repositories once at the Road Project level with optional <strong>AES-256-GCM encrypted Fine-Grained GitHub Tokens (FGT)</strong>, then grant each Crew a <strong>🛠️ Target (R/W)</strong> or <strong>📖 Reference (RO)</strong> seat. Tokens are never stored in plaintext or returned to the browser — Dispatch pushes them directly to attached Crews' <code>/workspace/.config/crew-secrets.env</code> with URL-scoped git auth and auto-clones into <code>/workspace/&lt;repo&gt;</code>.
+      </div>
+      <div id="rpr-status" class="nw-status" role="status"></div>
+      <div id="rpr-list" style="display:flex;flex-direction:column;gap:10px"></div>
+
+      <form id="rpr-add-form" style="display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:10px;background:#161b22;border:1px solid #30363d">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <strong style="font-size:13px;color:#f0f6fc">➕ Add Repository to Road Project</strong>
+          <a class="btn" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" style="padding:4px 10px;font-size:11.5px;border-color:#2ea043;color:#7ee787">↗ Create Fine-Grained Token on GitHub</a>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="rpr-repo-input">Repository (<code>owner/repo</code> or GitHub URL)</label>
+            <input id="rpr-repo-input" name="repo" required placeholder="e.g. 2ndcortex-labs/acme-app" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="rpr-branch-input">Default Branch</label>
+            <input id="rpr-branch-input" name="defaultBranch" value="main" placeholder="main" autocomplete="off" />
+          </div>
+        </div>
+        <label id="rpr-create-gh-wrap" for="rpr-create-gh" style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:#c9d1d9">
+          <input id="rpr-create-gh" name="createOnGitHub" type="checkbox" style="width:auto;margin:0;accent-color:#2ea043" />
+          <span>Create private repo on GitHub first (seeded with <code>README.md</code> on <code>main</code> via <code>GITHUB_ADMIN_TOKEN</code>)</span>
+        </label>
+
+        <div id="rpr-fgt-guide" style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:11.5px;color:#c9d1d9;line-height:1.45">
+          <div style="font-weight:700;color:#79c0ff">🔑 GitHub Fine-Grained Token (FGT) Setup Guide</div>
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <strong style="color:#f0f6fc">1. Target (R/W) Token Name:</strong>
+              <code id="rpr-rw-name-preview" style="color:#7ee787;background:#161b22;padding:2px 6px;border-radius:4px">ccw-proj-repo-rw</code>
+              <button type="button" id="rpr-copy-rw-name" style="padding:2px 7px;font-size:11px">📋 Copy Name</button>
+            </div>
+            <div style="color:#8b949e;padding-left:12px">
+              Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" style="color:#79c0ff">github.com/settings/personal-access-tokens/new</a> → paste Token Name → <strong>Resource owner:</strong> <code id="rpr-owner-preview">2ndcortex-labs</code> → <strong>Repository access:</strong> <em>Only select repositories</em> → pick <code id="rpr-full-preview">owner/repo</code> → <strong>Repository permissions:</strong> <code>Contents: Read and write</code> + <code>Pull requests: Read and write</code> → <strong>Generate token</strong>.
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;padding-top:6px;border-top:1px solid #21262d">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <strong style="color:#f0f6fc">2. Reference (RO) Token Name <span style="color:#fcd34d;font-weight:600">(optional, encouraged)</span>:</strong>
+              <code id="rpr-ro-name-preview" style="color:#93c5fd;background:#161b22;padding:2px 6px;border-radius:4px">ccw-proj-repo-ro</code>
+              <button type="button" id="rpr-copy-ro-name" style="padding:2px 7px;font-size:11px">📋 Copy Name</button>
+            </div>
+            <div style="color:#8b949e;padding-left:12px">
+              Create a second FGT with the RO name scoped to <code id="rpr-full-preview-ro">owner/repo</code> with <strong>Repository permissions:</strong> <code>Contents: Read-only</code> only. Enforces true read-only at GitHub (in addition to the container's local push guard) for Crews holding a Reference seat.
+            </div>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="rpr-rw-token">Target FGT (R/W) — write-only, encrypted at rest</label>
+            <input id="rpr-rw-token" name="rwToken" type="password" placeholder="github_pat_... (optional if using /github-auth)" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="rpr-ro-token">Reference FGT (RO — optional, encouraged)</label>
+            <input id="rpr-ro-token" name="roToken" type="password" placeholder="github_pat_... (recommended for Reference seats)" autocomplete="off" />
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" data-close-modal="rp-repos-modal">Close</button>
+          <button type="submit" id="rpr-add-submit" class="primary">➕ Add Repo to Project</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Works Guidebook Templates Modal -->
   <div id="guidebooks-modal" class="modal-backdrop">
     <div class="modal" style="max-width:680px">
@@ -3909,6 +4137,10 @@ function renderDashboardHtml(env) {
             <span id="nw-nexus-label">Auto-create private GitHub repo <code>nexus-&lt;slug&gt;</code> (<code>README.md</code> on <code>main</code>)</span>
           </label>
           <div id="nw-nexus-hint" style="font-size:11.5px;color:#8b949e;padding-left:22px"></div>
+        </div>
+        <div id="nw-repos-wrap" class="field" style="display:none;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:9px 11px;gap:6px">
+          <label style="margin:0;color:#e6edf3;font-size:12px;font-weight:600">📦 Attach Road Project Target / Reference Repos (optional)</label>
+          <div id="nw-repos-list" style="display:flex;flex-direction:column;gap:6px"></div>
         </div>
         <div class="field">
           <label for="nw-billing">Billing Mode</label>
@@ -4798,6 +5030,27 @@ function renderDashboardHtml(env) {
           const nxUrl = w.urls?.nexusRepo || w.nexusRepoUrl;
           docsRowParts.push('<a class="btn" href="' + esc(nxUrl) + '" target="_blank" rel="noopener noreferrer" data-tip="Open private Roadwork nexus repository on GitHub (' + esc(nxUrl) + ')">🔗 nexus-' + esc(w.slug) + '</a>');
         }
+        const attachedRepos = Array.isArray(w.attachedRepos) ? w.attachedRepos : [];
+        for (const ar of attachedRepos) {
+          const isRef = ar.role === 'reference';
+          const icon = isRef ? '📖' : '🛠️';
+          const roleLabel = isRef ? 'Reference (RO)' : 'Target (R/W)';
+          const syncTag = ar.last_sync_status === 'cloned' || ar.last_sync_status === 'present'
+            ? ' ✓'
+            : (ar.last_sync_status === 'clone_failed' || ar.last_sync_status === 'sync_failed' ? ' ⚠' : '');
+          const tip = roleLabel + ': ' + (ar.full_name || '') + ' → /workspace/' + (ar.mount_dir || ar.repo_name || '')
+            + (ar.scope_paths ? (' · Scope: ' + ar.scope_paths) : '')
+            + (ar.branch_prefix ? (' · Branch: ' + ar.branch_prefix + '*') : '')
+            + (ar.last_sync_status ? (' · Sync: ' + ar.last_sync_status) : ' · Not synced yet (click Sync Repos)')
+            + (ar.last_sync_error ? (' (' + ar.last_sync_error + ')') : '');
+          docsRowParts.push(
+            '<a class="btn" href="' + esc(ar.html_url || '#') + '" target="_blank" rel="noopener noreferrer" style="padding:4px 9px;font-size:11.5px;'
+              + (isRef ? 'border-color:#1f6feb88;color:#93c5fd' : 'border-color:#2ea04388;color:#7ee787')
+              + '" data-tip="' + esc(tip) + '">'
+              + icon + ' ' + esc(ar.repo_name || ar.full_name || 'repo') + syncTag
+            + '</a>'
+          );
+        }
         if (w.urls?.docs) {
           docsRowParts.push('<a class="btn" href="' + esc(w.urls.docs) + '" target="_blank" rel="noopener noreferrer" data-tip="Open ' + esc(docRootDir) + '/' + esc(w.slug) + ' Super Docs folder in GitHub">📄 Docs</a>');
         }
@@ -5008,6 +5261,8 @@ function renderDashboardHtml(env) {
               '<div class="card-sec-label">Controls / Docs</div>' +
               '<div class="actions-row">' +
                 (w.urls.secrets ? '<a class="btn" href="' + esc(w.urls.secrets) + '" target="_blank" rel="noopener noreferrer" data-tip="Open password-masked /tooling-secrets form (dev/CLI tooling keys only; zero restart).">🔑 Secrets</a>' : '') +
+                (w.projectSlug ? '<button type="button" data-rp-repos="' + esc(w.projectSlug) + '" data-tip="Manage Target & Reference repos and FGT credentials for ' + esc(w.projectSlug) + '.">📦 Repos</button>' : '') +
+                (attachedRepos.length > 0 ? '<button type="button" data-sync-crew-repos="' + esc(w.slug) + '" data-tip="Push encrypted repo FGTs, configure URL-scoped git auth, and auto-clone missing repos into /workspace/<repo> on ' + esc(w.slug) + '.">🔄 Sync Repos</button>' : '') +
                 prioSelectHtml +
               '</div>' +
               (quickToggle ? '<div class="actions">' + quickToggle + '</div>' : '') +
@@ -5040,7 +5295,9 @@ function renderDashboardHtml(env) {
           : (rp.status === 'active'
               ? '<span class="badge blue">Active</span>'
               : '<span class="badge warn">Briefing</span>');
+        const rpRepos = Array.isArray(rp.repos) ? rp.repos : [];
         const supersPill = '<button type="button" class="pill" style="cursor:pointer" data-rp-supers="' + esc(rp.slug) + '" data-tip="Inspect Supers on ' + esc(rp.slug) + ', copy source_id, or end finished shifts.">👷 ' + activeSupers.length + ' Super' + (activeSupers.length === 1 ? '' : 's') + '</button>';
+        const reposPill = '<button type="button" class="pill" style="cursor:pointer" data-rp-repos="' + esc(rp.slug) + '" data-tip="Manage Target & Reference repos, FGT vault tokens, and Crew seats on ' + esc(rp.slug) + '.">📦 ' + rpRepos.length + ' Repo' + (rpRepos.length === 1 ? '' : 's') + '</button>';
         const crewsPill = '<span class="pill">🛠️ ' + rpWorkers.length + ' Crew' + (rpWorkers.length === 1 ? '' : 's') + '</span>';
         const docsChips = rpDocs.map((d) =>
           '<a class="doc-link" href="' + esc(d.htmlUrl || '#') + '" target="_blank" rel="noopener noreferrer">📄 ' + esc(String(d.relPath || '').replace(new RegExp('\\.md$', 'i'), '')) + '</a>'
@@ -5057,6 +5314,7 @@ function renderDashboardHtml(env) {
                   + '<h2 class="rp-title">🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + '</h2>'
                   + statusBadge
                   + supersPill
+                  + reposPill
                   + crewsPill
                 + '</div>'
                 + (rp.brief ? '<div class="rp-brief">' + esc(rp.brief) + '</div>' : '')
@@ -5064,6 +5322,7 @@ function renderDashboardHtml(env) {
               + '</div>'
               + '<div class="rp-actions">'
                 + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Monitor" data-tip="Open live chat-style monitor for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Monitor</a>'
+                + '<button type="button" data-rp-repos="' + esc(rp.slug) + '" data-tip="Manage Target & Reference repos, encrypted FGT tokens, and Crew seats on ' + esc(rp.slug) + '.">📦 Repos</button>'
                 + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
                 + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Revise this Road Project brief / docs via Voice Stand-Up.">✏️ Brief</button>'
                 + '<button type="button" data-rp-new-super="' + esc(rp.slug) + '" data-tip="Assign a Superintendent (Super) to ' + esc(rp.slug) + '.">👷 + Super</button>'
@@ -5250,6 +5509,46 @@ function renderDashboardHtml(env) {
       const rpSupersBtn = e.target.closest('button[data-rp-supers]');
       if (rpSupersBtn) {
         openRpSupersModal(rpSupersBtn.dataset.rpSupers);
+        return;
+      }
+
+      const rpReposBtn = e.target.closest('button[data-rp-repos]');
+      if (rpReposBtn) {
+        openRpReposModal(rpReposBtn.dataset.rpRepos);
+        return;
+      }
+
+      const syncCrewReposBtn = e.target.closest('button[data-sync-crew-repos]');
+      if (syncCrewReposBtn) {
+        const crewSlug = syncCrewReposBtn.dataset.syncCrewRepos;
+        const origLabel = syncCrewReposBtn.textContent;
+        syncCrewReposBtn.disabled = true;
+        syncCrewReposBtn.textContent = '⏳ Syncing...';
+        try {
+          const res = await fetch('/api/crews/' + encodeURIComponent(crewSlug) + '/repos/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({ autoClone: true }),
+          });
+          const data = await res.json().catch(() => ({ ok: false }));
+          if (!res.ok || !data.ok) {
+            showBanner('err', data.error || 'Failed to sync repos to ' + crewSlug);
+          } else if (data.sync && data.sync.ok) {
+            const cnt = Array.isArray(data.sync.results) ? data.sync.results.length : 0;
+            const fails = (data.sync.results || []).filter((r) => r.status === 'clone_failed');
+            if (fails.length > 0) {
+              showBanner('err', 'Synced ' + cnt + ' repo(s) to ' + crewSlug + ', but clone failed for ' + fails.map((f) => f.fullName + ': ' + f.error).join('; '));
+            } else {
+              showBanner('info', 'Synced ' + cnt + ' repo(s) + URL-scoped git auth to ' + crewSlug + '.');
+            }
+          } else {
+            showBanner('err', 'Sync to ' + crewSlug + ' did not reach container: ' + (data.sync?.error || 'crew offline'));
+          }
+          await loadFleet(true);
+        } finally {
+          syncCrewReposBtn.disabled = false;
+          syncCrewReposBtn.textContent = origLabel;
+        }
         return;
       }
 
@@ -5826,6 +6125,7 @@ function renderDashboardHtml(env) {
         nwProjectSuperHint.innerHTML = 'No Road Projects exist yet — create one via <strong>📋 + Project Brief</strong> first.';
         if (nwSubmitBtn) nwSubmitBtn.disabled = true;
         loadNewWorkerPlanes('');
+        loadNewWorkerRepos('');
         return;
       }
       if (nwSubmitBtn) nwSubmitBtn.disabled = false;
@@ -5846,6 +6146,49 @@ function renderDashboardHtml(env) {
         }
       }
       loadNewWorkerPlanes(slug);
+      loadNewWorkerRepos(slug);
+    }
+
+    const nwReposWrap = document.getElementById('nw-repos-wrap');
+    const nwReposList = document.getElementById('nw-repos-list');
+
+    async function loadNewWorkerRepos(projectSlug) {
+      if (!nwReposWrap || !nwReposList) return;
+      if (!projectSlug) {
+        nwReposWrap.style.display = 'none';
+        nwReposList.innerHTML = '';
+        return;
+      }
+      try {
+        const res = await fetch('/api/projects/' + encodeURIComponent(projectSlug) + '/repos', {
+          headers: { 'X-Requested-With': 'fetch' },
+        });
+        const data = await res.json().catch(() => ({ ok: false }));
+        if ((nwProjectSelect?.value || '').trim() !== projectSlug) return;
+        const repos = Array.isArray(data?.repos) ? data.repos : [];
+        if (repos.length === 0) {
+          nwReposWrap.style.display = 'none';
+          nwReposList.innerHTML = '';
+          return;
+        }
+        nwReposList.innerHTML = repos.map((r) => {
+          const tokHint = (r.hasRwToken ? '🔑 R/W' : '') + (r.hasRwToken && r.hasRoToken ? ' · ' : '') + (r.hasRoToken ? '🔒 RO' : '') || 'uses /github-auth';
+          return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 8px;background:#0d1117;border:1px solid #30363d;border-radius:6px">'
+            + '<div style="min-width:0;flex:1">'
+              + '<div style="font-size:12px;font-weight:600;color:#e6edf3">' + esc(r.full_name) + '</div>'
+              + '<div style="font-size:11px;color:#8b949e">' + esc(tokHint) + ' · branch <code>' + esc(r.default_branch || 'main') + '</code></div>'
+            + '</div>'
+            + '<select data-nw-repo-role="' + esc(r.id) + '" style="width:auto;padding:4px 8px;font-size:11.5px">'
+              + '<option value="">Off (do not attach)</option>'
+              + '<option value="target">🛠️ Target (R/W)</option>'
+              + '<option value="reference">📖 Reference (RO)</option>'
+            + '</select>'
+          + '</div>';
+        }).join('');
+        nwReposWrap.style.display = 'flex';
+      } catch {
+        nwReposWrap.style.display = 'none';
+      }
     }
 
     async function loadNewWorkerProjects(preselectSlug = '') {
@@ -5920,6 +6263,15 @@ function renderDashboardHtml(env) {
         const priority = Number(document.getElementById('nw-prio')?.value ?? 2);
         const image = (nwImageEl?.value || '').trim();
         const createNexusRepo = workerFlavor === 'corhub' && Boolean(nwCreateNexusEl ? nwCreateNexusEl.checked : true);
+        const repoAttachments = [];
+        if (nwReposList) {
+          nwReposList.querySelectorAll('select[data-nw-repo-role]').forEach((sel) => {
+            const role = (sel.value || '').trim();
+            if (role === 'target' || role === 'reference') {
+              repoAttachments.push({ repoId: sel.dataset.nwRepoRole, role });
+            }
+          });
+        }
 
         if (nwSubmitBtn) nwSubmitBtn.disabled = true;
         if (nwStatusEl) {
@@ -5930,7 +6282,7 @@ function renderDashboardHtml(env) {
           const res = await fetch('/api/workers/provision', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-            body: JSON.stringify({ slug, project_slug, crewType, workerFlavor, billingMode, apiKey, model, initialWorkTitle, initialWorkDetails, priority, image, createNexusRepo }),
+            body: JSON.stringify({ slug, project_slug, crewType, workerFlavor, billingMode, apiKey, model, initialWorkTitle, initialWorkDetails, priority, image, createNexusRepo, repoAttachments }),
           });
           const data = await res.json().catch(() => ({ ok: false, error: 'Unexpected response from /api/workers/provision' }));
           if (!res.ok || !data.ok) {
@@ -6920,6 +7272,375 @@ function renderDashboardHtml(env) {
       });
     }
 
+    // Road Project Target & Reference Repos + Encrypted FGT Vault Modal
+    const rpReposModal = document.getElementById('rp-repos-modal');
+    const rprTitle = document.getElementById('rpr-title');
+    const rprStatus = document.getElementById('rpr-status');
+    const rprList = document.getElementById('rpr-list');
+    const rprAddForm = document.getElementById('rpr-add-form');
+    const rprRepoInput = document.getElementById('rpr-repo-input');
+    const rprBranchInput = document.getElementById('rpr-branch-input');
+    const rprCreateGhWrap = document.getElementById('rpr-create-gh-wrap');
+    const rprCreateGh = document.getElementById('rpr-create-gh');
+    const rprRwTokenInput = document.getElementById('rpr-rw-token');
+    const rprRoTokenInput = document.getElementById('rpr-ro-token');
+    const rprAddSubmit = document.getElementById('rpr-add-submit');
+    const rprRwNamePreview = document.getElementById('rpr-rw-name-preview');
+    const rprRoNamePreview = document.getElementById('rpr-ro-name-preview');
+    const rprCopyRwNameBtn = document.getElementById('rpr-copy-rw-name');
+    const rprCopyRoNameBtn = document.getElementById('rpr-copy-ro-name');
+    const rprOwnerPreview = document.getElementById('rpr-owner-preview');
+    const rprFullPreview = document.getElementById('rpr-full-preview');
+    const rprFullPreviewRo = document.getElementById('rpr-full-preview-ro');
+    let activeReposProjectSlug = '';
+    let activeReposCache = [];
+
+    function setRprStatus(cls, text) {
+      if (!rprStatus) return;
+      rprStatus.className = cls ? ('nw-status ' + cls) : 'nw-status';
+      rprStatus.textContent = text || '';
+    }
+
+    function parseClientRepoInput(raw) {
+      const defOwner = (latestData?.provisioning?.githubOwner || DISPATCH_META.githubOwner || '2ndcortex-labs').trim();
+      let s = String(raw || '').trim()
+        .replace(new RegExp('^git@github\\.com:', 'i'), '')
+        .replace(new RegExp('^https?://(?:www\\.)?github\\.com/', 'i'), '')
+        .replace(new RegExp('\\.git$', 'i'), '')
+        .replace(new RegExp('^/+|/+$', 'g'), '');
+      const parts = s.split('/').filter(Boolean);
+      const owner = parts.length >= 2 ? parts[0] : defOwner;
+      const repo = parts.length >= 2 ? parts[1] : (parts[0] || '<repo>');
+      const cleanProj = String(activeReposProjectSlug || 'proj').toLowerCase().replace(new RegExp('[^a-z0-9-]+', 'g'), '-').replace(new RegExp('^-+|-+$', 'g'), '').slice(0, 24) || 'proj';
+      const cleanRepo = String(repo === '<repo>' ? 'repo' : repo).toLowerCase().replace(new RegExp('[^a-z0-9-]+', 'g'), '-').replace(new RegExp('^-+|-+$', 'g'), '').slice(0, 32) || 'repo';
+      return {
+        owner,
+        repo,
+        fullName: owner + '/' + repo,
+        rwName: 'ccw-' + cleanProj + '-' + cleanRepo + '-rw',
+        roName: 'ccw-' + cleanProj + '-' + cleanRepo + '-ro',
+      };
+    }
+
+    function updateRprFgtGuide() {
+      const info = parseClientRepoInput(rprRepoInput?.value || '');
+      if (rprRwNamePreview) rprRwNamePreview.textContent = info.rwName;
+      if (rprRoNamePreview) rprRoNamePreview.textContent = info.roName;
+      if (rprOwnerPreview) rprOwnerPreview.textContent = info.owner;
+      if (rprFullPreview) rprFullPreview.textContent = info.fullName;
+      if (rprFullPreviewRo) rprFullPreviewRo.textContent = info.fullName;
+      const ghAuto = Boolean(latestData?.provisioning?.nexusAutoCreateEnabled ?? DISPATCH_META.nexusAutoCreateEnabled);
+      if (rprCreateGhWrap) rprCreateGhWrap.style.display = ghAuto ? 'flex' : 'none';
+    }
+
+    function copyTextWithFeedback(btn, text) {
+      if (!btn || !text) return;
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = '✓ Copied';
+        setTimeout(() => { btn.textContent = orig; }, 1400);
+      }).catch(() => {});
+    }
+
+    if (rprRepoInput) rprRepoInput.addEventListener('input', updateRprFgtGuide);
+    if (rprCopyRwNameBtn) rprCopyRwNameBtn.addEventListener('click', () => copyTextWithFeedback(rprCopyRwNameBtn, rprRwNamePreview?.textContent || ''));
+    if (rprCopyRoNameBtn) rprCopyRoNameBtn.addEventListener('click', () => copyTextWithFeedback(rprCopyRoNameBtn, rprRoNamePreview?.textContent || ''));
+
+    function getProjectCrewSlugs(projectSlug) {
+      const set = new Set();
+      const rp = (Array.isArray(latestData?.roadProjects) ? latestData.roadProjects : []).find((p) => p.slug === projectSlug);
+      for (const c of (Array.isArray(rp?.crews) ? rp.crews : [])) {
+        if (c && c.slug) set.add(c.slug);
+      }
+      for (const w of (Array.isArray(latestData?.workers) ? latestData.workers : [])) {
+        if (w && w.projectSlug === projectSlug && w.slug) set.add(w.slug);
+      }
+      return Array.from(set).sort();
+    }
+
+    function renderRpReposList() {
+      if (!rprList) return;
+      if (!Array.isArray(activeReposCache) || activeReposCache.length === 0) {
+        rprList.innerHTML = '<div style="padding:12px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px;text-align:center">No Target or Reference repos registered on <strong>' + esc(activeReposProjectSlug) + '</strong> yet. Add one below.</div>';
+        return;
+      }
+      const crewSlugs = getProjectCrewSlugs(activeReposProjectSlug);
+      rprList.innerHTML = activeReposCache.map((r) => {
+        const seats = Array.isArray(r.seats) ? r.seats : [];
+        const seatByCrew = new Map(seats.map((s) => [s.crew_slug, s]));
+        const targetCount = seats.filter((s) => s.role === 'target').length;
+        const sharedWarn = targetCount > 1
+          ? '<span style="font-size:11px;padding:2px 7px;border-radius:999px;background:#451a03;border:1px solid #d97706;color:#fcd34d">⚠ Shared Target (' + targetCount + ' crews) — use crew/&lt;slug&gt;/* branches</span>'
+          : '';
+        const rwBadge = r.hasRwToken
+          ? '<span class="badge ok" data-tip="Encrypted R/W FGT stored (' + esc(r.rwTokenName || r.suggestedRwTokenName) + ')">🔑 R/W FGT: ' + esc(r.rwTokenName || r.suggestedRwTokenName) + '</span>'
+          : '<span class="badge muted" data-tip="No project R/W FGT set — Target crews will fall back to /github-auth">○ No R/W FGT</span>';
+        const roBadge = r.hasRoToken
+          ? '<span class="badge blue" data-tip="Encrypted RO FGT stored (' + esc(r.roTokenName || r.suggestedRoTokenName) + ')">🔒 RO FGT: ' + esc(r.roTokenName || r.suggestedRoTokenName) + '</span>'
+          : '<span class="badge warn" data-tip="Optional but encouraged for Reference seats to enforce read-only at GitHub">○ No RO FGT (optional)</span>';
+
+        const seatRowsHtml = crewSlugs.length === 0
+          ? '<div style="font-size:11.5px;color:#8b949e">No crews in this Road Project yet — provision a crew via 🛠️ + Crew to assign seats.</div>'
+          : crewSlugs.map((cSlug) => {
+              const s = seatByCrew.get(cSlug) || null;
+              const curRole = s ? s.role : '';
+              const syncTag = s && s.last_sync_status
+                ? ('<span style="font-size:11px;color:' + ((s.last_sync_status === 'cloned' || s.last_sync_status === 'present') ? '#7ee787' : '#fcd34d') + '">' + esc(s.last_sync_status) + '</span>')
+                : '';
+              return '<div data-seat-row="' + esc(r.id) + ':' + esc(cSlug) + '" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;background:#161b22;border:1px solid #21262d;border-radius:6px">'
+                + '<strong style="font-size:12px;color:#e6edf3;min-width:110px">🛠️ ' + esc(cSlug) + '</strong>'
+                + '<select data-seat-role="' + esc(r.id) + ':' + esc(cSlug) + '" style="width:auto;padding:4px 7px;font-size:11.5px">'
+                  + '<option value=""' + (!curRole ? ' selected' : '') + '>Off</option>'
+                  + '<option value="target"' + (curRole === 'target' ? ' selected' : '') + '>🛠️ Target (R/W)</option>'
+                  + '<option value="reference"' + (curRole === 'reference' ? ' selected' : '') + '>📖 Reference (RO)</option>'
+                + '</select>'
+                + '<input type="text" data-seat-scope="' + esc(r.id) + ':' + esc(cSlug) + '" value="' + esc(s?.scope_paths || '') + '" placeholder="scope (e.g. apps/web/**)" style="flex:1;min-width:130px;padding:4px 7px;font-size:11.5px" />'
+                + '<input type="text" data-seat-branch="' + esc(r.id) + ':' + esc(cSlug) + '" value="' + esc(s?.branch_prefix || '') + '" placeholder="branch prefix (e.g. crew/' + esc(cSlug) + '/)" style="width:155px;padding:4px 7px;font-size:11.5px" />'
+                + '<button type="button" data-save-seat-repo="' + esc(r.id) + '" data-save-seat-crew="' + esc(cSlug) + '" class="primary" style="padding:4px 9px;font-size:11.5px">Save &amp; Sync</button>'
+                + syncTag
+              + '</div>';
+            }).join('');
+
+        return '<div style="padding:11px 12px;border-radius:9px;background:#0d1117;border:1px solid #30363d;display:flex;flex-direction:column;gap:8px">'
+          + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap">'
+            + '<div style="display:flex;flex-direction:column;gap:4px">'
+              + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+                + '<a href="' + esc(r.html_url) + '" target="_blank" rel="noopener noreferrer" style="font-size:13.5px;font-weight:700;color:#79c0ff;text-decoration:none">📦 ' + esc(r.full_name) + '</a>'
+                + '<span class="pill" style="font-size:11px">branch: ' + esc(r.default_branch || 'main') + '</span>'
+                + sharedWarn
+              + '</div>'
+              + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'
+                + rwBadge
+                + roBadge
+              + '</div>'
+            + '</div>'
+            + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
+              + '<button type="button" data-toggle-rotate-repo="' + esc(r.id) + '" style="padding:4px 9px;font-size:11.5px">🔑 Rotate FGTs</button>'
+              + '<button type="button" data-delete-repo="' + esc(r.id) + '" data-delete-repo-name="' + esc(r.full_name) + '" style="padding:4px 9px;font-size:11.5px;border-color:#991b1b;color:#fca5a5">🗑️ Remove</button>'
+            + '</div>'
+          + '</div>'
+          + '<div id="rpr-rotate-' + esc(r.id) + '" style="display:none;padding:9px 10px;background:#161b22;border:1px solid #30363d;border-radius:7px;flex-direction:column;gap:8px">'
+            + '<div style="font-size:11.5px;color:#c9d1d9;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">'
+              + '<span>Update encrypted FGTs &amp; auto-push to all attached crews · Suggested names: <code>' + esc(r.suggestedRwTokenName) + '</code> / <code>' + esc(r.suggestedRoTokenName) + '</code></span>'
+              + '<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" style="color:#79c0ff">↗ GitHub New FGT</a>'
+            + '</div>'
+            + '<div class="form-grid">'
+              + '<input type="password" data-rot-rw="' + esc(r.id) + '" placeholder="New Target FGT (R/W) — leave blank to keep current" autocomplete="off" />'
+              + '<input type="password" data-rot-ro="' + esc(r.id) + '" placeholder="New Reference FGT (RO) — leave blank to keep current" autocomplete="off" />'
+            + '</div>'
+            + '<div style="display:flex;justify-content:flex-end;gap:6px">'
+              + '<button type="button" data-apply-rotate-repo="' + esc(r.id) + '" class="primary" style="padding:4px 10px;font-size:11.5px">Save &amp; Sync to Crews</button>'
+            + '</div>'
+          + '</div>'
+          + '<div style="display:flex;flex-direction:column;gap:5px">'
+            + '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#8b949e">Crew Seats (Target R/W vs Reference RO → /workspace/' + esc(r.repo_name) + ')</div>'
+            + seatRowsHtml
+          + '</div>'
+        + '</div>';
+      }).join('');
+    }
+
+    async function loadRpRepos(projectSlug) {
+      if (!projectSlug) return;
+      try {
+        const res = await fetch('/api/projects/' + encodeURIComponent(projectSlug) + '/repos', {
+          headers: { 'X-Requested-With': 'fetch' },
+        });
+        const data = await res.json().catch(() => ({ ok: false }));
+        if (!res.ok || !data.ok) {
+          setRprStatus('err', data.error || 'Failed to load Road Project repositories');
+          return;
+        }
+        activeReposCache = Array.isArray(data.repos) ? data.repos : [];
+        renderRpReposList();
+      } catch (err) {
+        setRprStatus('err', 'Failed to load repos: ' + (err?.message || err));
+      }
+    }
+
+    async function openRpReposModal(slug) {
+      if (!rpReposModal) return;
+      activeReposProjectSlug = slug;
+      if (rprTitle) rprTitle.textContent = '📦 Repos — ' + slug;
+      setRprStatus('', '');
+      if (rprAddForm) rprAddForm.reset();
+      if (rprBranchInput) rprBranchInput.value = 'main';
+      updateRprFgtGuide();
+      if (rprList) rprList.innerHTML = '<div style="color:#8b949e;font-size:12px">Loading repositories...</div>';
+      rpReposModal.classList.add('open');
+      await loadRpRepos(slug);
+    }
+
+    if (rpReposModal) {
+      rpReposModal.addEventListener('click', (e) => { if (e.target === rpReposModal) rpReposModal.classList.remove('open'); });
+    }
+
+    if (rprAddForm) {
+      rprAddForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!activeReposProjectSlug) return;
+        const repo = (rprRepoInput?.value || '').trim();
+        if (!repo) return;
+        const info = parseClientRepoInput(repo);
+        const payload = {
+          repo,
+          defaultBranch: (rprBranchInput?.value || 'main').trim() || 'main',
+          createOnGitHub: Boolean(rprCreateGh?.checked),
+          rwToken: (rprRwTokenInput?.value || '').trim(),
+          rwTokenName: info.rwName,
+          roToken: (rprRoTokenInput?.value || '').trim(),
+          roTokenName: info.roName,
+        };
+        if (rprAddSubmit) rprAddSubmit.disabled = true;
+        setRprStatus('info', (payload.createOnGitHub ? 'Creating private repo on GitHub & registering ' : 'Registering ') + info.fullName + '...');
+        try {
+          const res = await fetch('/api/projects/' + encodeURIComponent(activeReposProjectSlug) + '/repos', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json().catch(() => ({ ok: false }));
+          if (!res.ok || !data.ok) {
+            setRprStatus('err', data.error || 'Failed to add repository');
+            return;
+          }
+          if (rprRepoInput) rprRepoInput.value = '';
+          if (rprRwTokenInput) rprRwTokenInput.value = '';
+          if (rprRoTokenInput) rprRoTokenInput.value = '';
+          if (rprCreateGh) rprCreateGh.checked = false;
+          updateRprFgtGuide();
+          setRprStatus('ok', '✓ Registered ' + (data.repo?.full_name || info.fullName) + ' on "' + activeReposProjectSlug + '". Assign Crew seats above!');
+          await loadRpRepos(activeReposProjectSlug);
+          await loadFleet(true);
+        } finally {
+          if (rprAddSubmit) rprAddSubmit.disabled = false;
+        }
+      });
+    }
+
+    if (rprList) {
+      rprList.addEventListener('click', async (e) => {
+        const rotToggle = e.target.closest('button[data-toggle-rotate-repo]');
+        if (rotToggle) {
+          const panel = document.getElementById('rpr-rotate-' + rotToggle.dataset.toggleRotateRepo);
+          if (panel) panel.style.display = panel.style.display === 'flex' ? 'none' : 'flex';
+          return;
+        }
+
+        const applyRot = e.target.closest('button[data-apply-rotate-repo]');
+        if (applyRot) {
+          const repoId = applyRot.dataset.applyRotateRepo;
+          const rwInp = rprList.querySelector('input[data-rot-rw="' + repoId + '"]');
+          const roInp = rprList.querySelector('input[data-rot-ro="' + repoId + '"]');
+          const rwToken = (rwInp?.value || '').trim();
+          const roToken = (roInp?.value || '').trim();
+          if (!rwToken && !roToken) {
+            setRprStatus('err', 'Paste a new R/W and/or RO FGT to rotate.');
+            return;
+          }
+          applyRot.disabled = true;
+          setRprStatus('info', 'Encrypting rotated FGT(s) and syncing to attached crews...');
+          try {
+            const res = await fetch('/api/projects/' + encodeURIComponent(activeReposProjectSlug) + '/repos/' + encodeURIComponent(repoId), {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+              body: JSON.stringify({ rwToken, roToken, syncAttachedCrews: true }),
+            });
+            const data = await res.json().catch(() => ({ ok: false }));
+            if (!res.ok || !data.ok) {
+              setRprStatus('err', data.error || 'Failed to rotate FGTs');
+            } else {
+              if (rwInp) rwInp.value = '';
+              if (roInp) roInp.value = '';
+              const syncedCount = Array.isArray(data.crewSyncs) ? data.crewSyncs.length : 0;
+              setRprStatus('ok', '✓ Updated encrypted FGTs' + (syncedCount ? (' and synced to ' + syncedCount + ' crew(s).') : '.'));
+              await loadRpRepos(activeReposProjectSlug);
+              await loadFleet(true);
+            }
+          } finally {
+            applyRot.disabled = false;
+          }
+          return;
+        }
+
+        const delBtn = e.target.closest('button[data-delete-repo]');
+        if (delBtn) {
+          const repoId = delBtn.dataset.deleteRepo;
+          const repoName = delBtn.dataset.deleteRepoName || repoId;
+          if (!confirm('Remove ' + repoName + ' from "' + activeReposProjectSlug + '" and revoke its FGT from all attached crews?')) return;
+          delBtn.disabled = true;
+          setRprStatus('info', 'Removing ' + repoName + ' and revoking crew tokens...');
+          try {
+            const res = await fetch('/api/projects/' + encodeURIComponent(activeReposProjectSlug) + '/repos/' + encodeURIComponent(repoId), {
+              method: 'DELETE',
+              headers: { 'X-Requested-With': 'fetch' },
+            });
+            const data = await res.json().catch(() => ({ ok: false }));
+            if (!res.ok || !data.ok) {
+              setRprStatus('err', data.error || 'Failed to delete repository');
+            } else {
+              setRprStatus('ok', '✓ Removed ' + repoName + ' and revoked its credentials from attached crews.');
+              await loadRpRepos(activeReposProjectSlug);
+              await loadFleet(true);
+            }
+          } finally {
+            delBtn.disabled = false;
+          }
+          return;
+        }
+
+        const saveSeatBtn = e.target.closest('button[data-save-seat-repo]');
+        if (saveSeatBtn) {
+          const repoId = saveSeatBtn.dataset.saveSeatRepo;
+          const crewSlug = saveSeatBtn.dataset.saveSeatCrew;
+          const key = repoId + ':' + crewSlug;
+          const role = (rprList.querySelector('select[data-seat-role="' + key + '"]')?.value || '').trim();
+          const scopePaths = (rprList.querySelector('input[data-seat-scope="' + key + '"]')?.value || '').trim();
+          const branchPrefix = (rprList.querySelector('input[data-seat-branch="' + key + '"]')?.value || '').trim();
+          saveSeatBtn.disabled = true;
+          try {
+            if (!role) {
+              setRprStatus('info', 'Detaching seat from ' + crewSlug + ' & revoking repo FGT...');
+              const res = await fetch('/api/crews/' + encodeURIComponent(crewSlug) + '/repos/' + encodeURIComponent(repoId), {
+                method: 'DELETE',
+                headers: { 'X-Requested-With': 'fetch' },
+              });
+              const data = await res.json().catch(() => ({ ok: false }));
+              if (!res.ok && res.status !== 404) {
+                setRprStatus('err', data.error || 'Failed to detach repo from ' + crewSlug);
+              } else {
+                setRprStatus('ok', '✓ Detached repo from ' + crewSlug + ' and revoked its credentials.');
+              }
+            } else {
+              setRprStatus('info', 'Saving ' + role + ' seat on ' + crewSlug + ', pushing FGT & cloning into /workspace/...');
+              const res = await fetch('/api/crews/' + encodeURIComponent(crewSlug) + '/repos', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+                body: JSON.stringify({ repoId, role, scopePaths, branchPrefix, syncNow: true, autoClone: true }),
+              });
+              const data = await res.json().catch(() => ({ ok: false }));
+              if (!res.ok || !data.ok) {
+                setRprStatus('err', data.error || 'Failed to save seat on ' + crewSlug);
+              } else if (data.sync && data.sync.ok) {
+                const firstRes = Array.isArray(data.sync.results) ? data.sync.results[0] : null;
+                if (firstRes && firstRes.status === 'clone_failed') {
+                  setRprStatus('err', 'Seat saved & git auth configured on ' + crewSlug + ', but clone failed: ' + (firstRes.error || 'unknown'));
+                } else {
+                  setRprStatus('ok', '✓ Saved ' + role + ' seat on ' + crewSlug + ' (status: ' + (firstRes?.status || 'synced') + ').');
+                }
+              } else {
+                setRprStatus('info', 'Seat saved in D1 for ' + crewSlug + ' (container offline/unreachable — click 🔄 Sync Repos once online).');
+              }
+            }
+            await loadRpRepos(activeReposProjectSlug);
+            await loadFleet(true);
+          } finally {
+            saveSeatBtn.disabled = false;
+          }
+        }
+      });
+    }
+
     const monitorModalEl = document.getElementById('monitor-modal');
     const monitorModalTitleEl = document.getElementById('monitor-modal-title');
     const monitorModalTabLinkEl = document.getElementById('monitor-modal-tab-link');
@@ -7553,6 +8274,225 @@ export default {
         const status = err && typeof err.status === 'number' ? err.status : 400;
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
       }
+    }
+
+    // Road Project Repo Pool (Encrypted FGT Vault) + Crew Target/Reference Seats
+    const projectReposMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/repos$/);
+    if (projectReposMatch && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const projectSlug = projectReposMatch[1];
+      const repos = await listProjectRepos(env.DB, projectSlug);
+      return jsonResponse({
+        ok: true,
+        project_slug: projectSlug,
+        vaultReady: Boolean(resolveRepoVaultSecret(env)),
+        githubOwner: resolveGitHubOwner(env),
+        githubAutoCreateEnabled: hasGitHubAdminToken(env),
+        repos,
+      });
+    }
+
+    if (projectReposMatch && request.method === 'POST') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const projectSlug = projectReposMatch[1];
+        const body = await parseJsonRequest(request);
+        const defaultOwner = resolveGitHubOwner(env);
+        const parsed = parseGitHubRepoInput(body.repo || body.fullName || body.url || body.repoName || '', defaultOwner);
+        if (!parsed) {
+          return jsonResponse({ ok: false, error: 'Enter a valid GitHub repository (owner/repo or https://github.com/owner/repo).' }, 400);
+        }
+        let githubCreateResult = null;
+        if (body.createOnGitHub === true) {
+          githubCreateResult = await ensureProjectGitHubRepo(env, {
+            owner: parsed.owner,
+            repoName: parsed.repoName,
+            description: body.description || `Road Project "${projectSlug}" repository`,
+            privateRepo: body.privateRepo !== false,
+            autoInit: true,
+          });
+          if (!githubCreateResult.ok) {
+            return jsonResponse({
+              ok: false,
+              error: githubCreateResult.error || githubCreateResult.reason || 'Failed to create repository on GitHub.',
+            }, githubCreateResult.status || 400);
+          }
+        }
+        const result = await upsertProjectRepo(env.DB, resolveRepoVaultSecret(env), {
+          projectSlug,
+          owner: parsed.owner,
+          repoName: parsed.repoName,
+          fullName: parsed.fullName,
+          htmlUrl: githubCreateResult?.htmlUrl || parsed.htmlUrl,
+          cloneUrl: githubCreateResult?.cloneUrl || parsed.cloneUrl,
+          defaultBranch: body.defaultBranch || githubCreateResult?.defaultBranch || 'main',
+          description: body.description || '',
+          rwToken: body.rwToken || '',
+          rwTokenName: body.rwTokenName || '',
+          clearRwToken: body.clearRwToken === true,
+          roToken: body.roToken || '',
+          roTokenName: body.roTokenName || '',
+          clearRoToken: body.clearRoToken === true,
+          actor: auth.actor || 'operator',
+        });
+        return jsonResponse({
+          ok: true,
+          created: result.created,
+          repo: result.repo,
+          githubCreate: githubCreateResult,
+        }, result.created ? 201 : 200);
+      } catch (err) {
+        const status = err && typeof err.status === 'number' ? err.status : 400;
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
+      }
+    }
+
+    const projectRepoItemMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/repos\/([A-Za-z0-9_-]{4,64})$/);
+    if (projectRepoItemMatch && request.method === 'PATCH') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const [, projectSlug, repoId] = projectRepoItemMatch;
+        const existing = await getProjectRepoById(env.DB, repoId);
+        if (!existing || existing.project_slug !== projectSlug) {
+          return jsonResponse({ ok: false, error: 'Project repository not found' }, 404);
+        }
+        const body = await parseJsonRequest(request);
+        const updated = await updateProjectRepoById(env.DB, resolveRepoVaultSecret(env), repoId, {
+          defaultBranch: body.defaultBranch,
+          description: body.description,
+          rwToken: body.rwToken || '',
+          rwTokenName: body.rwTokenName || '',
+          clearRwToken: body.clearRwToken === true,
+          roToken: body.roToken || '',
+          roTokenName: body.roTokenName || '',
+          clearRoToken: body.clearRoToken === true,
+        });
+        const crewSyncs = [];
+        const tokenTouched = Boolean(body.rwToken || body.roToken || body.clearRwToken || body.clearRoToken || body.syncAttachedCrews === true);
+        if (tokenTouched && body.syncAttachedCrews !== false && Array.isArray(updated?.seats) && updated.seats.length > 0) {
+          for (const seat of updated.seats) {
+            const syncRes = await syncCrewReposToContainer(env, seat.crew_slug, {
+              repoIds: [repoId],
+              autoClone: body.autoClone !== false,
+            });
+            crewSyncs.push({ crew_slug: seat.crew_slug, ...syncRes });
+          }
+        }
+        const refreshed = await getProjectRepoById(env.DB, repoId);
+        return jsonResponse({ ok: true, repo: refreshed, crewSyncs });
+      } catch (err) {
+        const status = err && typeof err.status === 'number' ? err.status : 400;
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
+      }
+    }
+
+    if (projectRepoItemMatch && request.method === 'DELETE') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const [, projectSlug, repoId] = projectRepoItemMatch;
+      const existing = await getProjectRepoById(env.DB, repoId);
+      if (!existing || existing.project_slug !== projectSlug) {
+        return jsonResponse({ ok: false, error: 'Project repository not found' }, 404);
+      }
+      const deleted = await deleteProjectRepo(env.DB, repoId);
+      const crewRevocations = [];
+      for (const seat of (deleted?.seats || [])) {
+        const rev = await syncCrewReposToContainer(env, seat.crew_slug, {
+          repoIds: [],
+          revoke: [{
+            fullName: deleted.full_name,
+            cloneUrl: deleted.clone_url,
+            htmlUrl: deleted.html_url,
+            secretKey: seat.secret_key || deleted.secretKey,
+          }],
+          autoClone: false,
+        });
+        crewRevocations.push({ crew_slug: seat.crew_slug, ...rev });
+      }
+      return jsonResponse({ ok: true, deleted, crewRevocations });
+    }
+
+    const crewReposMatch = url.pathname.match(/^\/api\/crews\/([a-z0-9][a-z0-9-]{0,62})\/repos$/);
+    if (crewReposMatch && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const repos = await listCrewRepos(env.DB, crewReposMatch[1]);
+      return jsonResponse({ ok: true, crew_slug: crewReposMatch[1], repos });
+    }
+
+    if (crewReposMatch && request.method === 'POST') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const crewSlug = crewReposMatch[1];
+        const body = await parseJsonRequest(request);
+        const seat = await upsertCrewRepoSeat(env.DB, {
+          crewSlug,
+          repoId: body.repoId || body.repo_id,
+          role: body.role || 'target',
+          mountDir: body.mountDir || body.mount_dir || '',
+          scopePaths: body.scopePaths || body.scope_paths || '',
+          branchPrefix: body.branchPrefix || body.branch_prefix || '',
+        });
+        let sync = null;
+        if (body.syncNow !== false) {
+          sync = await syncCrewReposToContainer(env, crewSlug, {
+            repoIds: [seat.repo_id],
+            autoClone: body.autoClone !== false,
+          });
+        }
+        const refreshed = (await listCrewRepos(env.DB, crewSlug)).find((r) => r.repo_id === seat.repo_id) || seat;
+        return jsonResponse({ ok: true, seat: refreshed, sync }, 200);
+      } catch (err) {
+        const status = err && typeof err.status === 'number' ? err.status : 400;
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
+      }
+    }
+
+    const crewRepoSyncMatch = url.pathname.match(/^\/api\/crews\/([a-z0-9][a-z0-9-]{0,62})\/repos\/sync$/);
+    if (crewRepoSyncMatch && request.method === 'POST') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      let body = {};
+      try { body = await parseJsonRequest(request); } catch {}
+      const crewSlug = crewRepoSyncMatch[1];
+      const sync = await syncCrewReposToContainer(env, crewSlug, {
+        repoIds: Array.isArray(body.repoIds) ? body.repoIds : null,
+        autoClone: body.autoClone !== false,
+      });
+      const repos = await listCrewRepos(env.DB, crewSlug);
+      return jsonResponse({ ok: true, crew_slug: crewSlug, sync, repos });
+    }
+
+    const crewRepoDeleteMatch = url.pathname.match(/^\/api\/crews\/([a-z0-9][a-z0-9-]{0,62})\/repos\/([A-Za-z0-9_-]{4,64})$/);
+    if (crewRepoDeleteMatch && request.method === 'DELETE') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const [, crewSlug, repoId] = crewRepoDeleteMatch;
+      const removed = await removeCrewRepoSeat(env.DB, crewSlug, repoId);
+      if (!removed) return jsonResponse({ ok: false, error: 'Crew repo seat not found' }, 404);
+      const revokeSync = await syncCrewReposToContainer(env, crewSlug, {
+        repoIds: [],
+        revoke: [{
+          fullName: removed.full_name,
+          cloneUrl: removed.clone_url,
+          htmlUrl: removed.html_url,
+          secretKey: removed.secret_key,
+        }],
+        autoClone: false,
+      });
+      return jsonResponse({ ok: true, removed, revokeSync });
     }
 
     const crewAssignMatch = url.pathname.match(/^\/api\/crews\/([a-z0-9][a-z0-9-]{0,62})\/assign-project$/);

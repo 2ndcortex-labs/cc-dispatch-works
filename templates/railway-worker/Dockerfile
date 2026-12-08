@@ -38,6 +38,7 @@ WORKDIR /app
 COPY orchestration-control.mjs /app/orchestration-control.mjs
 COPY preview-server.mjs /app/preview-server.mjs
 COPY crew-secrets.mjs /app/crew-secrets.mjs
+COPY crew-repos.mjs /app/crew-repos.mjs
 COPY gateway.mjs /app/gateway.mjs
 COPY claude-hook.mjs /app/claude-hook.mjs
 COPY claude-statusline.mjs /app/claude-statusline.mjs
