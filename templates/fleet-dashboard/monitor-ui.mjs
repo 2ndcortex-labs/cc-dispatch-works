@@ -1,14 +1,20 @@
 /**
- * Live Chat-Style Crew Monitor Page (/monitor and /monitor/:slug) for CC Dispatch Works.
+ * Per-Road-Project Live Chat Monitor (/monitor/:projectSlug),
+ * Road Project Monitor Picker (/monitor), and
+ * Exclusive Unassigned Crew Direct Chat (/chat/:crewSlug)
+ * for CC Dispatch Works.
  *
  * Adaptive Bootstrap-style 12-column responsive layout (max 3 columns on desktop):
- *   - 1 crew visible  -> col-12 (single centered chat column, max 960px)
- *   - 2 crews visible -> col-12 col-md-6 (2 columns on >= 768px)
+ *   - 1 crew visible   -> col-12 (single centered chat column, max 960px)
+ *   - 2 crews visible  -> col-12 col-md-6 (2 columns on >= 768px)
  *   - 3+ crews visible -> col-12 col-md-6 col-lg-4 (3 columns max on >= 1080px, 2 on tablet, 1 on mobile)
  *
- * Every crew pane renders full chat bubbles (Super / Claude Code / Human / Operator Feedback)
- * with live PreToolUse thinking indicator, prominent Barge / Resume Super controls,
- * inline Operator Feedback replies, and 1-click Terminal takeover.
+ * Scope rules:
+ *   - /monitor               -> Road Project picker only (no cross-project crew grid)
+ *   - /monitor/:projectSlug  -> Strictly scoped to that Road Project's crews, with per-crew
+ *                               Barge / Resume Super controls and project-wide Barge All / Resume All
+ *   - /chat/:crewSlug        -> Exclusive direct chat interface for an unassigned crew (no Super / no Barge).
+ *                               If the crew is assigned to a Road Project, redirects/links to /monitor/:projectSlug.
  */
 
 function escapeHtml(str = '') {
@@ -19,21 +25,7 @@ function escapeHtml(str = '') {
     .replace(/"/g, '&quot;');
 }
 
-export function renderMonitorHtml(env = {}, { focusSlug = '' } = {}) {
-  const org = env.ROSTER_NAME || env.ORG_NAME || '';
-  const domain = String(env.CF_DOMAIN || '').trim().replace(/^\*\./, '').replace(/\/+$/, '');
-  const cleanFocus = String(focusSlug || '').trim().toLowerCase();
-  const pageTitle = cleanFocus
-    ? `Chat Monitor · ${cleanFocus} — CC Dispatch Works`
-    : 'Crew Chat Monitor — CC Dispatch Works';
-
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${escapeHtml(pageTitle)}</title>
-  <style>
+const SHARED_BASE_CSS = `
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
     body {
@@ -91,6 +83,7 @@ export function renderMonitorHtml(env = {}, { focusSlug = '' } = {}) {
       align-items: center;
       gap: 10px;
       flex-wrap: wrap;
+      min-width: 0;
     }
     .topbar-right {
       display: flex;
@@ -118,138 +111,170 @@ export function renderMonitorHtml(env = {}, { focusSlug = '' } = {}) {
       color: #c9d1d9;
       white-space: nowrap;
     }
-    a.btn, button {
-      font: inherit;
+    .project-brief-line {
+      margin: -4px 0 12px;
       font-size: 12.5px;
-      font-weight: 600;
-      color: #e6edf3;
+      color: #8b949e;
+      line-height: 1.45;
+    }
+    button, a.btn, select.ctrl-select {
       background: #21262d;
+      color: #e6edf3;
       border: 1px solid #30363d;
-      border-radius: 8px;
+      border-radius: 6px;
       padding: 6px 11px;
+      font-size: 12.5px;
+      font-weight: 500;
       cursor: pointer;
       text-decoration: none;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      transition: border-color 0.15s, background 0.15s;
+      gap: 6px;
+      transition: background 0.12s ease, border-color 0.12s ease;
     }
-    a.btn:hover, button:hover { border-color: #58a6ff; background: #292f37; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    a.btn.primary, button.primary { background: #1f6feb; border-color: #388bfd; color: #fff; }
-    a.btn.primary:hover, button.primary:hover { background: #2b7bf7; }
-
+    button:hover, a.btn:hover, select.ctrl-select:hover {
+      background: #30363d;
+      border-color: #8b949e;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    button.primary, a.btn.primary {
+      background: #1f6feb;
+      border-color: #388bfd;
+      color: #ffffff;
+    }
+    button.primary:hover, a.btn.primary:hover {
+      background: #388bfd;
+    }
     button.barge-btn {
-      background: #3b1d5e;
-      border-color: #8957e5;
-      color: #e2c5ff;
+      background: #b623242b;
+      border-color: #f85149;
+      color: #ff7b72;
       font-weight: 700;
     }
-    button.barge-btn:hover { background: #4d257a; border-color: #bc8cff; color: #fff; }
+    button.barge-btn:hover {
+      background: #b6232455;
+      border-color: #ff7b72;
+    }
     button.resume-btn {
-      background: #14432a;
+      background: #2386362b;
       border-color: #2ea043;
-      color: #86efac;
+      color: #7ee787;
       font-weight: 700;
     }
-    button.resume-btn:hover { background: #1c5c39; border-color: #3fb950; color: #fff; }
-
-    select, input[type="text"] {
-      font: inherit;
-      font-size: 12.5px;
-      color: #e6edf3;
-      background: #161b22;
-      border: 1px solid #30363d;
-      border-radius: 8px;
-      padding: 5px 10px;
+    button.resume-btn:hover {
+      background: #23863655;
+      border-color: #7ee787;
     }
 
-    /* Crew picker strip */
-    .picker-bar {
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+    .dot.green { background: #3fb950; box-shadow: 0 0 6px #3fb95088; }
+    .dot.blue { background: #58a6ff; }
+    .dot.amber { background: #d29922; box-shadow: 0 0 6px #d2992288; }
+    .dot.purple { background: #a371f7; box-shadow: 0 0 6px #a371f788; }
+    .dot.red { background: #f85149; }
+    .dot.gray { background: #6e7681; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .badge.ok { background: #23863633; color: #7ee787; border-color: #2ea04366; }
+    .badge.blue { background: #1f6feb33; color: #79c0ff; border-color: #388bfd66; }
+    .badge.warn { background: #9e6a0333; color: #f2cc60; border-color: #d2992266; }
+    .badge.purple { background: #8957e533; color: #d2a8ff; border-color: #a371f766; }
+    .badge.err { background: #da363333; color: #ff7b72; border-color: #f8514966; }
+    .badge.muted { background: #30363d66; color: #8b949e; border-color: #30363d; }
+
+    /* Crew selector bar (scoped to crews within this Road Project) */
+    .selector-bar {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
       flex-wrap: wrap;
-      padding: 8px 10px;
       margin-bottom: 14px;
+      padding: 9px 12px;
       background: #161b22;
       border: 1px solid #21262d;
       border-radius: 10px;
     }
-    .picker-label {
+    .selector-label {
       font-size: 11.5px;
-      color: #8b949e;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.04em;
+      color: #8b949e;
+      margin-right: 2px;
+    }
+    .crew-chips {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      flex: 1;
     }
     .crew-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       padding: 4px 10px;
       border-radius: 999px;
       font-size: 12px;
-      font-weight: 600;
       background: #0d1117;
       border: 1px solid #30363d;
       color: #8b949e;
       cursor: pointer;
+      user-select: none;
     }
+    .crew-chip:hover { border-color: #58a6ff; color: #c9d1d9; }
     .crew-chip.active {
       background: #1f6feb26;
-      border-color: #58a6ff;
+      border-color: #388bfd;
       color: #e6edf3;
+      font-weight: 600;
     }
-    .crew-chip.barge {
-      border-color: #8957e5;
-      color: #d2a8ff;
-    }
-    .crew-chip.attention {
-      border-color: #d29922;
-      color: #f2cc60;
-    }
-
-    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
-    .dot.green { background: #3fb950; }
-    .dot.amber { background: #e3b341; }
-    .dot.purple { background: #bc8cff; }
-    .dot.blue { background: #58a6ff; }
-    .dot.gray { background: #6e7681; }
-    .dot.pulse { animation: pulse 1.6s infinite; }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(0.82); }
+    .crew-chip.barged { border-color: #a371f7; }
+    .crew-chip.attention { border-color: #d29922; }
+    .grid-layout-pill {
+      font-size: 11px;
+      color: #8b949e;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 999px;
+      padding: 2px 9px;
+      white-space: nowrap;
     }
 
-    .banner {
-      display: none;
-      padding: 9px 12px;
-      border-radius: 8px;
-      margin-bottom: 12px;
-      font-size: 12.5px;
-    }
-    .banner.err { display: block; background: #2c1215; border: 1px solid #f85149; color: #ffb4ae; }
-    .banner.info { display: block; background: #0f291a; border: 1px solid #2ea043; color: #86efac; }
-
-    /* Crew Chat Pane */
+    /* Chat pane card */
     .chat-pane {
-      display: flex;
-      flex-direction: column;
-      height: calc(100vh - 178px);
-      min-height: 480px;
-      max-height: 860px;
       background: #161b22;
       border: 1px solid #30363d;
-      border-top: 3px solid #58a6ff;
       border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      height: calc(100vh - 180px);
+      min-height: 520px;
+      max-height: 920px;
       overflow: hidden;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
-    .chat-pane.state-working { border-top-color: #3fb950; box-shadow: 0 0 0 1px #2ea04333; }
-    .chat-pane.state-barge { border-top-color: #bc8cff; box-shadow: 0 0 0 1px #8957e566; }
-    .chat-pane.state-attention { border-top-color: #e3b341; box-shadow: 0 0 0 1px #d2992266; }
-    .chat-pane.state-offline { border-top-color: #484f58; opacity: 0.78; }
+    .chat-pane.state-working { border-color: #2ea043aa; }
+    .chat-pane.state-barge { border-color: #a371f7; box-shadow: 0 0 0 1px #a371f733; }
+    .chat-pane.state-attention { border-color: #d29922; box-shadow: 0 0 0 1px #d2992244; }
+    .chat-pane.state-offline { opacity: 0.72; }
 
-    .pane-head {
-      padding: 10px 12px;
-      background: #13171f;
+    .pane-header {
+      padding: 11px 13px 10px;
+      background: #12171e;
       border-bottom: 1px solid #21262d;
       display: flex;
       flex-direction: column;
@@ -263,90 +288,104 @@ export function renderMonitorHtml(env = {}, { focusSlug = '' } = {}) {
       gap: 8px;
       flex-wrap: wrap;
     }
-    .pane-title {
-      display: inline-flex;
+    .pane-title-wrap {
+      display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
+      min-width: 0;
+    }
+    .pane-slug {
       font-size: 15px;
       font-weight: 700;
       color: #f0f6fc;
-      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .pane-sub {
+    .pane-meta {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       flex-wrap: wrap;
       font-size: 11.5px;
       color: #8b949e;
     }
-    .state-tag {
-      font-size: 11px;
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 999px;
-      border: 1px solid #30363d;
+    .pane-meta code {
       background: #0d1117;
+      border: 1px solid #21262d;
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-size: 11px;
       color: #c9d1d9;
     }
-    .state-tag.working { background: #0f291a; border-color: #2ea043; color: #7ee787; }
-    .state-tag.barge { background: #2b1847; border-color: #8957e5; color: #d2a8ff; }
-    .state-tag.attention { background: #33240a; border-color: #d29922; color: #f2cc60; }
-    .state-tag.offline { background: #21262d; border-color: #484f58; color: #8b949e; }
-    .proj-tag {
-      font-size: 11px;
-      padding: 1px 7px;
-      border-radius: 999px;
-      background: #0d1117;
-      border: 1px solid #30363d;
-      color: #79c0ff;
-    }
-    .head-actions {
+
+    .barge-banner {
+      background: #8957e522;
+      border-bottom: 1px solid #a371f766;
+      padding: 7px 13px;
+      font-size: 12px;
+      color: #e2caff;
       display: flex;
       align-items: center;
-      gap: 6px;
+      justify-content: space-between;
+      gap: 8px;
       flex-wrap: wrap;
+      flex-shrink: 0;
     }
-    .head-actions a.btn, .head-actions button {
-      padding: 4px 9px;
-      font-size: 11.5px;
+    .feedback-banner {
+      background: #9e6a0322;
+      border-bottom: 1px solid #d2992288;
+      padding: 8px 13px;
+      font-size: 12px;
+      color: #f2cc60;
+      flex-shrink: 0;
     }
 
-    /* Chat Message Stream */
-    .chat-body {
+    /* Chat message stream */
+    .chat-feed {
       flex: 1;
       overflow-y: auto;
-      padding: 14px 12px;
+      padding: 14px 13px;
       display: flex;
       flex-direction: column;
       gap: 10px;
       background: #0d1117;
+      scroll-behavior: smooth;
     }
+    .chat-empty {
+      margin: auto;
+      text-align: center;
+      color: #8b949e;
+      font-size: 13px;
+      max-width: 340px;
+      line-height: 1.5;
+    }
+
     .msg-row {
       display: flex;
       flex-direction: column;
-      max-width: 88%;
+      max-width: 90%;
+      gap: 3px;
     }
-    .msg-row.left { align-self: flex-start; align-items: flex-start; }
+    .msg-row.left { align-self: flex-start; }
     .msg-row.right { align-self: flex-end; align-items: flex-end; }
-    .msg-row.center { align-self: stretch; max-width: 100%; }
+    .msg-row.center { align-self: center; max-width: 96%; width: 100%; }
 
-    .msg-meta {
+    .msg-sender {
+      font-size: 11px;
+      font-weight: 600;
+      color: #8b949e;
       display: flex;
       align-items: center;
       gap: 6px;
-      font-size: 11px;
-      color: #8b949e;
-      margin-bottom: 3px;
       padding: 0 4px;
     }
-    .msg-sender { font-weight: 700; }
     .msg-sender.claude { color: #7ee787; }
-    .msg-sender.ag { color: #79c0ff; }
+    .msg-sender.super { color: #79c0ff; }
     .msg-sender.human { color: #d2a8ff; }
-    .msg-sender.operator_req { color: #f2cc60; }
+    .msg-sender.feedback { color: #f2cc60; }
 
-    .bubble {
+    .msg-bubble {
       padding: 9px 12px;
       border-radius: 12px;
       font-size: 13px;
@@ -354,562 +393,1275 @@ export function renderMonitorHtml(env = {}, { focusSlug = '' } = {}) {
       white-space: pre-wrap;
       word-break: break-word;
       border: 1px solid #30363d;
-    }
-    .bubble.claude {
       background: #161b22;
       color: #e6edf3;
-      border-top-left-radius: 4px;
     }
-    .bubble.ag {
-      background: #112640;
+    .msg-row.left .msg-bubble { border-top-left-radius: 4px; }
+    .msg-row.right .msg-bubble { border-top-right-radius: 4px; }
+    .msg-bubble.claude {
+      background: #122119;
+      border-color: #23863666;
+    }
+    .msg-bubble.super {
+      background: #122036;
       border-color: #1f6feb88;
-      color: #e6edf3;
-      border-top-right-radius: 4px;
     }
-    .bubble.human {
-      background: #271740;
+    .msg-bubble.human {
+      background: #221633;
       border-color: #8957e588;
-      color: #f5ecff;
-      border-top-right-radius: 4px;
     }
-    .bubble.operator_req {
-      background: #2d2109;
-      border-color: #d29922;
-      color: #fde68a;
-    }
-    .bubble.thinking {
-      background: #112218;
-      border-color: #2ea04366;
-      color: #a7f3d0;
-      border-top-left-radius: 4px;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .chat-empty {
-      margin: auto;
-      text-align: center;
-      color: #8b949e;
-      font-size: 13px;
-      padding: 24px 14px;
-      max-width: 320px;
+    .msg-bubble.feedback {
+      background: #2b2109;
+      border-color: #d2992288;
+      color: #f8e3a1;
     }
 
-    /* Sticky Footer / Barge & Feedback Dock */
-    .pane-foot {
+    .live-thinking {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      border-top-left-radius: 4px;
+      background: #0f2419;
+      border: 1px dashed #2ea043aa;
+      color: #7ee787;
+      font-size: 12.5px;
+      align-self: flex-start;
+      max-width: 92%;
+    }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #3fb950;
+      animation: pulse 1.3s infinite ease-in-out;
+      flex-shrink: 0;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.35; transform: scale(0.85); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+
+    /* Pane footer: Barge / Reply / Direct Chat composer */
+    .pane-footer {
       padding: 10px 12px;
-      background: #13171f;
+      background: #12171e;
       border-top: 1px solid #21262d;
       display: flex;
       flex-direction: column;
       gap: 8px;
       flex-shrink: 0;
     }
-    .barge-banner {
+    .pane-actions {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
       flex-wrap: wrap;
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: #2b1847;
-      border: 1px solid #8957e5;
-      color: #e2c5ff;
-      font-size: 12px;
     }
-    .feedback-dock {
+    .pane-actions-left, .pane-actions-right {
       display: flex;
-      flex-direction: column;
+      align-items: center;
       gap: 6px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: #2d2109;
-      border: 1px solid #d29922;
+      flex-wrap: wrap;
     }
-    .feedback-dock-row {
+    .reply-form, .chat-composer {
       display: flex;
       gap: 6px;
       align-items: center;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
     }
-    .feedback-dock input[type="text"] {
+    .reply-form input, .chat-composer input {
       flex: 1;
-      min-width: 140px;
+      min-width: 0;
       background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #e6edf3;
+      padding: 7px 10px;
+      font-size: 12.5px;
     }
-    .foot-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .order-chip {
+    .reply-form input { border-color: #d2992288; }
+    .reply-form input:focus { outline: none; border-color: #f2cc60; }
+    .chat-composer input:focus { outline: none; border-color: #58a6ff; }
+    .composer-hint {
       font-size: 11.5px;
       color: #8b949e;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      max-width: 60%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
     }
+    .composer-err { color: #ff7b72; font-size: 11.5px; }
+    .composer-ok { color: #7ee787; font-size: 11.5px; }
+
+    /* Picker & empty states */
     .empty-state {
-      padding: 40px 20px;
-      text-align: center;
+      background: #161b22;
       border: 1px dashed #30363d;
       border-radius: 12px;
+      padding: 36px 20px;
+      text-align: center;
       color: #8b949e;
-      background: #161b22;
+      max-width: 680px;
+      margin: 28px auto;
     }
-  </style>
+    .empty-state h2 { margin: 0 0 8px; font-size: 16px; color: #e6edf3; }
+    .empty-state p { margin: 0 0 14px; font-size: 13px; line-height: 1.5; }
+
+    .picker-section-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #8b949e;
+      margin: 18px 0 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .picker-card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 12px;
+      padding: 14px 16px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      justify-content: space-between;
+    }
+    .picker-card:hover { border-color: #58a6ff88; }
+    .picker-card h2 {
+      margin: 0;
+      font-size: 15.5px;
+      color: #f0f6fc;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .picker-brief {
+      font-size: 12.5px;
+      color: #8b949e;
+      line-height: 1.45;
+      margin: 0;
+    }
+    .picker-pills {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .picker-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #21262d;
+      flex-wrap: wrap;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      color: #e6edf3;
+      padding: 9px 14px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      box-shadow: 0 8px 24px #00000088;
+      z-index: 999;
+      display: none;
+    }
+    .toast.show { display: block; }
+    .toast.err { border-color: #f85149; color: #ff7b72; }
+    .toast.ok { border-color: #2ea043; color: #7ee787; }
+`;
+
+const SHARED_CLIENT_HELPERS = `
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function fmtDur(sec) {
+      if (sec == null || !Number.isFinite(sec) || sec < 0) return '—';
+      const s = Math.floor(sec);
+      if (s < 60) return s + 's';
+      const m = Math.floor(s / 60);
+      if (m < 60) return m + 'm ' + (s % 60) + 's';
+      const h = Math.floor(m / 60);
+      return h + 'h ' + (m % 60) + 'm';
+    }
+
+    function fmtRelTime(iso) {
+      if (!iso) return '';
+      const ms = Date.parse(iso);
+      if (!Number.isFinite(ms)) return '';
+      const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+      if (diff < 60) return diff + 's ago';
+      if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+      if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+      return new Date(ms).toLocaleDateString();
+    }
+
+    function fmtTokens(n) {
+      const v = Number(n || 0);
+      if (!Number.isFinite(v) || v <= 0) return '0';
+      if (v >= 1000000) return (v / 1000000).toFixed(1) + 'M';
+      if (v >= 1000) return (v / 1000).toFixed(1) + 'k';
+      return String(Math.round(v));
+    }
+
+    let toastTimer = null;
+    function showToast(msg, kind) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.className = 'toast show ' + (kind || '');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.className = 'toast'; }, 3600);
+    }
+
+    function roleInfo(sender, isUnassignedChat) {
+      switch (sender) {
+        case 'claude':
+          return { align: 'left', cls: 'claude', label: '✦ Claude Code' };
+        case 'human':
+          return { align: 'right', cls: 'human', label: isUnassignedChat ? '👤 YOU' : '👤 YOU (Barge)' };
+        case 'operator_feedback':
+          return { align: 'right', cls: 'feedback', label: '💬 Operator Reply' };
+        case 'feedback_request':
+          return { align: 'center', cls: 'feedback', label: '🔔 Feedback Requested' };
+        case 'ag':
+        case 'super':
+          return { align: 'right', cls: isUnassignedChat ? 'human' : 'super', label: isUnassignedChat ? '👤 Prompt' : '👷 Super' };
+        default:
+          return { align: 'right', cls: 'super', label: '• ' + (sender || 'Message') };
+      }
+    }
+
+    function renderChatBubblesHtml(w, isUnassignedChat) {
+      const recent = Array.isArray(w.recentMessages) ? w.recentMessages : [];
+      const liveTool = w.liveTool || null;
+      const isWorking = w.claudeActivity === 'working';
+
+      let html = '';
+      if (recent.length === 0) {
+        const emptyHint = !w.online
+          ? 'This crew is currently offline.'
+          : (isUnassignedChat
+              ? 'No messages yet. Type a message below to talk directly with Claude Code.'
+              : 'No chat turns recorded yet. Turns between Super and Claude Code will appear here live.');
+        html += '<div class="chat-empty">' + esc(emptyHint) + '</div>';
+      } else {
+        for (const m of recent) {
+          const r = roleInfo(m.sender, isUnassignedChat);
+          const ts = fmtRelTime(m.ts);
+          html +=
+            '<div class="msg-row ' + r.align + '">' +
+              '<div class="msg-sender ' + r.cls + '">' +
+                '<span>' + esc(r.label) + '</span>' +
+                (ts ? '<span style="font-weight:400;opacity:0.75">' + esc(ts) + '</span>' : '') +
+              '</div>' +
+              '<div class="msg-bubble ' + r.cls + '">' + esc(m.text || '') + '</div>' +
+            '</div>';
+        }
+      }
+
+      if (w.online && isWorking) {
+        const toolLabel = liveTool && liveTool.tool
+          ? (liveTool.tool + (liveTool.detail ? ': ' + liveTool.detail : ''))
+          : 'Thinking / working…';
+        const sinceMs = (liveTool && liveTool.atMs) || w.stateChangedAtMs || Date.now();
+        html +=
+          '<div class="live-thinking" data-live-since="' + esc(sinceMs) + '">' +
+            '<span class="pulse-dot"></span>' +
+            '<span><strong>⚡ Claude Code:</strong> ' + esc(toolLabel) + ' <span class="live-elapsed">(' + esc(fmtDur((Date.now() - sinceMs) / 1000)) + ')</span></span>' +
+          '</div>';
+      }
+      return html;
+    }
+
+    function captureScrollAndDrafts(container) {
+      const scrollState = new Map();
+      const draftState = new Map();
+      let focusedKey = null;
+      let selStart = null;
+      const activeEl = document.activeElement;
+
+      if (activeEl && activeEl.dataset && activeEl.dataset.draftKey) {
+        focusedKey = activeEl.dataset.draftKey;
+        try { selStart = activeEl.selectionStart; } catch {}
+      }
+      container.querySelectorAll('[data-draft-key]').forEach((inp) => {
+        draftState.set(inp.dataset.draftKey, inp.value);
+      });
+      container.querySelectorAll('.chat-feed[data-feed-slug]').forEach((feed) => {
+        const atBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) <= 44;
+        scrollState.set(feed.dataset.feedSlug, { atBottom, scrollTop: feed.scrollTop });
+      });
+      return { scrollState, draftState, focusedKey, selStart };
+    }
+
+    function restoreScrollAndDrafts(container, snap) {
+      container.querySelectorAll('[data-draft-key]').forEach((inp) => {
+        const key = inp.dataset.draftKey;
+        if (snap.draftState.has(key)) inp.value = snap.draftState.get(key);
+        if (snap.focusedKey && key === snap.focusedKey) {
+          inp.focus();
+          if (snap.selStart != null) {
+            try { inp.setSelectionRange(snap.selStart, snap.selStart); } catch {}
+          }
+        }
+      });
+      container.querySelectorAll('.chat-feed[data-feed-slug]').forEach((feed) => {
+        const prev = snap.scrollState.get(feed.dataset.feedSlug);
+        if (!prev || prev.atBottom) {
+          feed.scrollTop = feed.scrollHeight;
+        } else {
+          feed.scrollTop = prev.scrollTop;
+        }
+      });
+    }
+
+    function tickLiveTimers() {
+      document.querySelectorAll('.live-thinking[data-live-since]').forEach((el) => {
+        const since = Number(el.dataset.liveSince || 0);
+        if (!since) return;
+        const span = el.querySelector('.live-elapsed');
+        if (span) span.textContent = '(' + fmtDur((Date.now() - since) / 1000) + ')';
+      });
+    }
+`;
+
+/**
+ * GET /monitor — Road Project Monitor Picker (NO cross-project crew grid).
+ */
+export function renderMonitorPickerHtml(env = {}) {
+  const org = env.ROSTER_NAME || env.ORG_NAME || '';
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Road Project Monitors — CC Dispatch Works</title>
+  <style>${SHARED_BASE_CSS}</style>
 </head>
 <body>
   <div class="container-fluid">
     <div class="topbar">
       <div class="topbar-left">
-        <a class="btn" href="/">← Dashboard</a>
-        <h1>💬 Crew Chat Monitor</h1>
-        ${org ? `<span class="pill">Works: ${escapeHtml(org)}</span>` : ''}
-        ${domain ? `<span class="pill">${escapeHtml(domain)}</span>` : ''}
-        <span id="layout-pill" class="pill">Grid: auto (max 3 cols)</span>
+        <a href="/" class="btn">← Dashboard</a>
+        <h1>🛣️ Road Project Monitors</h1>
+        ${org ? `<span class="pill">🏢 ${escapeHtml(org)}</span>` : ''}
       </div>
       <div class="topbar-right">
-        <span id="live-pill" class="pill"><span class="dot green pulse"></span>Live</span>
-        <button id="refresh-btn" type="button">🔄 Refresh</button>
+        <span class="pill" id="poll-status">⏳ Loading…</span>
+        <button type="button" id="refresh-btn">🔄 Refresh</button>
       </div>
     </div>
 
-    <div id="banner" class="banner"></div>
+    <p class="project-brief-line">
+      Select a Road Project below to open its scoped Crew Monitor (adaptive up to 3 columns with per-crew and project-wide Barge controls). Unassigned crews have no Super and use an exclusive direct chat interface instead.
+    </p>
 
-    <div class="picker-bar">
-      <span class="picker-label">Crews:</span>
-      <select id="project-filter" aria-label="Filter by Road Project">
-        <option value="">All Projects</option>
-      </select>
-      <button id="select-all-btn" type="button" style="padding:4px 9px;font-size:11.5px">All</button>
-      <button id="select-online-btn" type="button" style="padding:4px 9px;font-size:11.5px">Online</button>
-      <div id="crew-chips" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"></div>
-    </div>
-
-    <div id="monitor-root">
-      <div class="empty-state">Loading live crew conversations...</div>
+    <div id="picker-root">
+      <div class="empty-state">
+        <h2>Loading Road Projects…</h2>
+        <p>Fetching Road Projects and Crew status from CC Dispatch Works.</p>
+      </div>
     </div>
   </div>
 
+  <div class="toast" id="toast"></div>
+
   <script>
-    const INITIAL_FOCUS = ${JSON.stringify(cleanFocus)};
-    const monitorRoot = document.getElementById('monitor-root');
-    const crewChipsEl = document.getElementById('crew-chips');
-    const projectFilterEl = document.getElementById('project-filter');
-    const layoutPillEl = document.getElementById('layout-pill');
-    const livePillEl = document.getElementById('live-pill');
-    const bannerEl = document.getElementById('banner');
-    const refreshBtn = document.getElementById('refresh-btn');
+    ${SHARED_CLIENT_HELPERS}
 
-    let latestWorkers = [];
-    let latestProjects = [];
-    let selectedSlugs = new Set();
-    let selectionInitialized = false;
-    let pollTimer = null;
-    const pinnedScrollBySlug = new Map();
-    const feedbackDraftBySlug = new Map();
+    let refreshTimer = null;
 
-    function esc(s) {
-      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    function colClassFor(count) {
+      if (count <= 1) return 'col-12';
+      if (count === 2) return 'col-12 col-md-6';
+      return 'col-12 col-md-6 col-lg-4';
     }
 
-    function showBanner(type, text) {
-      if (!text) { bannerEl.className = 'banner'; bannerEl.textContent = ''; return; }
-      bannerEl.className = 'banner ' + type;
-      bannerEl.textContent = text;
+    function renderPicker(data) {
+      const root = document.getElementById('picker-root');
+      const roadProjects = Array.isArray(data.roadProjects) ? data.roadProjects : [];
+      const workers = Array.isArray(data.workers) ? data.workers : [];
+      const byProject = new Map();
+      const unassigned = [];
+
+      for (const w of workers) {
+        if (w.projectSlug) {
+          if (!byProject.has(w.projectSlug)) byProject.set(w.projectSlug, []);
+          byProject.get(w.projectSlug).push(w);
+        } else {
+          unassigned.push(w);
+        }
+      }
+
+      let html = '';
+      if (roadProjects.length === 0) {
+        html +=
+          '<div class="empty-state">' +
+            '<h2>No Road Projects yet</h2>' +
+            '<p>Create a Road Project on the Dashboard to launch a supervised Road Project Monitor.</p>' +
+            '<a href="/" class="btn primary">← Back to Dashboard</a>' +
+          '</div>';
+      } else {
+        const colCls = colClassFor(roadProjects.length);
+        html += '<div class="picker-section-title">🛣️ Road Projects (' + roadProjects.length + ')</div>';
+        html += '<div class="row">';
+        for (const rp of roadProjects) {
+          const rpWorkers = byProject.get(rp.slug) || [];
+          const onlineCount = rpWorkers.filter((w) => w.online).length;
+          const workingCount = rpWorkers.filter((w) => w.online && w.claudeActivity === 'working').length;
+          const bargedCount = rpWorkers.filter((w) => w.online && w.orchestrationPaused).length;
+          const attnCount = rpWorkers.filter((w) => w.online && w.operatorFeedback && w.operatorFeedback.waiting).length;
+          const title = rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug;
+          const statusBadge = rp.super_docs_ready
+            ? '<span class="badge ok">Docs Ready</span>'
+            : (rp.status === 'active'
+                ? '<span class="badge blue">Active</span>'
+                : '<span class="badge warn">Briefing</span>');
+
+          html +=
+            '<div class="' + colCls + '">' +
+              '<div class="picker-card">' +
+                '<div style="display:flex;flex-direction:column;gap:8px">' +
+                  '<h2>🛣️ ' + esc(title) + ' ' + statusBadge + '</h2>' +
+                  (rp.brief ? '<p class="picker-brief">' + esc(rp.brief) + '</p>' : '') +
+                  '<div class="picker-pills">' +
+                    '<span class="pill">🛠️ ' + rpWorkers.length + ' Crew' + (rpWorkers.length === 1 ? '' : 's') + '</span>' +
+                    '<span class="pill"><span class="dot ' + (onlineCount > 0 ? 'green' : 'gray') + '"></span>' + onlineCount + ' Online</span>' +
+                    (workingCount > 0 ? '<span class="badge ok">⚡ ' + workingCount + ' Working</span>' : '') +
+                    (bargedCount > 0 ? '<span class="badge purple">✋ ' + bargedCount + ' Barged</span>' : '') +
+                    (attnCount > 0 ? '<span class="badge warn">🔔 ' + attnCount + ' Attention</span>' : '') +
+                  '</div>' +
+                '</div>' +
+                '<div class="picker-footer">' +
+                  '<span style="font-size:11.5px;color:#8b949e">' + esc('/monitor/' + rp.slug) + '</span>' +
+                  '<a class="btn primary" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '">💬 Open Monitor</a>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+        }
+        html += '</div>';
+      }
+
+      if (unassigned.length > 0) {
+        const uCol = colClassFor(unassigned.length);
+        html += '<div class="picker-section-title">📦 Unassigned Crews — Exclusive Direct Chat (No Super)</div>';
+        html += '<div class="row">';
+        for (const w of unassigned) {
+          const isWorking = w.online && w.claudeActivity === 'working';
+          html +=
+            '<div class="' + uCol + '">' +
+              '<div class="picker-card">' +
+                '<div style="display:flex;flex-direction:column;gap:8px">' +
+                  '<h2><span class="dot ' + (w.online ? (isWorking ? 'green' : 'blue') : 'red') + '"></span>' + esc(w.slug) + ' <span class="badge muted">Unassigned · No Super</span></h2>' +
+                  '<div class="picker-pills">' +
+                    '<span class="badge ' + (w.online ? (isWorking ? 'ok' : 'blue') : 'err') + '">' + esc(w.online ? (isWorking ? 'Working' : 'Idle') : 'Offline') + '</span>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="picker-footer">' +
+                  '<span style="font-size:11.5px;color:#8b949e">' + esc('/chat/' + w.slug) + '</span>' +
+                  '<a class="btn" href="/chat/' + esc(encodeURIComponent(w.slug)) + '">💬 Open Direct Chat</a>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+        }
+        html += '</div>';
+      }
+
+      root.innerHTML = html;
     }
 
-    function fmtElapsed(iso) {
-      if (!iso) return '—';
-      const ms = Date.parse(iso);
-      if (!Number.isFinite(ms)) return '—';
-      const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-      if (sec < 60) return sec + 's';
-      const min = Math.floor(sec / 60);
-      if (min < 60) return min + 'm ' + (sec % 60) + 's';
-      const hr = Math.floor(min / 60);
-      if (hr < 24) return hr + 'h ' + (min % 60) + 'm';
-      return Math.floor(hr / 24) + 'd ' + (hr % 24) + 'h';
-    }
-
-    function fmtClockTime(iso) {
-      if (!iso) return '';
-      const d = new Date(iso);
-      if (Number.isNaN(d.getTime())) return '';
-      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    }
-
-    function roleInfo(sender) {
-      switch (sender) {
-        case 'ag': return { cls: 'ag', align: 'right', label: '👷 Super' };
-        case 'human': return { cls: 'human', align: 'right', label: '👤 YOU (Barge)' };
-        case 'claude': return { cls: 'claude', align: 'left', label: '✦ Claude Code' };
-        case 'operator_req': return { cls: 'operator_req', align: 'center', label: '🔔 Feedback Needed' };
-        default: return { cls: 'claude', align: 'left', label: esc(sender || 'System') };
+    async function loadPicker() {
+      const pollEl = document.getElementById('poll-status');
+      try {
+        const res = await fetch('/api/fleet', { headers: { 'X-Requested-With': 'fetch' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        renderPicker(data);
+        if (pollEl) pollEl.textContent = '🟢 Live · ' + new Date().toLocaleTimeString();
+      } catch (err) {
+        if (pollEl) pollEl.textContent = '🔴 Error: ' + (err.message || err);
+      } finally {
+        if (refreshTimer) clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(loadPicker, 10000);
       }
     }
 
-    function crewStateMeta(w) {
-      if (!w.online) return { paneCls: 'state-offline', dotCls: 'gray', tagCls: 'offline', label: 'Offline' };
-      if (w.operatorFeedback && w.operatorFeedback.waiting) {
-        return { paneCls: 'state-attention', dotCls: 'amber pulse', tagCls: 'attention', label: '🔔 Feedback Needed' };
-      }
-      if (w.claudeActivity === 'waiting_permission' || w.claudeActivity === 'waiting_input') {
-        return { paneCls: 'state-attention', dotCls: 'amber pulse', tagCls: 'attention', label: w.claudeActivity === 'waiting_permission' ? 'Permission Prompt' : 'Waiting Input' };
+    document.getElementById('refresh-btn').addEventListener('click', () => loadPicker());
+    loadPicker();
+  </script>
+</body>
+</html>`;
+}
+
+/**
+ * GET /monitor/:projectSlug — Strictly scoped Road Project Monitor.
+ */
+export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
+  const org = env.ROSTER_NAME || env.ORG_NAME || '';
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  const pageTitle = `Monitor · ${cleanProject} — CC Dispatch Works`;
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(pageTitle)}</title>
+  <style>${SHARED_BASE_CSS}</style>
+</head>
+<body>
+  <div class="container-fluid">
+    <div class="topbar">
+      <div class="topbar-left">
+        <a href="/" class="btn">← Dashboard</a>
+        <a href="/monitor" class="btn">🛣️ Projects</a>
+        <h1 id="project-heading">🛣️ ${escapeHtml(cleanProject)} Monitor</h1>
+        <span id="project-status-slot"></span>
+        ${org ? `<span class="pill">🏢 ${escapeHtml(org)}</span>` : ''}
+      </div>
+      <div class="topbar-right">
+        <select id="project-switcher" class="ctrl-select" title="Switch to another Road Project monitor">
+          <option value="${escapeHtml(cleanProject)}">🛣️ ${escapeHtml(cleanProject)}</option>
+        </select>
+        <span id="project-barge-all-slot" style="display:inline-flex;gap:6px;align-items:center"></span>
+        <span class="pill" id="poll-status">⏳ Loading…</span>
+        <button type="button" id="refresh-btn">🔄 Refresh</button>
+      </div>
+    </div>
+
+    <div id="project-brief-slot"></div>
+
+    <div class="selector-bar" id="selector-bar" style="display:none">
+      <span class="selector-label">Crews</span>
+      <div class="crew-chips" id="crew-chips"></div>
+      <button type="button" id="select-all-btn" style="padding:4px 9px;font-size:11.5px">All</button>
+      <button type="button" id="select-online-btn" style="padding:4px 9px;font-size:11.5px">Online</button>
+      <span class="grid-layout-pill" id="grid-layout-pill">1 col</span>
+    </div>
+
+    <div id="monitor-root">
+      <div class="empty-state">
+        <h2>Loading ${escapeHtml(cleanProject)} Crews…</h2>
+        <p>Fetching live chat transcripts and Super status for Road Project <strong>${escapeHtml(cleanProject)}</strong>.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    ${SHARED_CLIENT_HELPERS}
+
+    const PROJECT_SLUG = ${JSON.stringify(cleanProject)};
+
+    let fleetData = { workers: [], roadProjects: [] };
+    let hiddenSlugs = new Set();
+    let refreshTimer = null;
+    let pendingActions = new Set();
+    let projectActionBusy = false;
+
+    function getProjectMeta() {
+      const list = Array.isArray(fleetData.roadProjects) ? fleetData.roadProjects : [];
+      return list.find((rp) => rp.slug === PROJECT_SLUG) || null;
+    }
+
+    function getProjectWorkers() {
+      const workers = Array.isArray(fleetData.workers) ? fleetData.workers : [];
+      return workers.filter((w) => w.projectSlug === PROJECT_SLUG);
+    }
+
+    function getVisibleProjectWorkers() {
+      const pw = getProjectWorkers();
+      return pw.filter((w) => !hiddenSlugs.has(w.slug));
+    }
+
+    function colClassForCount(n) {
+      if (n <= 1) return 'col-12';
+      if (n === 2) return 'col-12 col-md-6';
+      return 'col-12 col-md-6 col-lg-4';
+    }
+
+    function statusMeta(w) {
+      if (!w.online) {
+        return { paneCls: 'state-offline', dotCls: 'red', badgeCls: 'err', label: 'Offline' };
       }
       if (w.orchestrationPaused) {
-        return { paneCls: 'state-barge', dotCls: 'purple', tagCls: 'barge', label: '✋ Barge Active' };
+        return {
+          paneCls: 'state-barge',
+          dotCls: 'purple',
+          badgeCls: 'purple',
+          label: 'Barged In (Super Paused)' + (w.pausedReason ? ' · ' + w.pausedReason : ''),
+        };
+      }
+      if (w.operatorFeedback && w.operatorFeedback.waiting) {
+        return { paneCls: 'state-attention', dotCls: 'amber', badgeCls: 'warn', label: 'Feedback Needed' };
       }
       if (w.claudeActivity === 'working') {
-        return { paneCls: 'state-working', dotCls: 'green pulse', tagCls: 'working', label: '⚡ Working' };
+        return { paneCls: 'state-working', dotCls: 'green', badgeCls: 'ok', label: 'Claude Working' };
       }
-      return { paneCls: '', dotCls: 'blue', tagCls: '', label: 'Idle' };
+      return { paneCls: '', dotCls: 'blue', badgeCls: 'blue', label: 'Super Active · Idle' };
     }
 
-    function getFilteredWorkers() {
-      const proj = projectFilterEl.value;
-      return latestWorkers.filter((w) => !proj || w.projectSlug === proj);
-    }
+    function renderProjectHeader() {
+      const rp = getProjectMeta();
+      const pw = getProjectWorkers();
+      const headingEl = document.getElementById('project-heading');
+      const statusSlot = document.getElementById('project-status-slot');
+      const briefSlot = document.getElementById('project-brief-slot');
+      const switcher = document.getElementById('project-switcher');
+      const bargeAllSlot = document.getElementById('project-barge-all-slot');
 
-    function syncQueryParam() {
-      if (INITIAL_FOCUS && selectedSlugs.size === 1 && selectedSlugs.has(INITIAL_FOCUS)) return;
-      const qs = new URLSearchParams(window.location.search);
-      const allFiltered = getFilteredWorkers();
-      if (selectedSlugs.size > 0 && selectedSlugs.size < allFiltered.length) {
-        qs.set('crews', Array.from(selectedSlugs).join(','));
+      if (rp) {
+        const displayTitle = rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug;
+        headingEl.textContent = '🛣️ ' + displayTitle;
+        const badge = rp.super_docs_ready
+          ? '<span class="badge ok">Docs Ready</span>'
+          : (rp.status === 'active'
+              ? '<span class="badge blue">Active</span>'
+              : '<span class="badge warn">Briefing</span>');
+        statusSlot.innerHTML = badge + ' <span class="pill">🛠️ ' + pw.length + ' Crew' + (pw.length === 1 ? '' : 's') + '</span>';
+        briefSlot.innerHTML = rp.brief ? '<p class="project-brief-line">' + esc(rp.brief) + '</p>' : '';
       } else {
-        qs.delete('crews');
+        headingEl.textContent = '🛣️ ' + PROJECT_SLUG;
+        statusSlot.innerHTML = '<span class="badge err">Unknown Road Project</span>';
+        briefSlot.innerHTML = '';
       }
-      if (projectFilterEl.value) qs.set('project', projectFilterEl.value);
-      else qs.delete('project');
-      const next = window.location.pathname + (qs.toString() ? '?' + qs.toString() : '');
-      window.history.replaceState(null, '', next);
+
+      const roadProjects = Array.isArray(fleetData.roadProjects) ? fleetData.roadProjects : [];
+      if (switcher) {
+        if (roadProjects.length <= 1) {
+          switcher.style.display = 'none';
+        } else {
+          switcher.style.display = 'inline-flex';
+          switcher.innerHTML = roadProjects.map((p) => {
+            const label = p.name && p.name !== p.slug ? (p.name + ' (' + p.slug + ')') : p.slug;
+            return '<option value="' + esc(p.slug) + '"' + (p.slug === PROJECT_SLUG ? ' selected' : '') + '>🛣️ ' + esc(label) + '</option>';
+          }).join('');
+        }
+      }
+
+      if (bargeAllSlot) {
+        const onlineWorkers = pw.filter((w) => w.online);
+        const unpausedOnline = onlineWorkers.filter((w) => !w.orchestrationPaused);
+        const pausedOnline = onlineWorkers.filter((w) => w.orchestrationPaused);
+
+        if (onlineWorkers.length === 0) {
+          bargeAllSlot.innerHTML = '';
+        } else {
+          let btns = '';
+          if (unpausedOnline.length > 0) {
+            btns += '<button type="button" class="barge-btn" data-project-barge="pause"' + (projectActionBusy ? ' disabled' : '') + '>✋ Barge All (' + unpausedOnline.length + ')</button>';
+          }
+          if (pausedOnline.length > 0) {
+            btns += '<button type="button" class="resume-btn" data-project-barge="resume"' + (projectActionBusy ? ' disabled' : '') + '>▶ Resume All (' + pausedOnline.length + ')</button>';
+          }
+          bargeAllSlot.innerHTML = btns;
+        }
+      }
     }
 
-    function initSelectionFromUrl() {
-      if (selectionInitialized) return;
-      selectionInitialized = true;
-      const qs = new URLSearchParams(window.location.search);
-      const qProj = (qs.get('project') || '').trim().toLowerCase();
-      if (qProj) projectFilterEl.value = qProj;
+    function renderSelectorBar() {
+      const bar = document.getElementById('selector-bar');
+      const chipsEl = document.getElementById('crew-chips');
+      const layoutPill = document.getElementById('grid-layout-pill');
+      const pw = getProjectWorkers();
 
-      const qCrews = (qs.get('crews') || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-      if (qCrews.length > 0) {
-        selectedSlugs = new Set(qCrews);
+      if (pw.length <= 1) {
+        bar.style.display = 'none';
         return;
       }
-      if (INITIAL_FOCUS) {
-        selectedSlugs = new Set([INITIAL_FOCUS]);
-        return;
+
+      bar.style.display = 'flex';
+      const visible = getVisibleProjectWorkers();
+      chipsEl.innerHTML = pw.map((w) => {
+        const isActive = !hiddenSlugs.has(w.slug);
+        const st = statusMeta(w);
+        const extra = (w.orchestrationPaused ? ' barged' : '') + (w.operatorFeedback && w.operatorFeedback.waiting ? ' attention' : '');
+        return (
+          '<button type="button" class="crew-chip' + (isActive ? ' active' : '') + extra + '" data-toggle-crew="' + esc(w.slug) + '">' +
+            '<span class="dot ' + st.dotCls + '"></span>' +
+            '<span>' + esc(w.slug) + '</span>' +
+          '</button>'
+        );
+      }).join('');
+
+      if (layoutPill) {
+        const cols = visible.length <= 1 ? 1 : (visible.length === 2 ? 2 : 3);
+        layoutPill.textContent = visible.length + ' of ' + pw.length + ' shown · ' + cols + ' col' + (cols === 1 ? '' : 's') + ' max';
       }
-      const visible = getFilteredWorkers();
-      const online = visible.filter((w) => w.online);
-      const defaults = (online.length > 0 ? online : visible).map((w) => w.slug);
-      selectedSlugs = new Set(defaults);
     }
 
-    function renderPicker() {
-      const curProj = projectFilterEl.value;
-      const projectSlugs = Array.from(new Set(
-        latestWorkers.map((w) => w.projectSlug).filter(Boolean).concat((latestProjects || []).map((p) => p.slug).filter(Boolean))
-      )).sort();
-      projectFilterEl.innerHTML = '<option value="">All Projects</option>' + projectSlugs.map((p) => (
-        '<option value="' + esc(p) + '"' + (p === curProj ? ' selected' : '') + '>🛣️ ' + esc(p) + '</option>'
-      )).join('');
+    function renderCrewPane(w) {
+      const st = statusMeta(w);
+      const fb = w.operatorFeedback || { waiting: false, question: '' };
+      const orch = w.orchestration || {};
+      const cs = w.claudeSettings || {};
+      const ctxPct = w.contextWindow && Number.isFinite(w.contextWindow.usedPct) ? Math.round(w.contextWindow.usedPct) : null;
+      const busy = pendingActions.has(w.slug) || projectActionBusy;
+      const isWorking = w.online && w.claudeActivity === 'working';
+      const termUrl = (w.urls && w.urls.terminal) ? w.urls.terminal : '#';
 
-      const list = getFilteredWorkers();
-      crewChipsEl.innerHTML = list.map((w) => {
-        const active = selectedSlugs.has(w.slug);
-        const st = crewStateMeta(w);
-        const extraCls = w.orchestrationPaused ? ' barge' : (st.tagCls === 'attention' ? ' attention' : '');
-        return '<button type="button" class="crew-chip' + (active ? ' active' : '') + extraCls + '" data-toggle-crew="' + esc(w.slug) + '">'
-          + '<span class="dot ' + st.dotCls + '"></span> ' + esc(w.slug)
-          + '</button>';
-      }).join('') || '<span style="font-size:12px;color:#8b949e">No crews found</span>';
+      const modelParts = [];
+      if (cs.model) modelParts.push(cs.model);
+      if (cs.effort && cs.effort !== 'default') modelParts.push(cs.effort);
+      if (ctxPct != null) modelParts.push('ctx ' + ctxPct + '%');
+      if (orch.turnsThisSession > 0) modelParts.push(orch.turnsThisSession + ' turns');
+      if (w.totalTokens > 0) modelParts.push(fmtTokens(w.totalTokens) + ' tok');
+
+      const bargeBanner = w.orchestrationPaused
+        ? '<div class="barge-banner">' +
+            '<span>✋ <strong>Barge Active</strong> — Super is paused for <strong>' + esc(w.slug) + '</strong>. Message Claude directly below or open Terminal.</span>' +
+            '<a class="btn" style="padding:3px 9px;font-size:11.5px" href="' + esc(termUrl) + '" target="_blank" rel="noopener noreferrer">💻 Terminal</a>' +
+          '</div>'
+        : '';
+
+      const fbBanner = fb.waiting
+        ? '<div class="feedback-banner">🔔 <strong>Operator Feedback Requested:</strong> ' + esc(fb.question || 'Waiting for your input below.') + '</div>'
+        : '';
+
+      const bargeBtnHtml = w.online
+        ? (w.orchestrationPaused
+            ? '<button type="button" class="resume-btn" data-barge-action="resume" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + '>▶ Resume Super</button>'
+            : '<button type="button" class="barge-btn" data-barge-action="pause" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + '>✋ Barge</button>')
+        : '<button type="button" disabled>Offline</button>';
+
+      const replyFormHtml = fb.waiting
+        ? '<form class="reply-form" data-reply-form="' + esc(w.slug) + '">' +
+            '<input type="text" data-draft-key="reply:' + esc(w.slug) + '" placeholder="Type Operator reply for ' + esc(w.slug) + '…" autocomplete="off" />' +
+            '<button type="submit" class="primary"' + (busy ? ' disabled' : '') + '>Send Reply</button>' +
+          '</form>'
+        : '';
+
+      const bargeComposerHtml = (w.online && w.orchestrationPaused)
+        ? '<form class="chat-composer" data-prompt-form="' + esc(w.slug) + '">' +
+            '<input type="text" data-draft-key="prompt:' + esc(w.slug) + '" placeholder="' + (isWorking ? 'Claude is working… wait for turn to finish' : ('Send direct message to ' + esc(w.slug) + '…')) + '" autocomplete="off" />' +
+            '<button type="submit" class="primary"' + (busy || isWorking ? ' disabled' : '') + '>Send ↵</button>' +
+          '</form>'
+        : '';
+
+      return (
+        '<section class="chat-pane ' + st.paneCls + '" data-pane-slug="' + esc(w.slug) + '">' +
+          '<div class="pane-header">' +
+            '<div class="pane-head-row">' +
+              '<div class="pane-title-wrap">' +
+                '<span class="dot ' + st.dotCls + '"></span>' +
+                '<span class="pane-slug">' + esc(w.slug) + '</span>' +
+              '</div>' +
+              '<span class="badge ' + st.badgeCls + '">' + esc(st.label) + '</span>' +
+            '</div>' +
+            '<div class="pane-meta">' +
+              (modelParts.length ? modelParts.map((p) => '<code>' + esc(p) + '</code>').join('') : '<span>No session telemetry yet</span>') +
+            '</div>' +
+          '</div>' +
+          bargeBanner +
+          fbBanner +
+          '<div class="chat-feed" data-feed-slug="' + esc(w.slug) + '">' +
+            renderChatBubblesHtml(w, false) +
+          '</div>' +
+          '<div class="pane-footer">' +
+            replyFormHtml +
+            bargeComposerHtml +
+            '<div class="pane-actions">' +
+              '<div class="pane-actions-left">' +
+                bargeBtnHtml +
+              '</div>' +
+              '<div class="pane-actions-right">' +
+                '<a class="btn" href="' + esc(termUrl) + '" target="_blank" rel="noopener noreferrer">💻 Terminal</a>' +
+                (w.urls && w.urls.control ? '<a class="btn" href="' + esc(w.urls.control) + '" target="_blank" rel="noopener noreferrer">🎛️ Control</a>' : '') +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</section>'
+      );
     }
 
     function renderMonitorGrid() {
-      // Save scroll pin states and open draft inputs before re-rendering
-      document.querySelectorAll('.chat-body[data-chat-slug]').forEach((el) => {
-        const slug = el.dataset.chatSlug;
-        const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-        pinnedScrollBySlug.set(slug, distFromBottom < 48);
-      });
-      document.querySelectorAll('input[data-fb-input]').forEach((inp) => {
-        feedbackDraftBySlug.set(inp.dataset.fbInput, inp.value);
-      });
+      const root = document.getElementById('monitor-root');
+      const snap = captureScrollAndDrafts(root);
 
-      const visible = getFilteredWorkers().filter((w) => selectedSlugs.has(w.slug));
-      const count = visible.length;
+      const rp = getProjectMeta();
+      const allWorkers = Array.isArray(fleetData.workers) ? fleetData.workers : [];
+      const pw = getProjectWorkers();
 
-      // Adaptive Bootstrap 12-column classes (max 3 columns)
-      let colClass = 'col-12';
-      let layoutDesc = '1 col';
-      if (count === 2) {
-        colClass = 'col-12 col-md-6';
-        layoutDesc = '2 cols (Bootstrap col-md-6)';
-      } else if (count >= 3) {
-        colClass = 'col-12 col-md-6 col-lg-4';
-        layoutDesc = '3 cols max (Bootstrap col-lg-4)';
-      }
-      layoutPillEl.textContent = count > 0 ? ('Showing ' + count + ' · ' + layoutDesc) : 'No crews selected';
+      renderProjectHeader();
+      renderSelectorBar();
 
-      if (count === 0) {
-        monitorRoot.innerHTML = '<div class="empty-state">Select one or more crews above to open their live chat monitors.</div>';
+      if (!rp) {
+        const matchingUnassigned = allWorkers.find((w) => w.slug === PROJECT_SLUG && !w.projectSlug);
+        const matchingAssigned = allWorkers.find((w) => w.slug === PROJECT_SLUG && w.projectSlug);
+        const projects = Array.isArray(fleetData.roadProjects) ? fleetData.roadProjects : [];
+        root.innerHTML =
+          '<div class="empty-state">' +
+            '<h2>Road Project &ldquo;' + esc(PROJECT_SLUG) + '&rdquo; not found</h2>' +
+            '<p>Monitors are strictly scoped per Road Project. Pick a Road Project below or return to the Dashboard.</p>' +
+            '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">' +
+              (matchingUnassigned
+                ? '<a class="btn primary" href="/chat/' + esc(encodeURIComponent(matchingUnassigned.slug)) + '">💬 Open Unassigned Direct Chat for ' + esc(matchingUnassigned.slug) + '</a>'
+                : '') +
+              (matchingAssigned
+                ? '<a class="btn primary" href="/monitor/' + esc(encodeURIComponent(matchingAssigned.projectSlug)) + '">🛣️ Open ' + esc(matchingAssigned.projectSlug) + ' Monitor</a>'
+                : '') +
+              projects.map((p) => '<a class="btn" href="/monitor/' + esc(encodeURIComponent(p.slug)) + '">🛣️ ' + esc(p.slug) + '</a>').join('') +
+              '<a class="btn" href="/">← Dashboard</a>' +
+            '</div>' +
+          '</div>';
         return;
       }
 
-      const cardsHtml = visible.map((w) => {
-        const st = crewStateMeta(w);
-        const tel = w.telemetry || {};
-        const cc = tel.claude || {};
-        const orch = tel.orchestrator || {};
-        const fb = w.operatorFeedback || {};
-        const msgs = Array.isArray(tel.recentMessages) ? tel.recentMessages : [];
-        const isWorking = w.online && w.claudeActivity === 'working';
-        const isBarged = Boolean(w.orchestrationPaused);
-        const flavorIcon = w.workerFlavor === 'bare' ? '🔧' : '🚧';
-        const modelText = [cc.model || '', cc.effort ? '(' + cc.effort + ')' : ''].filter(Boolean).join(' ');
-        const ctxPct = Number(cc.contextPct || 0);
-        const activeOrder = w.orderbook && w.orderbook.activeOrder;
+      if (pw.length === 0) {
+        root.innerHTML =
+          '<div class="empty-state">' +
+            '<h2>No Crews assigned to &ldquo;' + esc(rp.slug) + '&rdquo;</h2>' +
+            '<p>Provision or assign a Crew under <strong>' + esc(rp.slug) + '</strong> on the Dashboard to monitor it here.</p>' +
+            '<a class="btn primary" href="/">← Back to Dashboard</a>' +
+          '</div>';
+        return;
+      }
 
-        const bubblesHtml = msgs.map((m) => {
-          const ri = roleInfo(m.sender);
-          const timeStr = fmtClockTime(m.ts);
-          return '<div class="msg-row ' + ri.align + '">'
-            + '<div class="msg-meta">'
-              + '<span class="msg-sender ' + ri.cls + '">' + ri.label + '</span>'
-              + (timeStr ? '<span>' + esc(timeStr) + '</span>' : '')
-              + '<span data-live-ts="' + esc(m.ts) + '">' + fmtElapsed(m.ts) + ' ago</span>'
-            + '</div>'
-            + '<div class="bubble ' + ri.cls + '">' + esc(m.text) + '</div>'
-          + '</div>';
-        }).join('');
+      const visible = getVisibleProjectWorkers();
+      if (visible.length === 0) {
+        root.innerHTML =
+          '<div class="empty-state">' +
+            '<h2>All Crews hidden in view</h2>' +
+            '<p>Select one or more Crews above, or click <strong>All</strong> to show every Crew in ' + esc(rp.slug) + '.</p>' +
+            '<button type="button" class="primary" id="show-all-empty-btn">Show All Crews</button>' +
+          '</div>';
+        const showBtn = document.getElementById('show-all-empty-btn');
+        if (showBtn) showBtn.addEventListener('click', () => { hiddenSlugs.clear(); renderMonitorGrid(); });
+        return;
+      }
 
-        const thinkingHtml = isWorking
-          ? '<div class="msg-row left">'
-              + '<div class="msg-meta"><span class="msg-sender claude">✦ Claude Code</span><span data-live-ts="' + esc(cc.lastTurnStartedAt || orch.lastSentAt) + '">' + fmtElapsed(cc.lastTurnStartedAt || orch.lastSentAt) + '</span></div>'
-              + '<div class="bubble thinking"><span class="dot green pulse"></span><span>' + esc(cc.currentTool ? ('⚡ ' + cc.currentTool + (cc.currentToolTarget ? ': ' + cc.currentToolTarget : '')) : 'Thinking...') + '</span></div>'
-            + '</div>'
-          : '';
-
-        const bodyInner = (bubblesHtml || thinkingHtml)
-          ? (bubblesHtml + thinkingHtml)
-          : '<div class="chat-empty">' + (w.online ? 'No recent chat turns recorded yet for <strong>' + esc(w.slug) + '</strong>. Live turns will stream here automatically.' : 'Crew <strong>' + esc(w.slug) + '</strong> is currently offline.') + '</div>';
-
-        const headBargeBtn = w.online && w.fullStatusAvailable
-          ? (isBarged
-              ? '<button type="button" class="resume-btn" data-action="resume" data-slug="' + esc(w.slug) + '" title="Release Barge lock and resume Super automation">▶ Resume</button>'
-              : '<button type="button" class="barge-btn" data-action="pause" data-slug="' + esc(w.slug) + '" title="Barge in: immediately pause Super writes so you can steer Claude directly">✋ Barge</button>')
-          : '';
-
-        const soloHref = '/monitor/' + encodeURIComponent(w.slug);
-        const soloBtn = count > 1
-          ? '<a class="btn" href="' + soloHref + '" title="Focus only on ' + esc(w.slug) + '">🔍 Solo</a>'
-          : '';
-
-        let footerHtml = '';
-        if (fb.waiting) {
-          const draft = feedbackDraftBySlug.get(w.slug) || '';
-          footerHtml += '<div class="feedback-dock">'
-            + '<div style="font-size:12px;color:#fde68a"><strong>🔔 Super asks:</strong> ' + esc(fb.question || 'Input requested') + '</div>'
-            + '<div class="feedback-dock-row">'
-              + '<input type="text" data-fb-input="' + esc(w.slug) + '" value="' + esc(draft) + '" placeholder="Type reply to Super..." />'
-              + '<button type="button" class="primary" data-fb-send="' + esc(w.slug) + '">Send</button>'
-              + '<button type="button" data-fb-approve="' + esc(w.slug) + '">✓ Approve</button>'
-            + '</div>'
-          + '</div>';
-        }
-        if (isBarged) {
-          footerHtml += '<div class="barge-banner">'
-            + '<span><strong>✋ Barge Active</strong> — Super paused' + (w.pausedReason ? ' (' + esc(w.pausedReason) + ')' : '') + '</span>'
-            + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
-              + '<a class="btn primary" href="' + esc(w.urls.terminal) + '" target="_blank" rel="noopener noreferrer">💻 Open Terminal</a>'
-              + '<button type="button" class="resume-btn" data-action="resume" data-slug="' + esc(w.slug) + '">▶ Resume Super</button>'
-            + '</div>'
-          + '</div>';
-        } else {
-          footerHtml += '<div class="foot-bar">'
-            + '<div class="order-chip">' + (activeOrder ? ('📋 ' + esc(activeOrder.title)) : (w.online ? 'Super channel open' : 'Offline')) + '</div>'
-            + '<div style="display:flex;gap:6px;align-items:center">'
-              + (w.online && w.fullStatusAvailable ? '<button type="button" class="barge-btn" data-action="pause" data-slug="' + esc(w.slug) + '">✋ Barge In</button>' : '')
-              + '<a class="btn" href="' + esc(w.urls.terminal) + '" target="_blank" rel="noopener noreferrer">💻 Terminal</a>'
-            + '</div>'
-          + '</div>';
-        }
-
-        return '<div class="' + colClass + '">'
-          + '<section class="chat-pane ' + st.paneCls + '">'
-            + '<div class="pane-head">'
-              + '<div class="pane-head-row">'
-                + '<div class="pane-title"><span class="dot ' + st.dotCls + '"></span><span>' + flavorIcon + ' ' + esc(w.slug) + '</span>'
-                  + (w.projectSlug ? '<span class="proj-tag">' + esc(w.projectSlug) + '</span>' : '')
-                + '</div>'
-                + '<div class="head-actions">'
-                  + headBargeBtn
-                  + soloBtn
-                  + '<a class="btn" href="' + esc(w.urls.control) + '" target="_blank" rel="noopener noreferrer" title="Open /control page">🎛️</a>'
-                + '</div>'
-              + '</div>'
-              + '<div class="pane-sub">'
-                + '<span class="state-tag ' + st.tagCls + '">' + esc(st.label) + '</span>'
-                + (modelText ? '<span>' + esc(modelText) + '</span>' : '')
-                + (ctxPct > 0 ? '<span>Ctx ' + ctxPct + '%</span>' : '')
-              + '</div>'
-            + '</div>'
-            + '<div class="chat-body" data-chat-slug="' + esc(w.slug) + '">' + bodyInner + '</div>'
-            + '<div class="pane-foot">' + footerHtml + '</div>'
-          + '</section>'
-        + '</div>';
+      const colCls = colClassForCount(visible.length);
+      const innerHtml = visible.map((w) => {
+        const pane = renderCrewPane(w);
+        return '<div class="' + colCls + '">' + (visible.length === 1 ? '<div class="single-crew-wrap">' + pane + '</div>' : pane) + '</div>';
       }).join('');
 
-      const wrapperClass = count === 1 ? 'single-crew-wrap' : '';
-      monitorRoot.innerHTML = '<div class="' + wrapperClass + '"><div class="row">' + cardsHtml + '</div></div>';
-
-      // Restore auto-scroll for pinned panes
-      document.querySelectorAll('.chat-body[data-chat-slug]').forEach((el) => {
-        const slug = el.dataset.chatSlug;
-        const shouldPin = pinnedScrollBySlug.has(slug) ? pinnedScrollBySlug.get(slug) : true;
-        if (shouldPin) el.scrollTop = el.scrollHeight;
-      });
+      root.innerHTML = '<div class="row">' + innerHtml + '</div>';
+      restoreScrollAndDrafts(root, snap);
     }
 
-    async function runWorkerAction(slug, action, payload = {}) {
-      showBanner('', '');
+    async function doWorkerBarge(slug, action) {
+      pendingActions.add(slug);
+      renderMonitorGrid();
       try {
         const res = await fetch('/api/workers/' + encodeURIComponent(slug) + '/' + action, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ source: 'project-monitor', project: PROJECT_SLUG }),
         });
-        const data = await res.json().catch(() => ({ ok: false, error: 'HTTP ' + res.status }));
+        const data = await res.json().catch(() => ({ ok: false }));
         if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
-        if (action === 'pause') showBanner('info', '✋ Barged in on ' + slug + ' — Super automation is now paused. Open Terminal to steer Claude directly.');
-        else if (action === 'resume') showBanner('info', '▶ Resumed Super automation on ' + slug + '.');
-        else if (action === 'feedback-reply') {
-          feedbackDraftBySlug.delete(slug);
-          showBanner('info', 'Sent Operator reply to ' + slug + '.');
-        }
-        await loadFleet(true);
+        showToast(action === 'pause' ? ('✋ Barged into ' + slug + ' (Super paused)') : ('▶ Resumed Super on ' + slug), 'ok');
+        await loadFleet();
       } catch (err) {
-        showBanner('err', 'Action failed on ' + slug + ': ' + (err && err.message ? err.message : String(err)));
-      }
-    }
-
-    function scheduleNextPoll() {
-      if (pollTimer) clearTimeout(pollTimer);
-      const anyActive = latestWorkers.some((w) => selectedSlugs.has(w.slug) && w.online && (w.claudeActivity === 'working' || (w.operatorFeedback && w.operatorFeedback.waiting)));
-      pollTimer = setTimeout(() => loadFleet(false), anyActive ? 3000 : 8000);
-    }
-
-    async function loadFleet(forceFresh) {
-      if (pollTimer) clearTimeout(pollTimer);
-      try {
-        const res = await fetch('/api/fleet' + (forceFresh ? '?fresh=1' : ''), { headers: { Accept: 'application/json' } });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
-        latestWorkers = Array.isArray(data.workers) ? data.workers : [];
-        latestProjects = Array.isArray(data.roadProjects) ? data.roadProjects : [];
-        initSelectionFromUrl();
-        renderPicker();
-        renderMonitorGrid();
-        livePillEl.innerHTML = '<span class="dot green pulse"></span>Live · ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      } catch (err) {
-        livePillEl.innerHTML = '<span class="dot amber"></span>Retrying';
-        showBanner('err', 'Failed to refresh monitor: ' + (err && err.message ? err.message : String(err)));
+        showToast('Failed to ' + action + ' ' + slug + ': ' + (err.message || err), 'err');
       } finally {
-        scheduleNextPoll();
+        pendingActions.delete(slug);
+        renderMonitorGrid();
       }
     }
 
-    // Delegated UI interactions
-    crewChipsEl.addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-toggle-crew]');
-      if (!btn) return;
-      const slug = btn.dataset.toggleCrew;
-      if (selectedSlugs.has(slug)) selectedSlugs.delete(slug);
-      else selectedSlugs.add(slug);
-      syncQueryParam();
-      renderPicker();
-      renderMonitorGrid();
-    });
+    async function doProjectBargeAll(action) {
+      const pw = getProjectWorkers().filter((w) => w.online);
+      const targets = action === 'pause'
+        ? pw.filter((w) => !w.orchestrationPaused)
+        : pw.filter((w) => w.orchestrationPaused);
+      if (targets.length === 0) return;
 
-    projectFilterEl.addEventListener('change', () => {
-      const filtered = getFilteredWorkers();
-      selectedSlugs = new Set(filtered.map((w) => w.slug));
-      syncQueryParam();
-      renderPicker();
+      projectActionBusy = true;
       renderMonitorGrid();
-    });
+      try {
+        const results = await Promise.all(targets.map(async (w) => {
+          try {
+            const res = await fetch('/api/workers/' + encodeURIComponent(w.slug) + '/' + action, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+              body: JSON.stringify({ source: 'project-monitor-all', project: PROJECT_SLUG }),
+            });
+            const data = await res.json().catch(() => ({ ok: false }));
+            return { slug: w.slug, ok: res.ok && data.ok, error: data.error || '' };
+          } catch (err) {
+            return { slug: w.slug, ok: false, error: err.message || String(err) };
+          }
+        }));
+        const okCount = results.filter((r) => r.ok).length;
+        const failCount = results.length - okCount;
+        if (failCount === 0) {
+          showToast(
+            action === 'pause'
+              ? ('✋ Barged all ' + okCount + ' Crew' + (okCount === 1 ? '' : 's') + ' in ' + PROJECT_SLUG)
+              : ('▶ Resumed Super on all ' + okCount + ' Crew' + (okCount === 1 ? '' : 's') + ' in ' + PROJECT_SLUG),
+            'ok'
+          );
+        } else {
+          showToast('Updated ' + okCount + '/' + results.length + ' Crews (' + failCount + ' failed)', 'err');
+        }
+        await loadFleet();
+      } finally {
+        projectActionBusy = false;
+        renderMonitorGrid();
+      }
+    }
 
+    async function doFeedbackReply(slug, text) {
+      const reply = String(text || '').trim();
+      if (!reply) return;
+      pendingActions.add(slug);
+      renderMonitorGrid();
+      try {
+        const res = await fetch('/api/workers/' + encodeURIComponent(slug) + '/feedback-reply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          body: JSON.stringify({ reply, approve: true }),
+        });
+        const data = await res.json().catch(() => ({ ok: false }));
+        if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        const inp = document.querySelector('input[data-draft-key="reply:' + slug + '"]');
+        if (inp) inp.value = '';
+        showToast('💬 Sent reply to ' + slug, 'ok');
+        await loadFleet();
+      } catch (err) {
+        showToast('Reply failed for ' + slug + ': ' + (err.message || err), 'err');
+      } finally {
+        pendingActions.delete(slug);
+        renderMonitorGrid();
+      }
+    }
+
+    async function doDirectPrompt(slug, text) {
+      const prompt = String(text || '').trim();
+      if (!prompt) return;
+      pendingActions.add(slug);
+      renderMonitorGrid();
+      try {
+        const res = await fetch('/api/workers/' + encodeURIComponent(slug) + '/prompt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          body: JSON.stringify({ prompt, preserveSuper: false }),
+        });
+        const data = await res.json().catch(() => ({ ok: false }));
+        if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        const inp = document.querySelector('input[data-draft-key="prompt:' + slug + '"]');
+        if (inp) inp.value = '';
+        showToast('📨 Sent message to ' + slug, 'ok');
+        await loadFleet();
+      } catch (err) {
+        showToast('Send failed for ' + slug + ': ' + (err.message || err), 'err');
+      } finally {
+        pendingActions.delete(slug);
+        renderMonitorGrid();
+      }
+    }
+
+    async function loadFleet() {
+      const pollEl = document.getElementById('poll-status');
+      try {
+        const res = await fetch('/api/fleet', { headers: { 'X-Requested-With': 'fetch' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        fleetData = await res.json();
+        renderMonitorGrid();
+
+        const pw = getProjectWorkers();
+        const anyActive = pw.some((w) => w.online && (w.claudeActivity === 'working' || w.orchestrationPaused || (w.operatorFeedback && w.operatorFeedback.waiting)));
+        const intervalMs = anyActive ? 4000 : 10000;
+        if (pollEl) pollEl.textContent = '🟢 Live · ' + new Date().toLocaleTimeString();
+        if (refreshTimer) clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(loadFleet, intervalMs);
+      } catch (err) {
+        if (pollEl) pollEl.textContent = '🔴 Error: ' + (err.message || err);
+        if (refreshTimer) clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(loadFleet, 8000);
+      }
+    }
+
+    document.getElementById('refresh-btn').addEventListener('click', () => loadFleet());
+    document.getElementById('project-switcher').addEventListener('change', (e) => {
+      const next = e.target.value;
+      if (next && next !== PROJECT_SLUG) {
+        window.location.href = '/monitor/' + encodeURIComponent(next);
+      }
+    });
     document.getElementById('select-all-btn').addEventListener('click', () => {
-      selectedSlugs = new Set(getFilteredWorkers().map((w) => w.slug));
-      syncQueryParam();
-      renderPicker();
+      hiddenSlugs.clear();
       renderMonitorGrid();
     });
-
     document.getElementById('select-online-btn').addEventListener('click', () => {
-      selectedSlugs = new Set(getFilteredWorkers().filter((w) => w.online).map((w) => w.slug));
-      syncQueryParam();
-      renderPicker();
+      hiddenSlugs.clear();
+      for (const w of getProjectWorkers()) {
+        if (!w.online) hiddenSlugs.add(w.slug);
+      }
       renderMonitorGrid();
     });
 
-    monitorRoot.addEventListener('click', (e) => {
-      const actBtn = e.target.closest('button[data-action][data-slug]');
-      if (actBtn) {
-        actBtn.disabled = true;
-        runWorkerAction(actBtn.dataset.slug, actBtn.dataset.action).finally(() => { actBtn.disabled = false; });
+    document.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-toggle-crew]');
+      if (chip) {
+        const slug = chip.dataset.toggleCrew;
+        if (hiddenSlugs.has(slug)) hiddenSlugs.delete(slug);
+        else hiddenSlugs.add(slug);
+        renderMonitorGrid();
         return;
       }
-      const sendBtn = e.target.closest('button[data-fb-send]');
-      if (sendBtn) {
-        const slug = sendBtn.dataset.fbSend;
-        const inp = monitorRoot.querySelector('input[data-fb-input="' + slug + '"]');
-        const reply = inp ? inp.value.trim() : '';
-        if (!reply) return;
-        sendBtn.disabled = true;
-        runWorkerAction(slug, 'feedback-reply', { reply, approve: false }).finally(() => { sendBtn.disabled = false; });
+      const bargeAllBtn = e.target.closest('[data-project-barge]');
+      if (bargeAllBtn) {
+        doProjectBargeAll(bargeAllBtn.dataset.projectBarge);
         return;
       }
-      const appBtn = e.target.closest('button[data-fb-approve]');
-      if (appBtn) {
-        const slug = appBtn.dataset.fbApprove;
-        const inp = monitorRoot.querySelector('input[data-fb-input="' + slug + '"]');
-        const reply = inp ? inp.value.trim() : '';
-        appBtn.disabled = true;
-        runWorkerAction(slug, 'feedback-reply', { reply: reply || 'Approved — continue.', approve: true }).finally(() => { appBtn.disabled = false; });
+      const bargeBtn = e.target.closest('[data-barge-action]');
+      if (bargeBtn) {
+        doWorkerBarge(bargeBtn.dataset.slug, bargeBtn.dataset.bargeAction);
       }
     });
 
-    monitorRoot.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target && e.target.matches('input[data-fb-input]')) {
+    document.addEventListener('submit', (e) => {
+      const replyForm = e.target.closest('form[data-reply-form]');
+      if (replyForm) {
         e.preventDefault();
-        const slug = e.target.dataset.fbInput;
-        const reply = e.target.value.trim();
-        if (reply) runWorkerAction(slug, 'feedback-reply', { reply, approve: false });
+        const slug = replyForm.dataset.replyForm;
+        const inp = replyForm.querySelector('input');
+        if (inp) doFeedbackReply(slug, inp.value);
+        return;
+      }
+      const promptForm = e.target.closest('form[data-prompt-form]');
+      if (promptForm) {
+        e.preventDefault();
+        const slug = promptForm.dataset.promptForm;
+        const inp = promptForm.querySelector('input');
+        if (inp) doDirectPrompt(slug, inp.value);
       }
     });
 
-    refreshBtn.addEventListener('click', () => loadFleet(true));
+    setInterval(tickLiveTimers, 1000);
+    loadFleet();
+  </script>
+</body>
+</html>`;
+}
 
-    // 1s live elapsed-time clock ticks
-    setInterval(() => {
-      document.querySelectorAll('[data-live-ts]').forEach((el) => {
-        const ts = el.dataset.liveTs;
-        if (!ts) return;
-        const suffix = el.closest('.msg-meta') && !el.closest('.msg-row')?.querySelector('.bubble.thinking') ? ' ago' : '';
-        el.textContent = fmtElapsed(ts) + suffix;
-      });
-    }, 1000);
+/**
+ * GET /chat/:crewSlug — Exclusive Scoped Direct Chat Interface for an Unassigned Crew (no Super / no Barge).
+ */
+export function renderUnassignedChatHtml(env = {}, { crewSlug = '' } = {}) {
+  const org = env.ROSTER_NAME || env.ORG_NAME || '';
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  const pageTitle = `Direct Chat · ${cleanCrew} — CC Dispatch Works`;
 
-    loadFleet(false);
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(pageTitle)}</title>
+  <style>${SHARED_BASE_CSS}</style>
+</head>
+<body>
+  <div class="container-fluid">
+    <div class="topbar">
+      <div class="topbar-left">
+        <a href="/" class="btn">← Dashboard</a>
+        <h1>💬 ${escapeHtml(cleanCrew)}</h1>
+        <span class="badge muted">Unassigned Crew · Direct Chat</span>
+        ${org ? `<span class="pill">🏢 ${escapeHtml(org)}</span>` : ''}
+      </div>
+      <div class="topbar-right">
+        <span class="pill" id="poll-status">⏳ Loading…</span>
+        <button type="button" id="refresh-btn">🔄 Refresh</button>
+      </div>
+    </div>
+
+    <div id="chat-root">
+      <div class="empty-state">
+        <h2>Connecting to ${escapeHtml(cleanCrew)}…</h2>
+        <p>Loading direct chat session for unassigned Crew <strong>${escapeHtml(cleanCrew)}</strong>.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    ${SHARED_CLIENT_HELPERS}
+
+    const CREW_SLUG = ${JSON.stringify(cleanCrew)};
+
+    let fleetData = { workers: [], roadProjects: [] };
+    let refreshTimer = null;
+    let sending = false;
+    let lastStatusMsg = '';
+    let lastStatusKind = '';
+
+    function renderUnassignedChat() {
+      const root = document.getElementById('chat-root');
+      const snap = captureScrollAndDrafts(root);
+      const workers = Array.isArray(fleetData.workers) ? fleetData.workers : [];
+      const w = workers.find((item) => item.slug === CREW_SLUG) || null;
+
+      if (!w) {
+        root.innerHTML =
+          '<div class="empty-state">' +
+            '<h2>Crew &ldquo;' + esc(CREW_SLUG) + '&rdquo; not found</h2>' +
+            '<p>No active Crew tunnel matched <strong>' + esc(CREW_SLUG) + '</strong>.</p>' +
+            '<a class="btn primary" href="/">← Back to Dashboard</a>' +
+          '</div>';
+        return;
+      }
+
+      // Enforce exclusive unassigned scope: assigned crews belong to their Road Project Monitor.
+      if (w.projectSlug) {
+        root.innerHTML =
+          '<div class="empty-state">' +
+            '<h2>&ldquo;' + esc(w.slug) + '&rdquo; belongs to Road Project &ldquo;' + esc(w.projectSlug) + '&rdquo;</h2>' +
+            '<p>Direct Chat is exclusive to unassigned Crews (no Super). Supervised Crews are monitored inside their Road Project Monitor.</p>' +
+            '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">' +
+              '<a class="btn primary" href="/monitor/' + esc(encodeURIComponent(w.projectSlug)) + '">🛣️ Open ' + esc(w.projectSlug) + ' Monitor</a>' +
+              '<a class="btn" href="/">← Dashboard</a>' +
+            '</div>' +
+          '</div>';
+        return;
+      }
+
+      const isWorking = w.online && w.claudeActivity === 'working';
+      const paneCls = !w.online ? 'state-offline' : (isWorking ? 'state-working' : '');
+      const dotCls = !w.online ? 'red' : (isWorking ? 'green' : 'blue');
+      const stateBadge = !w.online
+        ? '<span class="badge err">Offline</span>'
+        : (isWorking ? '<span class="badge ok">Claude Working</span>' : '<span class="badge blue">Ready</span>');
+
+      const cs = w.claudeSettings || {};
+      const ctxPct = w.contextWindow && Number.isFinite(w.contextWindow.usedPct) ? Math.round(w.contextWindow.usedPct) : null;
+      const termUrl = (w.urls && w.urls.terminal) ? w.urls.terminal : '#';
+      const modelParts = [];
+      if (cs.model) modelParts.push(cs.model);
+      if (cs.effort && cs.effort !== 'default') modelParts.push(cs.effort);
+      if (ctxPct != null) modelParts.push('ctx ' + ctxPct + '%');
+      if (w.totalTokens > 0) modelParts.push(fmtTokens(w.totalTokens) + ' tok');
+
+      const placeholder = !w.online
+        ? 'Crew is offline…'
+        : (isWorking ? 'Claude Code is currently working… wait for turn to finish' : ('Message ' + w.slug + ' directly…'));
+
+      const statusLine = lastStatusMsg
+        ? '<span class="' + (lastStatusKind === 'err' ? 'composer-err' : 'composer-ok') + '">' + esc(lastStatusMsg) + '</span>'
+        : '<span>Direct chat with unassigned Crew (no Super oversight)</span>';
+
+      root.innerHTML =
+        '<div class="single-crew-wrap">' +
+          '<section class="chat-pane ' + paneCls + '" style="height:calc(100vh - 120px)">' +
+            '<div class="pane-header">' +
+              '<div class="pane-head-row">' +
+                '<div class="pane-title-wrap">' +
+                  '<span class="dot ' + dotCls + '"></span>' +
+                  '<span class="pane-slug">' + esc(w.slug) + '</span>' +
+                '</div>' +
+                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+                  stateBadge +
+                  '<a class="btn" style="padding:4px 9px;font-size:12px" href="' + esc(termUrl) + '" target="_blank" rel="noopener noreferrer">💻 Terminal</a>' +
+                '</div>' +
+              '</div>' +
+              '<div class="pane-meta">' +
+                (modelParts.length ? modelParts.map((p) => '<code>' + esc(p) + '</code>').join('') : '<span>No session telemetry yet</span>') +
+              '</div>' +
+            '</div>' +
+            '<div class="chat-feed" data-feed-slug="' + esc(w.slug) + '">' +
+              renderChatBubblesHtml(w, true) +
+            '</div>' +
+            '<div class="pane-footer">' +
+              '<form class="chat-composer" id="unassigned-chat-form">' +
+                '<input type="text" data-draft-key="chat:' + esc(w.slug) + '" placeholder="' + esc(placeholder) + '" autocomplete="off"' + (!w.online ? ' disabled' : '') + ' />' +
+                '<button type="submit" class="primary"' + (sending || !w.online || isWorking ? ' disabled' : '') + '>' + (sending ? 'Sending…' : 'Send ↵') + '</button>' +
+              '</form>' +
+              '<div class="composer-hint">' +
+                statusLine +
+                '<span>Need to launch Claude Code or run shell commands? <a href="' + esc(termUrl) + '" target="_blank" rel="noopener noreferrer" style="color:#79c0ff">Open Terminal</a></span>' +
+              '</div>' +
+            '</div>' +
+          '</section>' +
+        '</div>';
+
+      restoreScrollAndDrafts(root, snap);
+    }
+
+    async function sendChatPrompt(text) {
+      const prompt = String(text || '').trim();
+      if (!prompt || sending) return;
+      sending = true;
+      lastStatusMsg = '';
+      lastStatusKind = '';
+      renderUnassignedChat();
+      try {
+        const res = await fetch('/api/workers/' + encodeURIComponent(CREW_SLUG) + '/prompt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          body: JSON.stringify({ prompt, preserveSuper: false }),
+        });
+        const data = await res.json().catch(() => ({ ok: false }));
+        if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        const inp = document.querySelector('input[data-draft-key="chat:' + CREW_SLUG + '"]');
+        if (inp) inp.value = '';
+        lastStatusMsg = 'Sent to ' + CREW_SLUG + '.';
+        lastStatusKind = 'ok';
+        await loadChatFleet();
+      } catch (err) {
+        lastStatusMsg = err.message || String(err);
+        lastStatusKind = 'err';
+        showToast('Send failed: ' + lastStatusMsg, 'err');
+      } finally {
+        sending = false;
+        renderUnassignedChat();
+      }
+    }
+
+    async function loadChatFleet() {
+      const pollEl = document.getElementById('poll-status');
+      try {
+        const res = await fetch('/api/fleet', { headers: { 'X-Requested-With': 'fetch' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        fleetData = await res.json();
+        renderUnassignedChat();
+
+        const w = (Array.isArray(fleetData.workers) ? fleetData.workers : []).find((item) => item.slug === CREW_SLUG);
+        const intervalMs = (w && w.online && w.claudeActivity === 'working') ? 4000 : 10000;
+        if (pollEl) pollEl.textContent = '🟢 Live · ' + new Date().toLocaleTimeString();
+        if (refreshTimer) clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(loadChatFleet, intervalMs);
+      } catch (err) {
+        if (pollEl) pollEl.textContent = '🔴 Error: ' + (err.message || err);
+        if (refreshTimer) clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(loadChatFleet, 8000);
+      }
+    }
+
+    document.getElementById('refresh-btn').addEventListener('click', () => loadChatFleet());
+    document.addEventListener('submit', (e) => {
+      const form = e.target.closest('#unassigned-chat-form');
+      if (!form) return;
+      e.preventDefault();
+      const inp = form.querySelector('input');
+      if (inp) sendChatPrompt(inp.value);
+    });
+
+    setInterval(tickLiveTimers, 1000);
+    loadChatFleet();
   </script>
 </body>
 </html>`;

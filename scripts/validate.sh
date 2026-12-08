@@ -5208,34 +5208,59 @@ try {
   assert.equal(hubSummary.orderbook.totalQueued, 1);
   assert.equal(hubSummary.entries.total, 7);
 
-  // 5. Dashboard HTML includes hippocampus-pill-link and Chat Monitor links; /monitor & /monitor/:slug render valid JS + Bootstrap 3-col max + Barge controls
+  // 5. Dashboard HTML removes top-bar fleet-wide /monitor link, wires per-Road-Project /monitor/:projectSlug + unassigned /chat/:crewSlug,
+  //    and /monitor (picker), /monitor/:projectSlug (scoped 3-col max + Barge + Barge All), and /chat/:crewSlug (exclusive unassigned chat) all render valid JS.
   const rHtml = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
     headers: { Authorization: `Bearer ${adminTok}` },
   }), env);
   assert.equal(rHtml.status, 200);
   const dashHtml = await rHtml.text();
   assert.ok(dashHtml.includes('hippocampus-pill-link'));
-  assert.ok(dashHtml.includes('href="/monitor"'));
+  assert.ok(!dashHtml.includes('💬 Chat Monitor'), 'top-bar fleet-wide Chat Monitor button must be removed');
+  assert.ok(dashHtml.includes('href="/monitor/\' + esc(encodeURIComponent(rp.slug))'));
+  assert.ok(dashHtml.includes('href="/monitor/\' + esc(encodeURIComponent(w.projectSlug))'));
+  assert.ok(dashHtml.includes('href="/chat/\' + esc(encodeURIComponent(w.slug))'));
 
   assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('monitor-ui.mjs'));
-  const rMon = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/monitor', {
-    headers: { Authorization: `Bearer ${adminTok}` },
-  }), env);
-  assert.equal(rMon.status, 200);
-  const monHtml = await rMon.text();
-  assert.ok(monHtml.includes('col-lg-4'));
-  assert.ok(monHtml.includes('col-md-6'));
-  assert.ok(monHtml.includes('✋ Barge'));
-  const monScriptMatch = monHtml.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(monScriptMatch, 'monitor page must include client script');
-  new Function(monScriptMatch[1]);
 
-  const rMonSlug = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/monitor/api-core', {
+  const rPicker = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/monitor', {
     headers: { Authorization: `Bearer ${adminTok}` },
   }), env);
-  assert.equal(rMonSlug.status, 200);
-  const monSlugHtml = await rMonSlug.text();
-  assert.ok(monSlugHtml.includes('const INITIAL_FOCUS = "api-core"'));
+  assert.equal(rPicker.status, 200);
+  const pickerHtml = await rPicker.text();
+  assert.ok(pickerHtml.includes('Road Project Monitors'));
+  assert.ok(!pickerHtml.includes('✋ Barge All'), '/monitor picker must not render cross-project Barge All');
+  const pickerScript = pickerHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(pickerScript, 'monitor picker page must include client script');
+  new Function(pickerScript[1]);
+
+  const rProjMon = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/monitor/alpha-road', {
+    headers: { Authorization: `Bearer ${adminTok}` },
+  }), env);
+  assert.equal(rProjMon.status, 200);
+  const projMonHtml = await rProjMon.text();
+  assert.ok(projMonHtml.includes('const PROJECT_SLUG = "alpha-road"'));
+  assert.ok(projMonHtml.includes('col-lg-4'));
+  assert.ok(projMonHtml.includes('col-md-6'));
+  assert.ok(projMonHtml.includes('✋ Barge'));
+  assert.ok(projMonHtml.includes('✋ Barge All'));
+  assert.ok(projMonHtml.includes('▶ Resume All'));
+  const projMonScript = projMonHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(projMonScript, 'project monitor page must include client script');
+  new Function(projMonScript[1]);
+
+  const rChat = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/chat/solo-crew', {
+    headers: { Authorization: `Bearer ${adminTok}` },
+  }), env);
+  assert.equal(rChat.status, 200);
+  const chatHtml = await rChat.text();
+  assert.ok(chatHtml.includes('const CREW_SLUG = "solo-crew"'));
+  assert.ok(chatHtml.includes('Unassigned Crew · Direct Chat'));
+  assert.ok(!chatHtml.includes('✋ Barge'), 'unassigned crew chat must not render Super Barge controls');
+  assert.ok(chatHtml.includes('/prompt'));
+  const chatScript = chatHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(chatScript, 'unassigned chat page must include client script');
+  new Function(chatScript[1]);
 } finally {
   await new Promise((resolve) => hippoServer.close(resolve));
 }

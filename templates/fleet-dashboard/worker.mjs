@@ -75,7 +75,11 @@ import {
   getHippocampusMeta,
   getHub,
 } from './hippocampus.mjs';
-import { renderMonitorHtml } from './monitor-ui.mjs';
+import {
+  renderMonitorPickerHtml,
+  renderProjectMonitorHtml,
+  renderUnassignedChatHtml,
+} from './monitor-ui.mjs';
 
 const RESERVED_SLUGS = new Set(['cc-dispatch', 'dispatch', 'cc-orchestrations', 'www', 'api']);
 
@@ -1310,7 +1314,9 @@ export async function handleWorkerAction(request, env, slug, action) {
     ? `https://${slug}.${domain}/orchestration/feedback-reply`
     : (action === 'policy'
         ? `https://${slug}.${domain}/orchestration/policy`
-        : `https://${slug}.${domain}/orchestration/${action}`);
+        : (action === 'prompt'
+            ? `https://${slug}.${domain}/terminal/prompt`
+            : `https://${slug}.${domain}/orchestration/${action}`));
 
   let payload = { source: 'fleet-dashboard' };
   if (action === 'feedback-reply') {
@@ -1326,6 +1332,11 @@ export async function handleWorkerAction(request, env, slug, action) {
       maxTokensPerHour: bodyObj.maxTokensPerHour,
       boostMinutes: bodyObj.boostMinutes,
       clearBoost: Boolean(bodyObj.clearBoost),
+    };
+  } else if (action === 'prompt') {
+    payload = {
+      prompt: typeof bodyObj.prompt === 'string' ? bodyObj.prompt : '',
+      preserveSuper: bodyObj.preserveSuper === true,
     };
   }
 
@@ -2666,7 +2677,7 @@ function renderDashboardHtml(env) {
     .rp-brief { font-size: 12.5px; color: #8b949e; line-height: 1.4; max-width: 780px; }
     .rp-docs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .rp-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; flex-shrink: 0; }
-    .rp-actions button { padding: 5px 10px; font-size: 12px; }
+    .rp-actions button, .rp-actions a.btn { padding: 5px 10px; font-size: 12px; }
     .rp-empty {
       padding: 16px;
       border: 1px dashed #30363d;
@@ -3342,7 +3353,6 @@ function renderDashboardHtml(env) {
         </div>
       </div>
       <div class="controls">
-        <a href="/monitor" class="btn" data-tip="Open live chat-style monitor for one or more Crews (adaptive up to 3 columns) with 1-click Barge controls.">💬 Chat Monitor</a>
         <a id="suggestion-box-link" href="/suggestion-box" class="btn" data-tip="Open the Suggestion Box to triage incoming ideas and route them as Work Orders or new Projects.">💡 Suggestion Box</a>
         <button id="open-new-order-btn" type="button">📝 + New Order</button>
         <button id="open-orderbook-btn" type="button">📋 Orderbook &amp; Progress</button>
@@ -4712,7 +4722,9 @@ function renderDashboardHtml(env) {
             '<div class="card-sec">' +
               '<div class="card-sec-label">Controls / Docs</div>' +
               '<div class="actions-row">' +
-                '<a class="btn" href="/monitor/' + esc(encodeURIComponent(w.slug)) + '" data-tip="Open live chat-style monitor for ' + esc(w.slug) + ' with Barge button.">💬 Monitor</a>' +
+                (w.projectSlug
+                  ? '<a class="btn" href="/monitor/' + esc(encodeURIComponent(w.projectSlug)) + '" data-tip="Open the ' + esc(w.projectSlug) + ' Road Project monitor (all Crews) with Barge controls.">💬 Monitor</a>'
+                  : '<a class="btn" href="/chat/' + esc(encodeURIComponent(w.slug)) + '" data-tip="Open exclusive direct chat for unassigned Crew ' + esc(w.slug) + ' (no Super).">💬 Chat</a>') +
                 '<button type="button" data-copy-pickup="' + esc(w.slug) + '" data-tip="Copies &quot;Super, take the lead on ' + esc(w.slug) + '.&quot; for cc-super (new machine? click ? at top right of card).">👷 Assign Super</button>' +
                 '<a class="btn primary" href="' + esc(w.urls.terminal) + '" target="_blank" rel="noopener noreferrer" data-tip="Open context-aware web terminal (auto-launches Claude if shell is idle).">Terminal</a>' +
                 '<a class="btn" href="' + esc(w.urls.control) + '" target="_blank" rel="noopener noreferrer" data-tip="Open the /control page for this crew.">Control</a>' +
@@ -4772,6 +4784,7 @@ function renderDashboardHtml(env) {
                 + (docsChips ? '<div class="rp-docs">' + docsChips + '</div>' : '')
               + '</div>'
               + '<div class="rp-actions">'
+                + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-tip="Open live chat-style monitor for all Crews in ' + esc(rp.slug) + ' (adaptive up to 3 columns) with Barge controls.">💬 Monitor</a>'
                 + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
                 + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Revise this Road Project brief / docs via Voice Stand-Up.">✏️ Brief</button>'
                 + '<button type="button" data-rp-new-super="' + esc(rp.slug) + '" data-tip="Assign a Superintendent (Super) to ' + esc(rp.slug) + '.">👷 + Super</button>'
@@ -6830,7 +6843,7 @@ export default {
     if (request.method === 'GET' && (url.pathname === '/monitor' || url.pathname === '/monitor/')) {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      return new Response(renderMonitorHtml(env), {
+      return new Response(renderMonitorPickerHtml(env), {
         status: 200,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
@@ -6839,11 +6852,24 @@ export default {
       });
     }
 
-    const monitorSlugMatch = url.pathname.match(/^\/monitor\/([a-z0-9][a-z0-9-]{0,62})\/?$/);
-    if (request.method === 'GET' && monitorSlugMatch) {
+    const monitorProjectMatch = url.pathname.match(/^\/monitor\/([a-z0-9][a-z0-9-]{0,62})\/?$/);
+    if (request.method === 'GET' && monitorProjectMatch) {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      return new Response(renderMonitorHtml(env, { focusSlug: monitorSlugMatch[1] }), {
+      return new Response(renderProjectMonitorHtml(env, { projectSlug: monitorProjectMatch[1] }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
+
+    const chatCrewMatch = url.pathname.match(/^\/chat\/([a-z0-9][a-z0-9-]{0,62})\/?$/);
+    if (request.method === 'GET' && chatCrewMatch) {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      return new Response(renderUnassignedChatHtml(env, { crewSlug: chatCrewMatch[1] }), {
         status: 200,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
@@ -7633,7 +7659,7 @@ export default {
       return jsonResponse({ ok: true, wait: cleared }, 200);
     }
 
-    const actionMatch = url.pathname.match(/^\/api\/workers\/([a-z0-9][a-z0-9-]{0,62})\/(pause|resume|feedback-reply|policy)$/);
+    const actionMatch = url.pathname.match(/^\/api\/workers\/([a-z0-9][a-z0-9-]{0,62})\/(pause|resume|feedback-reply|policy|prompt)$/);
     if (request.method === 'POST' && actionMatch) {
       const auth = await authorizeAdmin(request, env, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
