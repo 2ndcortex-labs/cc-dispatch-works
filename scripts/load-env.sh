@@ -58,7 +58,21 @@ _scl_parse_dotenv_stream() {
   done
 }
 
+_scl_ensure_standard_path() {
+  local d
+  for d in "/workspace/.onboarding/bin" "${HOME}/.local/bin" "/opt/homebrew/bin" "/usr/local/bin"; do
+    if [ -d "${d}" ]; then
+      case ":${PATH}:" in
+        *":${d}:"*) ;;
+        *) PATH="${PATH}:${d}" ;;
+      esac
+    fi
+  done
+  export PATH
+}
+
 _scl_load_env_main() {
+  _scl_ensure_standard_path
   local load_dir script_path=""
   if [ -n "${BASH_SOURCE[0]:-}" ]; then
     script_path="${BASH_SOURCE[0]}"

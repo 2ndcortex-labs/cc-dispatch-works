@@ -36,9 +36,7 @@ CLEAN_DOMAIN="$(printf '%s' "${SCL_CF_DOMAIN:?SCL_CF_DOMAIN required}" | tr -d '
 HUB_URL="${SCL_DISPATCH_URL:-${SCL_ORDERBOOK_URL:-https://cc-dispatch-works.${CLEAN_DOMAIN}}}"
 
 ADMIN_BEARER=""
-if [ -n "${SCL_ORDERBOOK_INGEST_TOKEN:-}" ]; then
-  ADMIN_BEARER="${SCL_ORDERBOOK_INGEST_TOKEN}"
-elif [ -n "${SCL_MCP_BASE_SECRET:-}" ]; then
+if [ -n "${SCL_MCP_BASE_SECRET:-}" ]; then
   ADMIN_BEARER="$("${SCRIPT_DIR}/derive-token.sh" "orderbook-admin")"
 fi
 
