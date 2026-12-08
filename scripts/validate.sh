@@ -5432,6 +5432,101 @@ try {
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
+
+// 7. Worker /super-status and /supers creation API + gateway /control Super awareness & proxy
+const obMod = await import('./templates/fleet-dashboard/orderbook.mjs');
+await obMod.upsertRoadProject(db, { slug: 'demo-road', name: 'Demo Road', status: 'active' });
+await obMod.assignCrewToRoadProject(db, { crewSlug: 'api-core', projectSlug: 'demo-road', crewType: 'roadwork' });
+
+const rSupBefore = await worker.fetch(new Request('https://cc-dispatch-works.example/api/workers/api-core/super-status', {
+  headers: { Authorization: `Bearer ${crewTok}` },
+}), env);
+assert.equal(rSupBefore.status, 200);
+const supBefore = await rSupBefore.json();
+assert.equal(supBefore.project_slug, 'demo-road');
+assert.equal(supBefore.hasSuper, false);
+assert.equal(supBefore.activeSuperCount, 0);
+
+const rSupCreate = await worker.fetch(new Request('https://cc-dispatch-works.example/api/workers/api-core/supers', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${crewTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ label: 'Primary Super', machine: 'same' }),
+}), env);
+assert.equal(rSupCreate.status, 201);
+const supCreated = await rSupCreate.json();
+assert.equal(supCreated.hasSuper, true);
+assert.equal(supCreated.activeSuperCount, 1);
+assert.ok(supCreated.kickoffPrompt.includes('Road Project "demo-road"'));
+assert.ok(supCreated.kickoffPrompt.includes(supCreated.super.id));
+
+const rSupAfter = await worker.fetch(new Request('https://cc-dispatch-works.example/api/workers/api-core/super-status', {
+  headers: { Authorization: `Bearer ${crewTok}` },
+}), env);
+assert.equal(rSupAfter.status, 200);
+const supAfter = await rSupAfter.json();
+assert.equal(supAfter.hasSuper, true);
+assert.equal(supAfter.activeSuperCount, 1);
+
+// Verify gateway /control page syntax + /control/super-status & /control/supers proxy
+const http = await import('node:http');
+const mockDispatch = http.createServer(async (req, res) => {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const body = Buffer.concat(chunks).toString('utf8');
+  const fullUrl = new URL(req.url, 'https://cc-dispatch-works.example');
+  const wReq = new Request(fullUrl.toString(), {
+    method: req.method,
+    headers: req.headers,
+    body: req.method === 'POST' ? body : undefined,
+  });
+  const wRes = await worker.fetch(wReq, env);
+  res.writeHead(wRes.status, { 'Content-Type': 'application/json' });
+  res.end(await wRes.text());
+});
+await new Promise((r) => mockDispatch.listen(0, '127.0.0.1', r));
+const mockDispatchUrl = `http://127.0.0.1:${mockDispatch.address().port}`;
+
+process.env.PROJECT_SLUG = 'api-core';
+process.env.MCP_BEARER_TOKEN = crewTok;
+process.env.DISPATCH_URL = mockDispatchUrl;
+const gwMod = await import('./templates/railway-worker/gateway.mjs');
+const gwServer = gwMod.server;
+await new Promise((r) => gwServer.listen(0, '127.0.0.1', r));
+const gwBase = `http://127.0.0.1:${gwServer.address().port}`;
+try {
+  const ctrlRes = await fetch(`${gwBase}/control`, { headers: { 'cf-access-jwt-assertion': 'fake-jwt' } });
+  assert.equal(ctrlRes.status, 200);
+  const ctrlHtml = await ctrlRes.text();
+  assert.ok(ctrlHtml.includes('id="create-super-form"'));
+  assert.ok(ctrlHtml.includes('/control/super-status'));
+  assert.ok(ctrlHtml.includes('/control/supers'));
+  assert.ok(ctrlHtml.includes('📋 Copy Super Prompt'));
+  const ctrlScript = ctrlHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(ctrlScript, '/control must include client script');
+  new Function(ctrlScript[1]);
+
+  const stProxyRes = await fetch(`${gwBase}/control/super-status`, {
+    headers: { 'cf-access-jwt-assertion': 'fake-jwt', 'X-Requested-With': 'fetch' },
+  });
+  assert.equal(stProxyRes.status, 200);
+  const stProxy = await stProxyRes.json();
+  assert.equal(stProxy.hasSuper, true);
+  assert.equal(stProxy.project_slug, 'demo-road');
+
+  const crProxyRes = await fetch(`${gwBase}/control/supers`, {
+    method: 'POST',
+    headers: { 'cf-access-jwt-assertion': 'fake-jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ label: 'Night Shift', machine: 'other' }),
+  });
+  assert.equal(crProxyRes.status, 201);
+  const crProxy = await crProxyRes.json();
+  assert.equal(crProxy.activeSuperCount, 2);
+  assert.ok(crProxy.kickoffPrompt.includes('super-preflight.sh'));
+} finally {
+  delete process.env.DISPATCH_URL;
+  await new Promise((r) => gwServer.close(r));
+  await new Promise((r) => mockDispatch.close(r));
+}
 NODE_EOF
 echo "3 Chat Modes & Super Advice tests passed!"
 

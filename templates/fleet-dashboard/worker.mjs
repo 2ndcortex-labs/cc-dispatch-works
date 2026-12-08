@@ -196,6 +196,30 @@ async function timingSafeEqualStr(a = '', b = '') {
   return diff === 0;
 }
 
+function buildSuperKickoffPrompt(env = {}, { projectSlug = '', machine = 'same', superId = '' } = {}) {
+  const rosterName = String(env.ROSTER_NAME || env.ORG_NAME || '').trim();
+  const rawRepo = String(env.SUPER_RUNTIME_REPO || (rosterName ? `${rosterName}/cc-super` : '2ndcortex-labs/cc-super')).trim();
+  const cleanRepo = rawRepo.replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
+  const runtimeRepoUrl = /^https?:\/\//i.test(rawRepo) ? rawRepo.replace(/\.git$/i, '').replace(/\/+$/, '') : `https://github.com/${cleanRepo}`;
+  const cloneUrl = runtimeRepoUrl.endsWith('.git') ? runtimeRepoUrl : `${runtimeRepoUrl}.git`;
+  const targetText = `Road Project "${projectSlug}"${rosterName ? ` (Works: ${rosterName})` : ''} and its Crews`;
+  const idNote = superId ? ` Use source_id "${superId}" for any Super-to-Super Dispatch orders.` : '';
+
+  if (machine === 'other') {
+    return {
+      stepsHint: `Create a new empty project named CC Dispatch Works → new chat renamed to ${projectSlug} → paste:`,
+      kickoffPrompt:
+        `Set up this workspace as a Superintendent: clone ${cloneUrl} into this project folder (walk me through GitHub sign-in first if needed). `
+        + `Once ready, read AGENTS.md, run ./scripts/super-preflight.sh to walk me through any missing machine setup, and then guide me step by step to set up or lead ${targetText}.${idNote}`,
+    };
+  }
+  return {
+    stepsHint: `Open your CC Dispatch Works project → new chat renamed to ${projectSlug} → paste:`,
+    kickoffPrompt:
+      `Start a Superintendent session in this project. Read templates/super-runtime/AGENTS.md (or AGENTS.md) and guide me step by step to set up or lead ${targetText}.${idNote}`,
+  };
+}
+
 function extractBearerToken(request) {
   const auth = request.headers.get('authorization') || '';
   const m = auth.match(/^Bearer\s+(.+)$/i);
@@ -8012,6 +8036,90 @@ export default {
       });
       if (!cleared) return jsonResponse({ ok: false, error: 'External wait not found' }, 404);
       return jsonResponse({ ok: true, wait: cleared }, 200);
+    }
+
+    const workerSuperStatusMatch = url.pathname.match(/^\/api\/workers\/([a-z0-9][a-z0-9-]{0,62})\/super-status$/);
+    if (workerSuperStatusMatch && request.method === 'GET') {
+      const slug = workerSuperStatusMatch[1];
+      const auth = await authorizeWorkerOrAdmin(request, env, slug, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const crewMap = await getCrewProjectMap(env.DB).catch(() => ({}));
+      const mapped = crewMap[slug] || null;
+      const projectSlug = mapped?.project_slug || '';
+      const project = projectSlug ? await getRoadProject(env.DB, projectSlug).catch(() => null) : null;
+      const allSupers = Array.isArray(project?.supers) ? project.supers : [];
+      const activeSupers = allSupers.filter((s) => s.status !== 'ended');
+      const chatMode = await getCrewChatMode(env.DB, slug).catch(() => ({ mode: DEFAULT_CHAT_MODE, autoExpiresAt: '', autoRemainingSec: 0 }));
+      const domain = cleanDomain(env.CF_DOMAIN);
+      const dispatchUrl = domain ? `https://cc-dispatch-works.${domain}` : '';
+      return jsonResponse({
+        ok: true,
+        worker_slug: slug,
+        project_slug: projectSlug,
+        project_name: project?.name || projectSlug,
+        hasSuper: activeSupers.length > 0,
+        activeSuperCount: activeSupers.length,
+        activeSupers,
+        chatMode,
+        dispatchUrl,
+        monitorUrl: dispatchUrl && projectSlug ? `${dispatchUrl}/monitor/${encodeURIComponent(projectSlug)}` : '',
+      });
+    }
+
+    const workerSupersCreateMatch = url.pathname.match(/^\/api\/workers\/([a-z0-9][a-z0-9-]{0,62})\/supers$/);
+    if (workerSupersCreateMatch && request.method === 'POST') {
+      const slug = workerSupersCreateMatch[1];
+      const auth = await authorizeWorkerOrAdmin(request, env, slug, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const crewMap = await getCrewProjectMap(env.DB).catch(() => ({}));
+        const mapped = crewMap[slug] || null;
+        const projectSlug = String(mapped?.project_slug || body.project_slug || body.projectSlug || '').trim().toLowerCase();
+        if (!projectSlug) {
+          return jsonResponse({
+            ok: false,
+            error: `Crew "${slug}" is not assigned to a Road Project yet. Assign it to a Road Project on CC Dispatch Works first.`,
+          }, 400);
+        }
+        let project = await getRoadProject(env.DB, projectSlug);
+        if (!project) {
+          project = await upsertRoadProject(env.DB, {
+            slug: projectSlug,
+            name: projectSlug,
+            status: 'active',
+            actor: auth.actor || 'operator',
+          });
+        }
+        const machine = String(body.machine || 'same').trim().toLowerCase() === 'other' ? 'other' : 'same';
+        const label = String(body.label || '').trim();
+        const sup = await registerProjectSuper(env.DB, {
+          projectSlug,
+          label,
+          machine,
+          actor: auth.actor || 'operator',
+        });
+        const refreshed = await getRoadProject(env.DB, projectSlug);
+        const activeSupers = (Array.isArray(refreshed?.supers) ? refreshed.supers : []).filter((s) => s.status !== 'ended');
+        const promptMeta = buildSuperKickoffPrompt(env, { projectSlug, machine, superId: sup.id });
+        return jsonResponse({
+          ok: true,
+          worker_slug: slug,
+          project_slug: projectSlug,
+          project_name: refreshed?.name || projectSlug,
+          hasSuper: activeSupers.length > 0,
+          activeSuperCount: activeSupers.length,
+          activeSupers,
+          super: sup,
+          kickoffPrompt: promptMeta.kickoffPrompt,
+          stepsHint: promptMeta.stepsHint,
+        }, 201);
+      } catch (err) {
+        const status = err && typeof err.status === 'number' ? err.status : 400;
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
+      }
     }
 
     const workerChatModeMatch = url.pathname.match(/^\/api\/workers\/([a-z0-9][a-z0-9-]{0,62})\/chat-mode$/);

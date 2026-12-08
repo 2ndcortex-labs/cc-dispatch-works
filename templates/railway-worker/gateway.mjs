@@ -566,6 +566,106 @@ function readJsonBody(req, res, maxBytes, onJson) {
   });
 }
 
+function resolveDispatchBaseUrl(req) {
+  const explicit = String(process.env.DISPATCH_URL || process.env.SCL_DISPATCH_URL || '').trim().replace(/\/+$/, '');
+  if (explicit) return explicit;
+  const envDomain = String(process.env.CF_DOMAIN || '').trim().replace(/^\*\./, '').replace(/\/+$/, '');
+  if (envDomain) return `https://cc-dispatch-works.${envDomain}`;
+  const hostHeader = String(req?.headers?.host || '').split(':')[0].trim().toLowerCase();
+  const dotIdx = hostHeader.indexOf('.');
+  if (dotIdx > 0 && hostHeader.indexOf('.', dotIdx + 1) > 0) {
+    const parentDomain = hostHeader.slice(dotIdx + 1);
+    return `https://cc-dispatch-works.${parentDomain}`;
+  }
+  return '';
+}
+
+async function proxyDispatchControlRequest(req, res, { method = 'GET', pathSuffix = '', bodyObj = null } = {}) {
+  const slug = process.env.PROJECT_SLUG || 'claude-worker';
+  const baseUrl = resolveDispatchBaseUrl(req);
+  if (!baseUrl) {
+    res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ ok: false, error: 'CC Dispatch Works URL is not configured (set CF_DOMAIN or DISPATCH_URL).' }));
+  }
+
+  const targetUrl = `${baseUrl}/api/workers/${encodeURIComponent(slug)}${pathSuffix}`;
+  const headers = {
+    Accept: 'application/json',
+    'X-Requested-With': 'fetch',
+  };
+  const workerToken = String(process.env.MCP_BEARER_TOKEN || '').trim();
+  if (workerToken) headers.Authorization = `Bearer ${workerToken}`;
+  if (req.headers.cookie) headers.Cookie = req.headers.cookie;
+  const cfId = req.headers['cf-access-client-id'] || process.env.CF_ACCESS_CLIENT_ID || '';
+  const cfSecret = req.headers['cf-access-client-secret'] || process.env.CF_ACCESS_CLIENT_SECRET || '';
+  if (cfId && cfSecret) {
+    headers['CF-Access-Client-Id'] = String(cfId);
+    headers['CF-Access-Client-Secret'] = String(cfSecret);
+  }
+  if (bodyObj !== null) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const upstream = await fetch(targetUrl, {
+      method,
+      headers,
+      body: bodyObj !== null ? JSON.stringify(bodyObj) : undefined,
+      redirect: 'manual',
+      signal: controller.signal,
+    });
+    const text = await upstream.text();
+    let parsed = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      res.writeHead(502, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({
+        ok: false,
+        error: `CC Dispatch Works returned HTTP ${upstream.status} (non-JSON response). Open ${baseUrl} once to refresh Cloudflare Access.`,
+        dispatchUrl: baseUrl,
+      }));
+    }
+    res.writeHead(upstream.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(parsed));
+  } catch (err) {
+    res.writeHead(502, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({
+      ok: false,
+      error: `Unable to reach CC Dispatch Works (${err && err.message ? err.message : err}).`,
+      dispatchUrl: baseUrl,
+    }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function handleControlSuperStatus(req, res) {
+  proxyDispatchControlRequest(req, res, { method: 'GET', pathSuffix: '/super-status' });
+}
+
+function handleControlCreateSuper(req, res) {
+  if (!isValidToken(req) && (req.headers['x-requested-with'] || '').toLowerCase() !== 'fetch') {
+    res.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ ok: false, error: 'Missing X-Requested-With: fetch header' }));
+  }
+  readJsonBody(req, res, 4096, (parsed) => {
+    const label = typeof parsed.label === 'string' ? parsed.label.trim() : '';
+    const machine = parsed.machine === 'other' ? 'other' : 'same';
+    const projectSlug = typeof parsed.project_slug === 'string' ? parsed.project_slug.trim() : '';
+    proxyDispatchControlRequest(req, res, {
+      method: 'POST',
+      pathSuffix: '/supers',
+      bodyObj: { label, machine, ...(projectSlug ? { project_slug: projectSlug } : {}) },
+    });
+  });
+}
+
 function renderControlPage() {
   const slug = process.env.PROJECT_SLUG || 'claude-worker';
   const st = readClaudeState();
@@ -600,30 +700,69 @@ function renderControlPage() {
   <title>${escapeHtml(slug)} — Super Control</title>
   <style>
     :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0d1117; color: #e6edf3; margin: 0; padding: 32px 16px; display: flex; justify-content: center; }
-    .card { width: 100%; max-width: 540px; background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 24px 28px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
+    .card { width: 100%; max-width: 600px; background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 24px 28px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
     h1 { font-size: 19px; margin: 0 0 10px; line-height: 1.35; }
+    h2 { font-size: 14px; margin: 0; color: #f0f6fc; }
     .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
     .badge { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
     .badge.ok { background: #1f6feb33; color: #58a6ff; border: 1px solid #1f6feb; }
+    .badge.green { background: #23863633; color: #7ee787; border: 1px solid #2ea043; }
     .badge.warn { background: #d2992233; color: #e3b341; border: 1px solid #d29922; }
+    .badge.muted { background: #30363d66; color: #8b949e; border: 1px solid #30363d; }
     .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #21262d; color: #c9d1d9; border: 1px solid #30363d; }
-    p { font-size: 14px; line-height: 1.5; color: #9da7b3; }
+    p { font-size: 14px; line-height: 1.5; color: #9da7b3; margin: 8px 0; }
     code { background: #21262d; padding: 2px 6px; border-radius: 5px; font-size: 12.5px; color: #e6edf3; }
-    .actions { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
-    button { width: 100%; padding: 12px 16px; border-radius: 8px; border: none; font-size: 14px; font-weight: 600; cursor: pointer; color: #fff; }
+    .super-box {
+      margin: 14px 0 16px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: #1c222b;
+      border: 1px solid #30363d;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .super-box.missing { border-color: #d2992288; background: #241f14; }
+    .super-box-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .super-list { display: flex; flex-direction: column; gap: 6px; }
+    .super-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 8px 10px; font-size: 12.5px;
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 12px; font-weight: 600; color: #c9d1d9; }
+    .field input, .field select {
+      width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid #30363d;
+      background: #0d1117; color: #e6edf3; font-size: 13px;
+    }
+    .create-super-form { display: none; flex-direction: column; gap: 10px; padding-top: 6px; border-top: 1px solid #30363d; }
+    .create-super-form.open { display: flex; }
+    .prompt-wrap {
+      display: none; flex-direction: column; gap: 8px;
+      padding: 10px 12px; border-radius: 8px; background: #0d1117; border: 1px solid #2ea04388;
+    }
+    .prompt-wrap.open { display: flex; }
+    .prompt-pre {
+      margin: 0; white-space: pre-wrap; word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; line-height: 1.48; color: #e6edf3;
+    }
+    .actions { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+    button { width: 100%; padding: 11px 16px; border-radius: 8px; border: none; font-size: 14px; font-weight: 600; cursor: pointer; color: #fff; }
+    button.btn-sm { width: auto; padding: 5px 11px; font-size: 12px; border-radius: 6px; }
     button.btn-pause { background: #b62324; }
     button.btn-pause:hover { background: #da3633; }
     button.btn-resume { background: #238636; }
     button.btn-resume:hover { background: #2ea043; }
     button.btn-secondary { background: #21262d; color: #c9d1d9; border: 1px solid #30363d; }
     button.btn-secondary:hover { background: #30363d; }
-    button:disabled { opacity: 0.6; cursor: wait; }
-    #result { margin-top: 16px; padding: 12px 14px; border-radius: 8px; font-size: 14px; display: none; white-space: pre-wrap; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    #result { margin-top: 14px; padding: 12px 14px; border-radius: 8px; font-size: 13.5px; display: none; white-space: pre-wrap; }
     #result.ok { display: block; background: #23863626; border: 1px solid #2ea043; color: #7ee787; }
     #result.warn { display: block; background: #d2992226; border: 1px solid #d29922; color: #e3b341; }
     #result.err { display: block; background: #da363326; border: 1px solid #f85149; color: #ff7b72; }
-    .links { margin-top: 18px; padding-top: 14px; border-top: 1px solid #21262d; display: flex; gap: 16px; font-size: 13px; }
+    .links { margin-top: 18px; padding-top: 14px; border-top: 1px solid #21262d; display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
     a { color: #58a6ff; text-decoration: none; }
     a:hover { text-decoration: underline; }
   </style>
@@ -633,11 +772,48 @@ function renderControlPage() {
     <h1>Super Control — ${escapeHtml(slug)}</h1>
     <div class="meta">
       <span class="pill">Crew: ${escapeHtml(slug)}</span>
+      <span id="project-pill" class="pill" style="display:none"></span>
       <span id="billing-pill" class="pill">${escapeHtml(billingPillText)}</span>
       <span id="activity-pill" class="pill">Claude: ${escapeHtml(activity)}</span>
       <span id="session-pill" class="pill">${escapeHtml(sessionPillText)}</span>
       <span id="status-badge" class="${badgeClass}">${escapeHtml(badgeText)}</span>
     </div>
+
+    <section id="super-box" class="super-box" aria-live="polite">
+      <div class="super-box-head">
+        <h2>👷 Superintendent (Super)</h2>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <span id="super-status-badge" class="badge muted">Checking…</span>
+          <button id="show-create-super-btn" type="button" class="btn-secondary btn-sm" style="display:none">👷 + Add Super</button>
+        </div>
+      </div>
+      <div id="super-summary-text" style="font-size:13px;color:#9da7b3">Checking CC Dispatch Works for assigned Supers…</div>
+      <div id="super-list" class="super-list" style="display:none"></div>
+
+      <form id="create-super-form" class="create-super-form">
+        <div class="field">
+          <label for="cs-machine">Where will this Super run?</label>
+          <select id="cs-machine">
+            <option value="same">Same machine (CC Dispatch Works already set up)</option>
+            <option value="other">Different / new machine (fresh cc-super setup)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="cs-label">Super Label (optional)</label>
+          <input id="cs-label" type="text" placeholder="e.g. Primary Super, Night Shift" autocomplete="off" />
+        </div>
+        <button id="cs-submit-btn" type="submit" class="btn-resume">👷 + Create Super &amp; Generate Prompt</button>
+      </form>
+
+      <div id="super-prompt-wrap" class="prompt-wrap">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <span id="super-steps-hint" style="font-size:12px;color:#7ee787;font-weight:600"></span>
+          <button id="copy-super-prompt-btn" type="button" class="btn-resume btn-sm">📋 Copy Super Prompt</button>
+        </div>
+        <pre id="super-prompt-box" class="prompt-pre"></pre>
+      </div>
+    </section>
+
     <p id="detail-line">${escapeHtml(detailLine)}</p>
     <p>In Claude Remote Control or <code>/terminal</code>, you can also send <code>/cc-super-pause</code> or <code>/cc-super-resume</code> directly in chat.</p>
     <p id="resume-hint">${resumeHintHtml}</p>
@@ -650,6 +826,8 @@ function renderControlPage() {
       <a href="/terminal">Open Web Terminal</a>
       <a href="/github-auth">GitHub Repo Access</a>
       <a href="/tooling-secrets">Tooling Secrets</a>
+      <a id="monitor-link" href="#" style="display:none">Road Project Monitor</a>
+      <a id="dispatch-link" href="#" style="display:none">CC Dispatch Works</a>
     </div>
   </main>
   <script>
@@ -657,10 +835,54 @@ function renderControlPage() {
     const toggleBtn = document.getElementById('toggle-btn');
     const refreshBtn = document.getElementById('refresh-btn');
     const badgeEl = document.getElementById('status-badge');
+    const projectPillEl = document.getElementById('project-pill');
     const activityEl = document.getElementById('activity-pill');
     const sessionEl = document.getElementById('session-pill');
     const detailEl = document.getElementById('detail-line');
     const resultEl = document.getElementById('result');
+    const superBoxEl = document.getElementById('super-box');
+    const superStatusBadgeEl = document.getElementById('super-status-badge');
+    const superSummaryEl = document.getElementById('super-summary-text');
+    const superListEl = document.getElementById('super-list');
+    const showCreateSuperBtn = document.getElementById('show-create-super-btn');
+    const createSuperForm = document.getElementById('create-super-form');
+    const csMachineEl = document.getElementById('cs-machine');
+    const csLabelEl = document.getElementById('cs-label');
+    const csSubmitBtn = document.getElementById('cs-submit-btn');
+    const superPromptWrap = document.getElementById('super-prompt-wrap');
+    const superStepsHint = document.getElementById('super-steps-hint');
+    const superPromptBox = document.getElementById('super-prompt-box');
+    const copySuperPromptBtn = document.getElementById('copy-super-prompt-btn');
+    const monitorLinkEl = document.getElementById('monitor-link');
+    const dispatchLinkEl = document.getElementById('dispatch-link');
+
+    let superInfo = null; // null = unknown/loading, object = loaded from Works
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function applySuperGating() {
+      const currentlyPaused = toggleBtn.dataset.paused === '1';
+      if (superInfo && superInfo.ok && !superInfo.hasSuper) {
+        if (currentlyPaused) {
+          toggleBtn.style.display = 'none';
+          toggleBtn.disabled = true;
+        } else {
+          toggleBtn.style.display = '';
+          toggleBtn.disabled = false;
+        }
+        badgeEl.className = 'badge muted';
+        badgeEl.textContent = 'No Super Assigned';
+      } else {
+        toggleBtn.style.display = '';
+        toggleBtn.disabled = false;
+      }
+    }
 
     function applyState(st) {
       const paused = Boolean(st.orchestrationPaused ?? st.paused);
@@ -680,7 +902,137 @@ function renderControlPage() {
       detailEl.textContent = paused
         ? 'Paused' + (st.pausedReason ? ' (' + st.pausedReason + ')' : '') + (st.pausedAt ? ' since ' + st.pausedAt : '') + '. Super writes to /tmux are locked until resumed.'
         : 'Super can lead this crew normally. Any direct operator prompt (Remote Control or /terminal) automatically pauses Super until resumed.';
+      applySuperGating();
     }
+
+    function renderSuperStatus(info) {
+      superInfo = info;
+      if (!info || !info.ok) {
+        superBoxEl.className = 'super-box';
+        superStatusBadgeEl.className = 'badge muted';
+        superStatusBadgeEl.textContent = 'Unavailable';
+        superSummaryEl.textContent = (info && info.error) ? info.error : 'Could not query CC Dispatch Works for Super status.';
+        superListEl.style.display = 'none';
+        createSuperForm.classList.remove('open');
+        showCreateSuperBtn.style.display = 'none';
+        if (info && info.dispatchUrl && dispatchLinkEl) {
+          dispatchLinkEl.href = info.dispatchUrl;
+          dispatchLinkEl.style.display = 'inline';
+        }
+        applySuperGating();
+        return;
+      }
+
+      if (info.project_slug && projectPillEl) {
+        projectPillEl.textContent = '🛣️ Project: ' + info.project_slug;
+        projectPillEl.style.display = 'inline-block';
+      }
+      if (info.monitorUrl && monitorLinkEl) {
+        monitorLinkEl.href = info.monitorUrl;
+        monitorLinkEl.style.display = 'inline';
+      }
+      if (info.dispatchUrl && dispatchLinkEl) {
+        dispatchLinkEl.href = info.dispatchUrl;
+        dispatchLinkEl.style.display = 'inline';
+      }
+
+      const active = Array.isArray(info.activeSupers) ? info.activeSupers : [];
+      if (!info.project_slug) {
+        superBoxEl.className = 'super-box missing';
+        superStatusBadgeEl.className = 'badge warn';
+        superStatusBadgeEl.textContent = 'No Road Project';
+        superSummaryEl.textContent = 'This Crew is not assigned to a Road Project yet. Assign it on CC Dispatch Works before creating a Super.';
+        superListEl.style.display = 'none';
+        createSuperForm.classList.remove('open');
+        showCreateSuperBtn.style.display = 'none';
+      } else if (active.length === 0) {
+        superBoxEl.className = 'super-box missing';
+        superStatusBadgeEl.className = 'badge warn';
+        superStatusBadgeEl.textContent = 'No Super Assigned';
+        superSummaryEl.textContent = 'No Superintendent (Super) exists for Road Project "' + info.project_slug + '" yet. Create one below to generate its kickoff prompt.';
+        superListEl.style.display = 'none';
+        createSuperForm.classList.add('open');
+        showCreateSuperBtn.style.display = 'none';
+      } else {
+        superBoxEl.className = 'super-box';
+        superStatusBadgeEl.className = 'badge green';
+        superStatusBadgeEl.textContent = active.length + ' Active Super' + (active.length === 1 ? '' : 's');
+        superSummaryEl.textContent = 'Active Superintendent(s) on Road Project "' + info.project_slug + '":';
+        superListEl.style.display = 'flex';
+        superListEl.innerHTML = active.map((s) => (
+          '<div class="super-row">' +
+            '<span><strong>👷 ' + esc(s.label || 'Super') + '</strong> <span style="color:#8b949e">(' + esc(s.machine === 'other' ? 'other machine' : 'same machine') + ')</span></span>' +
+            '<code>' + esc(s.id) + '</code>' +
+          '</div>'
+        )).join('');
+        createSuperForm.classList.remove('open');
+        showCreateSuperBtn.style.display = 'inline-block';
+      }
+      applySuperGating();
+    }
+
+    async function loadSuperStatus() {
+      try {
+        const res = await fetch('/control/super-status', { headers: { 'X-Requested-With': 'fetch' } });
+        const data = await res.json().catch(() => ({ ok: false, error: 'Invalid response from /control/super-status' }));
+        renderSuperStatus(data);
+      } catch (err) {
+        renderSuperStatus({ ok: false, error: err && err.message ? err.message : String(err) });
+      }
+    }
+
+    showCreateSuperBtn.addEventListener('click', () => {
+      createSuperForm.classList.toggle('open');
+    });
+
+    createSuperForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      csSubmitBtn.disabled = true;
+      resultEl.className = '';
+      resultEl.textContent = '';
+      try {
+        const res = await fetch('/control/supers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          body: JSON.stringify({
+            machine: csMachineEl.value || 'same',
+            label: (csLabelEl.value || '').trim(),
+          }),
+        });
+        const data = await res.json().catch(() => ({ ok: false, error: 'Unexpected server response' }));
+        if (!res.ok || !data.ok) {
+          resultEl.className = 'err';
+          resultEl.textContent = '✕ ' + (data.error || ('Failed to create Super (HTTP ' + res.status + ')'));
+          return;
+        }
+        csLabelEl.value = '';
+        renderSuperStatus(data);
+        if (data.kickoffPrompt) {
+          superStepsHint.textContent = data.stepsHint || 'Copy and paste this Super kickoff prompt:';
+          superPromptBox.textContent = data.kickoffPrompt;
+          superPromptWrap.classList.add('open');
+        }
+        resultEl.className = 'ok';
+        resultEl.textContent = '✓ Registered Super ' + (data.super && data.super.id ? data.super.id : '') + ' on Road Project "' + (data.project_slug || '') + '".';
+      } catch (err) {
+        resultEl.className = 'err';
+        resultEl.textContent = '✕ Request failed: ' + (err && err.message ? err.message : err);
+      } finally {
+        csSubmitBtn.disabled = false;
+      }
+    });
+
+    copySuperPromptBtn.addEventListener('click', () => {
+      const text = superPromptBox.textContent || '';
+      if (!text) return;
+      const done = () => {
+        copySuperPromptBtn.textContent = '✓ Copied';
+        setTimeout(() => { copySuperPromptBtn.textContent = '📋 Copy Super Prompt'; }, 2000);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => {});
+      }
+    });
 
     toggleBtn.addEventListener('click', async () => {
       const currentlyPaused = toggleBtn.dataset.paused === '1';
@@ -708,21 +1060,27 @@ function renderControlPage() {
         resultEl.textContent = '✕ Request failed: ' + (err && err.message ? err.message : err);
       } finally {
         toggleBtn.disabled = false;
+        applySuperGating();
       }
     });
 
     refreshBtn.addEventListener('click', async () => {
       refreshBtn.disabled = true;
       try {
-        const res = await fetch('/orchestration/status', { headers: { 'X-Requested-With': 'fetch' } });
-        const data = await res.json();
-        if (res.ok && data.ok) {
+        const [orchRes] = await Promise.all([
+          fetch('/orchestration/status', { headers: { 'X-Requested-With': 'fetch' } }),
+          loadSuperStatus(),
+        ]);
+        const data = await orchRes.json();
+        if (orchRes.ok && data.ok) {
           applyState(data);
         }
       } finally {
         refreshBtn.disabled = false;
       }
     });
+
+    loadSuperStatus();
   </script>
 </body>
 </html>`;
@@ -3335,6 +3693,8 @@ export function isAuthorized(req) {
     '/tooling-secrets',
     '/secrets/keys',
     '/control',
+    '/control/super-status',
+    '/control/supers',
     '/orchestration/status',
     '/orchestration/pause',
     '/orchestration/resume',
@@ -3387,6 +3747,12 @@ export const server = http.createServer((req, res) => {
       'X-Content-Type-Options': 'nosniff',
     });
     return res.end(renderControlPage());
+  }
+  if (req.method === 'GET' && urlObj.pathname === '/control/super-status') {
+    return handleControlSuperStatus(req, res);
+  }
+  if (req.method === 'POST' && urlObj.pathname === '/control/supers') {
+    return handleControlCreateSuper(req, res);
   }
   if (req.method === 'GET' && urlObj.pathname === '/orchestration/status') {
     const slug = process.env.PROJECT_SLUG || 'claude-worker';
