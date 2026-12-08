@@ -4497,6 +4497,11 @@ const dashUiHtml = await rDashUi.text();
 assert.ok(dashUiHtml.includes('dash-revise-project-form'));
 assert.ok(dashUiHtml.includes('dnp-sessions-panel'));
 assert.ok(dashUiHtml.includes('data-dnp-tab="sessions"'));
+assert.ok(dashUiHtml.includes('works-create-bar'));
+assert.ok(dashUiHtml.includes('open-new-super-btn'));
+assert.ok(dashUiHtml.includes('new-super-modal'));
+assert.ok(dashUiHtml.includes('open-works-help-btn'));
+assert.ok(dashUiHtml.includes('works-help-modal'));
 NODE_EOF
 echo "Per-Stand-Up Unique Ingest Endpoint & Document Revisioning tests passed!"
 

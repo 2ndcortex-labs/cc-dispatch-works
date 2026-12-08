@@ -2360,6 +2360,18 @@ function renderDashboardHtml(env) {
       border-bottom: 1px solid #21262d;
     }
     h1 { font-size: 22px; margin: 0 0 8px; letter-spacing: -0.015em; display: flex; align-items: center; gap: 10px; }
+    .title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
+    .title-row h1 { margin: 0; }
+    .works-create-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 4px 6px;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      background: #161b22;
+    }
     .sub { font-size: 13px; color: #8b949e; display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
     .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .pill {
@@ -3054,7 +3066,15 @@ function renderDashboardHtml(env) {
   <div class="wrap">
     <header>
       <div>
-        <h1>CC Dispatch Works <span id="attention-badge" class="badge warn" style="display:none"></span></h1>
+        <div class="title-row">
+          <h1>CC Dispatch Works <span id="attention-badge" class="badge warn" style="display:none"></span></h1>
+          <div class="works-create-bar" aria-label="Create and help actions">
+            <button id="open-new-project-btn" class="primary" type="button" data-tip="Start a brand-new Project Stand-Up interview, revise an existing Project, or manage active Stand-Up links.">🚀 + New Project</button>
+            <button id="open-new-super-btn" type="button" data-tip="Spin up a new Superintendent (Super) session for a Project — Same Machine or Another Machine prompt, plus /import.">👷 + New Super</button>
+            <button id="open-new-worker-btn" type="button" data-tip="Provision a new isolated Crew (Cloudflare Tunnel + Railway project + /workspace volume) directly from Dispatch.">🛠️ + New Crew</button>
+            <button id="open-works-help-btn" type="button" class="help-circle" data-tip="CC Dispatch Works guide — how Projects, Supers, Crews, Suggestion Box, and Stand-Up fit together." aria-label="CC Dispatch Works Help">?</button>
+          </div>
+        </div>
         <div class="sub">
           ${org ? `<span class="pill">Works: ${escapeHtml(org)}</span>` : ''}
           <span class="pill">Domain: ${escapeHtml(domain)}</span>
@@ -3066,18 +3086,15 @@ function renderDashboardHtml(env) {
         </div>
       </div>
       <div class="controls">
-        <button id="open-new-project-btn" class="primary" type="button" data-tip="Start a brand-new Project Stand-Up interview (voice or typed) with an unused project name.">+ New Project</button>
-        <button id="open-new-worker-btn" type="button" data-tip="Provision a new isolated Crew (Cloudflare Tunnel + Railway project + /workspace volume) directly from Dispatch.">+ New Crew</button>
-        <a id="suggestion-box-link" href="/suggestion-box" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Open the Suggestion Box to triage incoming ideas and route them as Work Orders to any Crew.">💡 Suggestion Box</a>
-        <a id="standup-import-link" href="/import" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Paste a Voice Stand-Up bundle from your phone to save or stage docs for Super.">🎙️ Stand-Up</a>
-        <button id="open-new-order-btn" type="button">+ New Order</button>
+        <a id="suggestion-box-link" href="/suggestion-box" class="btn" data-tip="Open the Suggestion Box to triage incoming ideas and route them as Work Orders or new Projects.">💡 Suggestion Box</a>
+        <button id="open-new-order-btn" type="button">📝 + New Order</button>
         <button id="open-orderbook-btn" type="button">📋 Orderbook &amp; Progress</button>
         <button id="alerts-toggle-btn" class="alert-btn" type="button" title="Desktop notifications & subtle chime for Operator Feedback or Stale Orders">🔕 Alerts</button>
         <label class="toggle-label">
           <input id="auto-refresh" type="checkbox" checked />
           Live AJAX
         </label>
-        <button id="refresh-btn" type="button">Refresh</button>
+        <button id="refresh-btn" type="button">🔄 Refresh</button>
       </div>
     </header>
 
@@ -3181,6 +3198,70 @@ function renderDashboardHtml(env) {
         <div style="display:flex;justify-content:flex-end;gap:8px">
           <button type="button" data-close-modal="new-project-modal">Done</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start a New Superintendent ("Super") Modal -->
+  <div id="new-super-modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>👷 Start New Superintendent (Super)</h2>
+        <button type="button" data-close-modal="new-super-modal">✕</button>
+      </div>
+      <div style="font-size:12.5px;color:#8b949e;line-height:1.45">
+        Run <strong>one Superintendent session per Project</strong> inside your <strong>CC Dispatch Works</strong> workspace (Antigravity, Codex, or the Code tab of Claude). That session reads <code>super-docs</code> and orchestrates all of the Project&rsquo;s Crews.
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <div class="field" style="flex:1;min-width:180px">
+          <label for="ns-project-select">Project (optional)</label>
+          <select id="ns-project-select">
+            <option value="">General / pick Project in chat</option>
+          </select>
+        </div>
+        <div class="field" style="min-width:210px">
+          <label for="ns-machine-select">Machine Setup</label>
+          <select id="ns-machine-select">
+            <option value="same">Same Machine (CC Dispatch Works exists)</option>
+            <option value="other">Another Machine (clone cc-super)</option>
+          </select>
+        </div>
+      </div>
+      <div class="help-prompt-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;color:#8b949e;flex-wrap:wrap">
+          <span id="ns-steps-label">Open your <strong>CC Dispatch Works</strong> project → new chat renamed to your Project → paste:</span>
+          <button type="button" id="ns-copy-btn" class="primary">📋 Copy Super Prompt</button>
+        </div>
+        <pre id="ns-prompt-box" class="help-prompt-pre"></pre>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px;border-top:1px solid #21262d">
+        <a href="/import" class="btn" style="font-size:12px">📥 Manual Stand-Up Bundle Import (/import)</a>
+        <button type="button" data-close-modal="new-super-modal">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CC Dispatch Works Help Guide Modal -->
+  <div id="works-help-modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>❓ CC Dispatch Works Guide</h2>
+        <button type="button" data-close-modal="works-help-modal">✕</button>
+      </div>
+      <ul class="help-list">
+        <li><span class="help-key">1. 🚀 + New Project</span><span>Start a voice or typed Stand-Up interview (Gemini, Claude, or ChatGPT) to define a Project&rsquo;s <code>northstar.md</code>, <code>manifesto.md</code>, and <code>geometry.md</code> (Planes &amp; Crew Types). Includes live slug checking, a unique per-stand-up POST/MCP token, <strong>Revise Existing</strong>, and <strong>Active Links</strong> management with automatic <code>.r1.md</code>/<code>.r2.md</code> revision archiving.</span></li>
+        <li><span class="help-key">2. 👷 + New Super</span><span>Spin up a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> chat session (one per Project in Antigravity, Codex, or Claude Code) that loads your Project&rsquo;s <code>super-docs</code>, builds Crews from <code>geometry.md</code>, and drives Claude Code inside each Crew without exposing <code>super-docs</code>.</span></li>
+        <li><span class="help-key">3. 🛠️ + New Crew</span><span>Provision an isolated Railway Crew container (<strong>🚧 Roadwork</strong> for full spec-first product planes or <strong>🔧 Utility</strong> for lightweight direct <code>/workspace</code> tasks), persistent volume, private preview URL, and Cloudflare Tunnel.</span></li>
+        <li><span class="help-key">💡 Suggestion Box</span><span>Quick-capture inbox (<code>/suggestion-box</code> + Bearer-authenticated <code>/api/ideas/ingest</code> webhook) to collect ideas and route them directly into any Crew&rsquo;s Orderbook or spin up a <strong>New Project</strong> Stand-Up.</span></li>
+        <li><span class="help-key">📋 Orderbook</span><span>Per-Crew priority work queue (P0&ndash;P3), Super-to-Super dispatch (<code>/api/orders/super</code>), external Bearer webhook (<code>/api/orders/ingest</code>), and live progress feed.</span></li>
+      </ul>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px;border-top:1px solid #21262d">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a href="/suggestion-box" class="btn" style="font-size:12px">💡 Suggestion Box</a>
+          <a href="/import" class="btn" style="font-size:12px">📥 Stand-Up Import</a>
+          ${superRuntimeRepoUrl ? `<a href="${escapeHtml(superRuntimeRepoUrl)}/tree/main/voice-standup" target="_blank" rel="noopener noreferrer" class="btn" style="font-size:12px">🎙️ Voice Stand-Up Docs ↗</a>` : ''}
+        </div>
+        <button type="button" data-close-modal="works-help-modal">Close</button>
       </div>
     </div>
   </div>
@@ -5472,11 +5553,98 @@ function renderDashboardHtml(env) {
       });
     }
 
+    const newSuperModal = document.getElementById('new-super-modal');
+    const openNewSuperBtn = document.getElementById('open-new-super-btn');
+    const nsProjectSelect = document.getElementById('ns-project-select');
+    const nsMachineSelect = document.getElementById('ns-machine-select');
+    const nsStepsLabel = document.getElementById('ns-steps-label');
+    const nsPromptBox = document.getElementById('ns-prompt-box');
+    const nsCopyBtn = document.getElementById('ns-copy-btn');
+    const worksHelpModal = document.getElementById('works-help-modal');
+    const openWorksHelpBtn = document.getElementById('open-works-help-btn');
+
+    function updateNewSuperPrompt() {
+      if (!nsPromptBox) return;
+      const proj = (nsProjectSelect?.value || '').trim();
+      const machine = (nsMachineSelect?.value || 'same').trim();
+      const rosterName = String(DISPATCH_META.rosterName || DISPATCH_META.orgName || '').trim();
+      const runtimeRepoUrl = String(DISPATCH_META.superRuntimeRepoUrl || 'https://github.com/2ndcortex-labs/cc-super').trim().replace(new RegExp('/+$'), '');
+      const cloneUrl = runtimeRepoUrl.endsWith('.git') ? runtimeRepoUrl : (runtimeRepoUrl + '.git');
+      const targetText = proj
+        ? ('project "' + proj + '"' + (rosterName ? ' (Works: ' + rosterName + ')' : '') + ' and its Crews')
+        : ('a Project' + (rosterName ? ' (Works: ' + rosterName + ')' : '') + ' and its Crews');
+
+      if (machine === 'other') {
+        if (nsStepsLabel) {
+          nsStepsLabel.innerHTML = 'Create a new empty project named <strong>CC Dispatch Works</strong> → new chat renamed to your Project → paste:';
+        }
+        nsPromptBox.textContent =
+          'Set up this workspace as a Superintendent: clone ' + cloneUrl + ' into this project folder (walk me through GitHub sign-in first if needed). '
+          + 'Once ready, read AGENTS.md, run ./scripts/super-preflight.sh to walk me through any missing machine setup, and then guide me step by step to set up or lead ' + targetText + '.';
+      } else {
+        if (nsStepsLabel) {
+          nsStepsLabel.innerHTML = 'Open your <strong>CC Dispatch Works</strong> project → new chat renamed to your Project → paste:';
+        }
+        nsPromptBox.textContent =
+          'Start a Superintendent session in this project. Read templates/super-runtime/AGENTS.md (or AGENTS.md) and guide me step by step to set up or lead ' + targetText + '.';
+      }
+    }
+
+    async function loadNewSuperProjects() {
+      if (!nsProjectSelect) return;
+      const prev = nsProjectSelect.value;
+      try {
+        const res = await fetch('/api/projects', { headers: { 'X-Requested-With': 'fetch' } });
+        const data = await res.json();
+        const projects = Array.isArray(data?.projects) ? data.projects : [];
+        nsProjectSelect.innerHTML = '<option value="">General / pick Project in chat</option>';
+        for (const p of projects) {
+          const opt = document.createElement('option');
+          opt.value = p.slug;
+          opt.textContent = p.slug + (p.crews?.length ? ' (' + p.crews.length + ' crew' + (p.crews.length === 1 ? '' : 's') + ')' : '');
+          nsProjectSelect.appendChild(opt);
+        }
+        if (prev && projects.some((p) => p.slug === prev)) nsProjectSelect.value = prev;
+      } catch {}
+      updateNewSuperPrompt();
+    }
+
+    if (openNewSuperBtn && newSuperModal) {
+      openNewSuperBtn.addEventListener('click', () => {
+        updateNewSuperPrompt();
+        loadNewSuperProjects();
+        newSuperModal.classList.add('open');
+      });
+      newSuperModal.addEventListener('click', (e) => {
+        if (e.target === newSuperModal) newSuperModal.classList.remove('open');
+      });
+    }
+    if (nsProjectSelect) nsProjectSelect.addEventListener('change', updateNewSuperPrompt);
+    if (nsMachineSelect) nsMachineSelect.addEventListener('change', updateNewSuperPrompt);
+    if (nsCopyBtn) {
+      nsCopyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(nsPromptBox?.textContent || '');
+          const orig = nsCopyBtn.textContent;
+          nsCopyBtn.textContent = '✓ Copied';
+          setTimeout(() => { nsCopyBtn.textContent = orig; }, 1600);
+        } catch {}
+      });
+    }
+    if (openWorksHelpBtn && worksHelpModal) {
+      openWorksHelpBtn.addEventListener('click', () => worksHelpModal.classList.add('open'));
+      worksHelpModal.addEventListener('click', (e) => {
+        if (e.target === worksHelpModal) worksHelpModal.classList.remove('open');
+      });
+    }
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (docPreviewModal && docPreviewModal.classList.contains('open')) closeDocPreview();
         if (newWorkerModal && newWorkerModal.classList.contains('open')) newWorkerModal.classList.remove('open');
         if (dashNewProjModal && dashNewProjModal.classList.contains('open')) dashNewProjModal.classList.remove('open');
+        if (newSuperModal && newSuperModal.classList.contains('open')) newSuperModal.classList.remove('open');
+        if (worksHelpModal && worksHelpModal.classList.contains('open')) worksHelpModal.classList.remove('open');
       }
     });
 
