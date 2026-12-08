@@ -5261,6 +5261,9 @@ try {
   assert.ok(projMonHtml.includes('const PROJECT_SLUG = "alpha-road"'));
   assert.ok(projMonHtml.includes('tel.recentMessages'));
   assert.ok(projMonHtml.includes('w.lastMessage'));
+  assert.ok(projMonHtml.includes('background: #080a0e;'));
+  assert.ok(projMonHtml.includes('computeChatFeedSignature'));
+  assert.ok(projMonHtml.includes('patchFeedIfChanged'));
   assert.ok(projMonHtml.includes('col-lg-4'));
   assert.ok(projMonHtml.includes('col-md-6'));
   assert.ok(projMonHtml.includes('✋ Barge'));

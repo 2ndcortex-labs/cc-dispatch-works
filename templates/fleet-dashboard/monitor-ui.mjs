@@ -53,7 +53,7 @@ const SHARED_BASE_CSS = `
     body.embed-mode .chat-pane.unassigned-pane { height: calc(100vh - 86px); }
     body.embed-mode .pane-header,
     body.embed-mode .pane-footer { background: #303742; border-color: #444c56; }
-    body.embed-mode .chat-feed { background: #1d2229; }
+    body.embed-mode .chat-feed { background: #080a0e; }
     body.embed-mode .picker-card,
     body.embed-mode .empty-state { background: #2b313b; border-color: #444c56; }
 
@@ -373,7 +373,7 @@ const SHARED_BASE_CSS = `
       display: flex;
       flex-direction: column;
       gap: 10px;
-      background: #0d1117;
+      background: #080a0e;
       scroll-behavior: smooth;
     }
     .chat-empty {
@@ -789,6 +789,21 @@ const SHARED_CLIENT_HELPERS = `
       };
     }
 
+    function computeChatFeedSignature(w, isUnassignedChat) {
+      const info = extractWorkerTelemetry(w);
+      const isWorking = Boolean(w && w.online && w.claudeActivity === 'working');
+      const hasPending = Boolean(w && pendingLocalPrompts.get(w.slug));
+      return JSON.stringify({
+        u: Boolean(isUnassignedChat),
+        on: Boolean(w && w.online),
+        wk: isWorking,
+        pd: hasPending,
+        tl: isWorking ? info.currentTool : '',
+        td: isWorking ? info.currentToolTarget : '',
+        ms: info.messages.map((m) => [m.sender, m.text, m.ts, Boolean(m.optimistic)]),
+      });
+    }
+
     function renderChatBubblesHtml(w, isUnassignedChat) {
       const info = extractWorkerTelemetry(w);
       const messages = info.messages;
@@ -811,7 +826,7 @@ const SHARED_CLIENT_HELPERS = `
             '<div class="msg-row ' + r.align + '">' +
               '<div class="msg-sender ' + r.cls + '">' +
                 '<span>' + esc(r.label) + '</span>' +
-                (m.optimistic ? '<span style="font-weight:400;opacity:0.75">sending…</span>' : (ts ? '<span style="font-weight:400;opacity:0.75">' + esc(ts) + '</span>' : '')) +
+                (m.optimistic ? '<span style="font-weight:400;opacity:0.75">sending…</span>' : (ts ? '<span class="msg-ts" data-msg-ts="' + esc(m.ts) + '" style="font-weight:400;opacity:0.75">' + esc(ts) + '</span>' : '')) +
               '</div>' +
               '<div class="msg-bubble ' + r.cls + (m.optimistic ? ' optimistic' : '') + '">' + esc(m.text || '') + '</div>' +
             '</div>';
@@ -832,28 +847,23 @@ const SHARED_CLIENT_HELPERS = `
       return html;
     }
 
-    function captureScrollAndDrafts(container) {
-      const scrollState = new Map();
+    function captureDrafts(container) {
       const draftState = new Map();
       let focusedKey = null;
       let selStart = null;
       const activeEl = document.activeElement;
 
-      if (activeEl && activeEl.dataset && activeEl.dataset.draftKey) {
+      if (activeEl && activeEl.dataset && activeEl.dataset.draftKey && container.contains(activeEl)) {
         focusedKey = activeEl.dataset.draftKey;
         try { selStart = activeEl.selectionStart; } catch {}
       }
       container.querySelectorAll('[data-draft-key]').forEach((inp) => {
         draftState.set(inp.dataset.draftKey, inp.value);
       });
-      container.querySelectorAll('.chat-feed[data-feed-slug]').forEach((feed) => {
-        const atBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) <= 44;
-        scrollState.set(feed.dataset.feedSlug, { atBottom, scrollTop: feed.scrollTop });
-      });
-      return { scrollState, draftState, focusedKey, selStart };
+      return { draftState, focusedKey, selStart };
     }
 
-    function restoreScrollAndDrafts(container, snap) {
+    function restoreDrafts(container, snap) {
       container.querySelectorAll('[data-draft-key]').forEach((inp) => {
         const key = inp.dataset.draftKey;
         if (snap.draftState.has(key)) inp.value = snap.draftState.get(key);
@@ -864,14 +874,19 @@ const SHARED_CLIENT_HELPERS = `
           }
         }
       });
-      container.querySelectorAll('.chat-feed[data-feed-slug]').forEach((feed) => {
-        const prev = snap.scrollState.get(feed.dataset.feedSlug);
-        if (!prev || prev.atBottom) {
-          feed.scrollTop = feed.scrollHeight;
-        } else {
-          feed.scrollTop = prev.scrollTop;
-        }
-      });
+    }
+
+    function patchFeedIfChanged(feedEl, newHtml, prevSig, nextSig) {
+      if (!feedEl || prevSig === nextSig) return false;
+      const wasAtBottom = (feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight) <= 44;
+      const prevScrollTop = feedEl.scrollTop;
+      feedEl.innerHTML = newHtml;
+      if (wasAtBottom || prevSig == null) {
+        feedEl.scrollTop = feedEl.scrollHeight;
+      } else {
+        feedEl.scrollTop = prevScrollTop;
+      }
+      return true;
     }
 
     function tickLiveTimers() {
@@ -879,7 +894,12 @@ const SHARED_CLIENT_HELPERS = `
         const since = Number(el.dataset.liveSince || 0);
         if (!since) return;
         const span = el.querySelector('.live-elapsed');
-        if (span) span.textContent = '(' + fmtDur((Date.now() - since) / 1000) + ')';
+        const next = '(' + fmtDur((Date.now() - since) / 1000) + ')';
+        if (span && span.textContent !== next) span.textContent = next;
+      });
+      document.querySelectorAll('.msg-ts[data-msg-ts]').forEach((el) => {
+        const next = fmtRelTime(el.dataset.msgTs);
+        if (next && el.textContent !== next) el.textContent = next;
       });
     }
 `;
@@ -1122,6 +1142,9 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
     let refreshTimer = null;
     let pendingActions = new Set();
     let projectActionBusy = false;
+    let lastGridLayoutKey = '';
+    const lastChromeSigs = new Map();
+    const lastFeedSigs = new Map();
 
     function getProjectMeta() {
       const list = Array.isArray(fleetData.roadProjects) ? fleetData.roadProjects : [];
@@ -1255,7 +1278,7 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
       }
     }
 
-    function renderCrewPane(w) {
+    function buildCrewPaneParts(w) {
       const st = statusMeta(w);
       const info = extractWorkerTelemetry(w);
       const fb = w.operatorFeedback || { waiting: false, question: '' };
@@ -1301,46 +1324,64 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
           '</form>'
         : '';
 
-      return (
-        '<section class="chat-pane ' + st.paneCls + '" data-pane-slug="' + esc(w.slug) + '">' +
-          '<div class="pane-header">' +
-            '<div class="pane-head-row">' +
-              '<div class="pane-title-wrap">' +
-                '<span class="dot ' + st.dotCls + '"></span>' +
-                '<span class="pane-slug">' + esc(w.slug) + '</span>' +
-              '</div>' +
-              '<span class="badge ' + st.badgeCls + '">' + esc(st.label) + '</span>' +
+      const topHtml =
+        '<div class="pane-header">' +
+          '<div class="pane-head-row">' +
+            '<div class="pane-title-wrap">' +
+              '<span class="dot ' + st.dotCls + '"></span>' +
+              '<span class="pane-slug">' + esc(w.slug) + '</span>' +
             '</div>' +
-            '<div class="pane-meta">' +
-              (modelParts.length ? modelParts.map((p) => '<code>' + esc(p) + '</code>').join('') : '<span>No session telemetry yet</span>') +
-            '</div>' +
+            '<span class="badge ' + st.badgeCls + '">' + esc(st.label) + '</span>' +
           '</div>' +
-          bargeBanner +
-          fbBanner +
+          '<div class="pane-meta">' +
+            (modelParts.length ? modelParts.map((p) => '<code>' + esc(p) + '</code>').join('') : '<span>No session telemetry yet</span>') +
+          '</div>' +
+        '</div>' +
+        bargeBanner +
+        fbBanner;
+
+      const footerHtml =
+        replyFormHtml +
+        bargeComposerHtml +
+        '<div class="pane-actions">' +
+          '<div class="pane-actions-left">' +
+            bargeBtnHtml +
+          '</div>' +
+          '<div class="pane-actions-right">' +
+            '<a class="btn" href="' + esc(termUrl) + '" target="_blank" rel="noopener noreferrer">💻 Terminal</a>' +
+            (w.urls && w.urls.control ? '<a class="btn" href="' + esc(w.urls.control) + '" target="_blank" rel="noopener noreferrer">🎛️ Control</a>' : '') +
+          '</div>' +
+        '</div>';
+
+      const chromeSig = JSON.stringify({
+        cls: st.paneCls,
+        top: topHtml,
+        foot: footerHtml,
+      });
+
+      return {
+        paneCls: st.paneCls,
+        topHtml,
+        footerHtml,
+        chromeSig,
+        feedSig: computeChatFeedSignature(w, false),
+      };
+    }
+
+    function renderCrewPaneShell(w, parts) {
+      return (
+        '<section class="chat-pane ' + parts.paneCls + '" data-pane-slug="' + esc(w.slug) + '">' +
+          '<div class="pane-chrome-top" data-chrome-top="' + esc(w.slug) + '">' + parts.topHtml + '</div>' +
           '<div class="chat-feed" data-feed-slug="' + esc(w.slug) + '">' +
             renderChatBubblesHtml(w, false) +
           '</div>' +
-          '<div class="pane-footer">' +
-            replyFormHtml +
-            bargeComposerHtml +
-            '<div class="pane-actions">' +
-              '<div class="pane-actions-left">' +
-                bargeBtnHtml +
-              '</div>' +
-              '<div class="pane-actions-right">' +
-                '<a class="btn" href="' + esc(termUrl) + '" target="_blank" rel="noopener noreferrer">💻 Terminal</a>' +
-                (w.urls && w.urls.control ? '<a class="btn" href="' + esc(w.urls.control) + '" target="_blank" rel="noopener noreferrer">🎛️ Control</a>' : '') +
-              '</div>' +
-            '</div>' +
-          '</div>' +
+          '<div class="pane-footer" data-chrome-footer="' + esc(w.slug) + '">' + parts.footerHtml + '</div>' +
         '</section>'
       );
     }
 
     function renderMonitorGrid() {
       const root = document.getElementById('monitor-root');
-      const snap = captureScrollAndDrafts(root);
-
       const rp = getProjectMeta();
       const allWorkers = Array.isArray(fleetData.workers) ? fleetData.workers : [];
       const pw = getProjectWorkers();
@@ -1349,6 +1390,11 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
       renderSelectorBar();
 
       if (!rp) {
+        const key = 'missing:' + PROJECT_SLUG;
+        if (lastGridLayoutKey === key) return;
+        lastGridLayoutKey = key;
+        lastChromeSigs.clear();
+        lastFeedSigs.clear();
         const matchingUnassigned = allWorkers.find((w) => w.slug === PROJECT_SLUG && !w.projectSlug);
         const matchingAssigned = allWorkers.find((w) => w.slug === PROJECT_SLUG && w.projectSlug);
         const projects = Array.isArray(fleetData.roadProjects) ? fleetData.roadProjects : [];
@@ -1371,6 +1417,11 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
       }
 
       if (pw.length === 0) {
+        const key = 'empty:' + rp.slug;
+        if (lastGridLayoutKey === key) return;
+        lastGridLayoutKey = key;
+        lastChromeSigs.clear();
+        lastFeedSigs.clear();
         root.innerHTML =
           '<div class="empty-state">' +
             '<h2>No Crews assigned to &ldquo;' + esc(rp.slug) + '&rdquo;</h2>' +
@@ -1382,6 +1433,11 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
 
       const visible = getVisibleProjectWorkers();
       if (visible.length === 0) {
+        const key = 'hidden:' + rp.slug;
+        if (lastGridLayoutKey === key) return;
+        lastGridLayoutKey = key;
+        lastChromeSigs.clear();
+        lastFeedSigs.clear();
         root.innerHTML =
           '<div class="empty-state">' +
             '<h2>All Crews hidden in view</h2>' +
@@ -1394,13 +1450,54 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
       }
 
       const colCls = colClassForCount(visible.length);
-      const innerHtml = visible.map((w) => {
-        const pane = renderCrewPane(w);
-        return '<div class="' + colCls + '">' + (visible.length === 1 ? '<div class="single-crew-wrap">' + pane + '</div>' : pane) + '</div>';
-      }).join('');
+      const layoutKey = 'grid:' + rp.slug + ':' + colCls + ':' + visible.map((w) => w.slug).join(',');
 
-      root.innerHTML = '<div class="row">' + innerHtml + '</div>';
-      restoreScrollAndDrafts(root, snap);
+      if (layoutKey !== lastGridLayoutKey) {
+        const drafts = captureDrafts(root);
+        lastGridLayoutKey = layoutKey;
+        lastChromeSigs.clear();
+        lastFeedSigs.clear();
+
+        const innerHtml = visible.map((w) => {
+          const parts = buildCrewPaneParts(w);
+          lastChromeSigs.set(w.slug, parts.chromeSig);
+          lastFeedSigs.set(w.slug, parts.feedSig);
+          const pane = renderCrewPaneShell(w, parts);
+          return '<div class="' + colCls + '">' + (visible.length === 1 ? '<div class="single-crew-wrap">' + pane + '</div>' : pane) + '</div>';
+        }).join('');
+
+        root.innerHTML = '<div class="row">' + innerHtml + '</div>';
+        restoreDrafts(root, drafts);
+        root.querySelectorAll('.chat-feed[data-feed-slug]').forEach((feed) => {
+          feed.scrollTop = feed.scrollHeight;
+        });
+        return;
+      }
+
+      // Same crew layout: patch ONLY panes/feeds whose content actually changed on this poll
+      for (const w of visible) {
+        const parts = buildCrewPaneParts(w);
+        const paneEl = root.querySelector('section.chat-pane[data-pane-slug="' + w.slug + '"]');
+        if (!paneEl) continue;
+
+        if (parts.chromeSig !== lastChromeSigs.get(w.slug)) {
+          const drafts = captureDrafts(paneEl);
+          paneEl.className = 'chat-pane ' + parts.paneCls;
+          const topEl = paneEl.querySelector('[data-chrome-top]');
+          const footEl = paneEl.querySelector('[data-chrome-footer]');
+          if (topEl) topEl.innerHTML = parts.topHtml;
+          if (footEl) footEl.innerHTML = parts.footerHtml;
+          restoreDrafts(paneEl, drafts);
+          lastChromeSigs.set(w.slug, parts.chromeSig);
+        }
+
+        const prevFeedSig = lastFeedSigs.get(w.slug);
+        if (parts.feedSig !== prevFeedSig) {
+          const feedEl = paneEl.querySelector('.chat-feed[data-feed-slug]');
+          patchFeedIfChanged(feedEl, renderChatBubblesHtml(w, false), prevFeedSig, parts.feedSig);
+          lastFeedSigs.set(w.slug, parts.feedSig);
+        }
+      }
     }
 
     async function doWorkerBarge(slug, action) {
@@ -1656,14 +1753,21 @@ export function renderUnassignedChatHtml(env = {}, { crewSlug = '' } = {}) {
     let sending = false;
     let lastStatusMsg = '';
     let lastStatusKind = '';
+    let lastChatViewKey = '';
+    let lastChatChromeSig = '';
+    let lastChatFeedSig = null;
 
     function renderUnassignedChat() {
       const root = document.getElementById('chat-root');
-      const snap = captureScrollAndDrafts(root);
       const workers = Array.isArray(fleetData.workers) ? fleetData.workers : [];
       const w = workers.find((item) => item.slug === CREW_SLUG) || null;
 
       if (!w) {
+        const key = 'missing:' + CREW_SLUG;
+        if (lastChatViewKey === key) return;
+        lastChatViewKey = key;
+        lastChatChromeSig = '';
+        lastChatFeedSig = null;
         root.innerHTML =
           '<div class="empty-state">' +
             '<h2>Crew &ldquo;' + esc(CREW_SLUG) + '&rdquo; not found</h2>' +
@@ -1675,6 +1779,11 @@ export function renderUnassignedChatHtml(env = {}, { crewSlug = '' } = {}) {
 
       // Enforce exclusive unassigned scope: assigned crews belong to their Road Project Monitor.
       if (w.projectSlug) {
+        const key = 'assigned:' + w.slug + ':' + w.projectSlug;
+        if (lastChatViewKey === key) return;
+        lastChatViewKey = key;
+        lastChatChromeSig = '';
+        lastChatFeedSig = null;
         root.innerHTML =
           '<div class="empty-state">' +
             '<h2>&ldquo;' + esc(w.slug) + '&rdquo; belongs to Road Project &ldquo;' + esc(w.projectSlug) + '&rdquo;</h2>' +
@@ -1711,41 +1820,79 @@ export function renderUnassignedChatHtml(env = {}, { crewSlug = '' } = {}) {
         ? '<span class="' + (lastStatusKind === 'err' ? 'composer-err' : 'composer-ok') + '">' + esc(lastStatusMsg) + '</span>'
         : '<span>Direct chat with unassigned Crew (no Super oversight)</span>';
 
-      root.innerHTML =
-        '<div class="single-crew-wrap">' +
-          '<section class="chat-pane unassigned-pane ' + paneCls + '">' +
-            '<div class="pane-header">' +
-              '<div class="pane-head-row">' +
-                '<div class="pane-title-wrap">' +
-                  '<span class="dot ' + dotCls + '"></span>' +
-                  '<span class="pane-slug">' + esc(w.slug) + '</span>' +
-                '</div>' +
-                '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
-                  stateBadge +
-                  '<a class="btn" style="padding:4px 9px;font-size:12px" href="' + esc(termUrl) + '" target="_blank" rel="noopener noreferrer">💻 Terminal</a>' +
-                '</div>' +
-              '</div>' +
-              '<div class="pane-meta">' +
-                (modelParts.length ? modelParts.map((p) => '<code>' + esc(p) + '</code>').join('') : '<span>No session telemetry yet</span>') +
-              '</div>' +
+      const topHtml =
+        '<div class="pane-header">' +
+          '<div class="pane-head-row">' +
+            '<div class="pane-title-wrap">' +
+              '<span class="dot ' + dotCls + '"></span>' +
+              '<span class="pane-slug">' + esc(w.slug) + '</span>' +
             '</div>' +
-            '<div class="chat-feed" data-feed-slug="' + esc(w.slug) + '">' +
-              renderChatBubblesHtml(w, true) +
+            '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+              stateBadge +
+              '<a class="btn" style="padding:4px 9px;font-size:12px" href="' + esc(termUrl) + '" target="_blank" rel="noopener noreferrer">💻 Terminal</a>' +
             '</div>' +
-            '<div class="pane-footer">' +
-              '<form class="chat-composer" id="unassigned-chat-form">' +
-                '<input type="text" data-draft-key="chat:' + esc(w.slug) + '" placeholder="' + esc(placeholder) + '" autocomplete="off"' + (!w.online ? ' disabled' : '') + ' />' +
-                '<button type="submit" class="primary"' + (sending || !w.online || isWorking ? ' disabled' : '') + '>' + (sending ? 'Sending…' : 'Send ↵') + '</button>' +
-              '</form>' +
-              '<div class="composer-hint">' +
-                statusLine +
-                '<span>Need to launch Claude Code or run shell commands? <a href="' + esc(termUrl) + '" target="_blank" rel="noopener noreferrer" style="color:#79c0ff">Open Terminal</a></span>' +
-              '</div>' +
-            '</div>' +
-          '</section>' +
+          '</div>' +
+          '<div class="pane-meta">' +
+            (modelParts.length ? modelParts.map((p) => '<code>' + esc(p) + '</code>').join('') : '<span>No session telemetry yet</span>') +
+          '</div>' +
         '</div>';
 
-      restoreScrollAndDrafts(root, snap);
+      const footerHtml =
+        '<form class="chat-composer" id="unassigned-chat-form">' +
+          '<input type="text" data-draft-key="chat:' + esc(w.slug) + '" placeholder="' + esc(placeholder) + '" autocomplete="off"' + (!w.online ? ' disabled' : '') + ' />' +
+          '<button type="submit" class="primary"' + (sending || !w.online || isWorking ? ' disabled' : '') + '>' + (sending ? 'Sending…' : 'Send ↵') + '</button>' +
+        '</form>' +
+        '<div class="composer-hint">' +
+          statusLine +
+          '<span>Need to launch Claude Code or run shell commands? <a href="' + esc(termUrl) + '" target="_blank" rel="noopener noreferrer" style="color:#79c0ff">Open Terminal</a></span>' +
+        '</div>';
+
+      const chromeSig = JSON.stringify({ cls: paneCls, top: topHtml, foot: footerHtml });
+      const feedSig = computeChatFeedSignature(w, true);
+      const viewKey = 'chat:' + w.slug;
+
+      if (lastChatViewKey !== viewKey) {
+        const drafts = captureDrafts(root);
+        lastChatViewKey = viewKey;
+        lastChatChromeSig = chromeSig;
+        lastChatFeedSig = feedSig;
+
+        root.innerHTML =
+          '<div class="single-crew-wrap">' +
+            '<section class="chat-pane unassigned-pane ' + paneCls + '" data-pane-slug="' + esc(w.slug) + '">' +
+              '<div class="pane-chrome-top" data-chrome-top="' + esc(w.slug) + '">' + topHtml + '</div>' +
+              '<div class="chat-feed" data-feed-slug="' + esc(w.slug) + '">' +
+                renderChatBubblesHtml(w, true) +
+              '</div>' +
+              '<div class="pane-footer" data-chrome-footer="' + esc(w.slug) + '">' + footerHtml + '</div>' +
+            '</section>' +
+          '</div>';
+
+        restoreDrafts(root, drafts);
+        const feedEl = root.querySelector('.chat-feed[data-feed-slug]');
+        if (feedEl) feedEl.scrollTop = feedEl.scrollHeight;
+        return;
+      }
+
+      const paneEl = root.querySelector('section.chat-pane[data-pane-slug="' + w.slug + '"]');
+      if (!paneEl) return;
+
+      if (chromeSig !== lastChatChromeSig) {
+        const drafts = captureDrafts(paneEl);
+        paneEl.className = 'chat-pane unassigned-pane ' + paneCls;
+        const topEl = paneEl.querySelector('[data-chrome-top]');
+        const footEl = paneEl.querySelector('[data-chrome-footer]');
+        if (topEl) topEl.innerHTML = topHtml;
+        if (footEl) footEl.innerHTML = footerHtml;
+        restoreDrafts(paneEl, drafts);
+        lastChatChromeSig = chromeSig;
+      }
+
+      if (feedSig !== lastChatFeedSig) {
+        const feedEl = paneEl.querySelector('.chat-feed[data-feed-slug]');
+        patchFeedIfChanged(feedEl, renderChatBubblesHtml(w, true), lastChatFeedSig, feedSig);
+        lastChatFeedSig = feedSig;
+      }
     }
 
     async function sendChatPrompt(text) {
