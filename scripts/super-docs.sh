@@ -23,6 +23,12 @@
 #   ./scripts/super-docs.sh [--works <works>] [--project <project>] hydrate <slug> [--no-live] [--autostash]
 #   ./scripts/super-docs.sh [--works <works>] [--project <project>] save <slug> "<commit-summary>"
 #   ./scripts/super-docs.sh [--works <works>] [--project <project>] scaffold <slug> [--no-push]
+#   # Works-wide Roadwork Guidebook Templates (guidebooks/<slug>.md)
+#   ./scripts/super-docs.sh [--works <works>] guidebook-path
+#   ./scripts/super-docs.sh [--works <works>] guidebook-list [--autostash]
+#   ./scripts/super-docs.sh [--works <works>] guidebook-read <slug> [--autostash]
+#   ./scripts/super-docs.sh [--works <works>] guidebook-check <slug-or-file>
+#   ./scripts/super-docs.sh [--works <works>] guidebook-save <slug> "<commit-summary>" [--no-push]
 #   # Phone-first Voice Stand-Up bundle import (local paste or staged on CC Dispatch Works)
 #   ./scripts/super-docs.sh [--works <works>] import-bundle [--file <path>] [--project <project>] [--crew <crew>] [--no-push]
 #   ./scripts/super-docs.sh [--works <works>] pull-staged [--id <bundle-id>] [--list] [--no-push]
@@ -46,11 +52,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-CMD="${1:?Usage: super-docs.sh [--works <works>] [--project <project>] <path|sync|hydrate|save|scaffold|project-path|project-sync|project-hydrate|project-save|project-scaffold|import-bundle|pull-staged> ...}"
+CMD="${1:?Usage: super-docs.sh [--works <works>] [--project <project>] <path|sync|hydrate|save|scaffold|project-path|project-sync|project-hydrate|project-save|project-scaffold|guidebook-path|guidebook-list|guidebook-read|guidebook-check|guidebook-save|import-bundle|pull-staged> ...}"
 shift
 
 if [ "${CMD}" = "-h" ] || [ "${CMD}" = "--help" ]; then
-  echo "Usage: super-docs.sh [--works <works>] [--project <project>] <path|sync|hydrate|save|scaffold|project-path|project-sync|project-hydrate|project-save|project-scaffold|import-bundle|pull-staged> ..."
+  echo "Usage: super-docs.sh [--works <works>] [--project <project>] <path|sync|hydrate|save|scaffold|project-path|project-sync|project-hydrate|project-save|project-scaffold|guidebook-path|guidebook-list|guidebook-read|guidebook-check|guidebook-save|import-bundle|pull-staged> ..."
   exit 0
 fi
 
@@ -76,8 +82,18 @@ validate_slug() {
   fi
 }
 
+validate_guidebook_slug() {
+  local val="$1"
+  if ! printf '%s' "${val}" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$'; then
+    echo "ERROR: Invalid guidebook slug '${val}' (must be kebab-case ^[a-z0-9]+(-[a-z0-9]+)*$)" >&2
+    exit 2
+  fi
+}
+
 IS_PROJECT_CMD=0
 IS_BUNDLE_CMD=0
+IS_GUIDEBOOK_CMD=0
+GUIDEBOOK_ARG=""
 SLUG=""
 case "${CMD}" in
   import-bundle|pull-staged)
@@ -86,6 +102,23 @@ case "${CMD}" in
     if [ -n "${PROJECT_SLUG}" ]; then
       validate_slug "project slug" "${PROJECT_SLUG}"
     fi
+    ;;
+  guidebook-path|guidebook-list)
+    IS_GUIDEBOOK_CMD=1
+    SLUG="guidebooks"
+    ;;
+  guidebook-read|guidebook-save)
+    IS_GUIDEBOOK_CMD=1
+    SLUG="guidebooks"
+    GUIDEBOOK_ARG="${1:?Missing <guidebook-slug> argument}"
+    shift
+    validate_guidebook_slug "${GUIDEBOOK_ARG}"
+    ;;
+  guidebook-check)
+    IS_GUIDEBOOK_CMD=1
+    SLUG="guidebooks"
+    GUIDEBOOK_ARG="${1:?Missing <guidebook-slug-or-file> argument}"
+    shift
     ;;
   project-path|project-sync|project-hydrate|project-save|project-scaffold)
     SLUG="${1:?Missing <slug> argument}"
@@ -137,6 +170,8 @@ ORG_KEY="${SCL_ORG:-default}"
 CACHE_BASE="${SCL_SUPER_DOCS_CACHE_DIR:-${HOME}/.local/share/cc-super/super-docs}"
 if [ "${IS_PROJECT_CMD}" = "1" ]; then
   WORK_DIR="${CACHE_BASE}/${ORG_KEY}/project--${PROJECT_SLUG}"
+elif [ "${IS_GUIDEBOOK_CMD}" = "1" ]; then
+  WORK_DIR="${CACHE_BASE}/${ORG_KEY}/guidebooks"
 else
   WORK_DIR="${CACHE_BASE}/${ORG_KEY}/${SLUG}"
 fi
@@ -206,11 +241,15 @@ detect_project_for_crew() {
 
 apply_sparse_set() {
   if [ "${IS_BUNDLE_CMD}" = "1" ]; then
-    git -C "${WORK_DIR}" sparse-checkout set --cone shared >/dev/null 2>&1 || true
+    git -C "${WORK_DIR}" sparse-checkout set --cone shared guidebooks >/dev/null 2>&1 || true
+    return 0
+  fi
+  if [ "${IS_GUIDEBOOK_CMD}" = "1" ]; then
+    git -C "${WORK_DIR}" sparse-checkout set --cone shared guidebooks >/dev/null 2>&1 || true
     return 0
   fi
   if [ "${IS_PROJECT_CMD}" = "1" ]; then
-    git -C "${WORK_DIR}" sparse-checkout set --cone shared "projects/${PROJECT_SLUG}" >/dev/null 2>&1 || true
+    git -C "${WORK_DIR}" sparse-checkout set --cone shared guidebooks "projects/${PROJECT_SLUG}" >/dev/null 2>&1 || true
     return 0
   fi
   local proj
@@ -218,13 +257,17 @@ apply_sparse_set() {
   if [ -n "${proj}" ]; then
     # In --cone mode, adding projects/<proj>/crews/<slug> automatically includes top-level files
     # in projects/<proj>/ (northstar.md, manifesto.md, geometry.md) WITHOUT sibling crews!
-    git -C "${WORK_DIR}" sparse-checkout set --cone shared "projects/${proj}/crews/${SLUG}" "${CREW_REL}" "${LEGACY_REL}" >/dev/null 2>&1 || true
+    git -C "${WORK_DIR}" sparse-checkout set --cone shared guidebooks "projects/${proj}/crews/${SLUG}" "${CREW_REL}" "${LEGACY_REL}" >/dev/null 2>&1 || true
   else
-    git -C "${WORK_DIR}" sparse-checkout set --cone shared "${CREW_REL}" "${LEGACY_REL}" >/dev/null 2>&1 || true
+    git -C "${WORK_DIR}" sparse-checkout set --cone shared guidebooks "${CREW_REL}" "${LEGACY_REL}" >/dev/null 2>&1 || true
   fi
 }
 
 resolve_active_rel() {
+  if [ "${IS_GUIDEBOOK_CMD}" = "1" ]; then
+    printf 'guidebooks'
+    return 0
+  fi
   if [ "${IS_PROJECT_CMD}" = "1" ]; then
     printf 'projects/%s' "${PROJECT_SLUG}"
     return 0
@@ -399,7 +442,244 @@ scaffold_project_files() {
   done
 }
 
+validate_guidebook_file() {
+  local target_file="$1"
+  local expected_slug="${2:-}"
+  node - "${target_file}" "${expected_slug}" << 'NODE_EOF'
+const fs = require('node:fs');
+const path = require('node:path');
+
+const [filePath, expectedSlug] = process.argv.slice(2);
+const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const KEYS = ['kind', 'atlas', 'destination'];
+const SIX = ['Standards', 'Stack', 'Vendors', 'Judgements', 'Sources', 'Changelog'];
+
+if (!fs.existsSync(filePath)) {
+  console.error(`ERROR: Guidebook file not found: ${filePath}`);
+  process.exit(1);
+}
+
+const base = path.basename(filePath);
+if (base.endsWith('.source.md')) {
+  console.error(`FAULT filename ${base} must not end with .source.md`);
+  process.exit(1);
+}
+const slug = expectedSlug || (base.endsWith('.md') ? base.slice(0, -3) : '');
+if (!KEBAB.test(slug)) {
+  console.error(`FAULT guidebook slug ${JSON.stringify(slug)} is not kebab-case (^[a-z0-9]+(-[a-z0-9]+)*$)`);
+  process.exit(1);
+}
+
+const text = fs.readFileSync(filePath, 'utf8');
+const lines = text.split(/\r?\n/);
+const faults = [];
+
+if (lines[0] !== '---') {
+  faults.push('no header block: first line must be "---"');
+} else {
+  const end = lines.indexOf('---', 1);
+  if (end < 0) {
+    faults.push('header block has no closing "---" line');
+  } else {
+    const keys = new Map();
+    for (const l of lines.slice(1, end)) {
+      const m = l.match(/^([A-Za-z0-9_-]+):[ \t]*(.*?)[ \t]*$/);
+      if (!m) {
+        faults.push(`header block line ${JSON.stringify(l)} is not "key: value"`);
+        continue;
+      }
+      if (keys.has(m[1])) faults.push(`header block repeats key ${m[1]}`);
+      const q = m[2].match(/^"(.*)"$/);
+      keys.set(m[1], q ? q[1] : m[2]);
+    }
+    const keyNames = [...keys.keys()];
+    if (keyNames.length !== 3 || !KEYS.every((k) => keys.has(k))) {
+      faults.push(`header block keys are ${keyNames.join(', ') || 'none'}, must be exactly kind, atlas, destination`);
+    }
+    if (keys.get('kind') !== 'template') {
+      faults.push(`kind must be "template" for Works guidebook templates (got ${JSON.stringify(keys.get('kind') ?? '')})`);
+    }
+    if (keys.get('atlas') || keys.get('destination')) {
+      faults.push('kind template must leave atlas and destination empty ("")');
+    }
+
+    const body = lines.slice(end + 1);
+    if (!(body[0] || '').startsWith('# Guidebook: ')) {
+      faults.push('first line immediately after closing "---" must start with "# Guidebook: " (no blank line)');
+    }
+    const headings = body.filter((l) => l.startsWith('## ')).map((l) => l.slice(3).trim());
+    let i = 0;
+    const take = (name) => (headings[i] === name ? (i++, true) : false);
+    let partsOk = take('Standards');
+    take('Stack');
+    partsOk = partsOk && take('Vendors') && take('Judgements');
+    const tail = headings.slice(-2);
+    const middle = headings.slice(i, headings.length - 2);
+    partsOk = partsOk && headings.length - i >= 2 && tail[0] === 'Sources' && tail[1] === 'Changelog' && middle.every((x) => !SIX.includes(x));
+    if (!partsOk) {
+      faults.push('headings must be ## Standards, optional ## Stack, ## Vendors, ## Judgements, optional item parts, ## Sources, ## Changelog in that exact order');
+    }
+
+    const bodyText = body.join('\n');
+    const membraneRules = [
+      { label: 'super-docs', re: /\bsuper-docs\b/i },
+      { label: 'cc-super', re: /\bcc-super\b/i },
+      { label: 'cc-dispatch', re: /\bcc-dispatch\b/i },
+      { label: 'northstar.md', re: /\bnorthstar\.md\b/i },
+      { label: 'manifesto.md', re: /\bmanifesto\.md\b/i },
+      { label: 'geometry.md', re: /\bgeometry\.md\b/i },
+      { label: 'BRIEF.md', re: /\bBRIEF\.md\b/ },
+      { label: 'PLAYBOOK_local.md', re: /\bPLAYBOOK_local\.md\b/ },
+      { label: 'shared/PLAYBOOK.md', re: /shared\/PLAYBOOK\.md/i },
+      { label: 'HANDOFF.md', re: /\bHANDOFF\.md\b/ },
+      { label: 'DECISIONS.md', re: /\bDECISIONS\.md\b/ },
+      { label: 'Superintendent', re: /\bSuperintendent\b/i },
+    ];
+    for (const rule of membraneRules) {
+      if (rule.re.test(bodyText)) {
+        faults.push(`membrane leak: mentions Super-side term "${rule.label}"`);
+      }
+    }
+  }
+}
+
+const secretRules = [
+  { name: 'OpenAI/Anthropic API key (sk-)', re: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}\b/ },
+  { name: 'GitHub token (ghp_/gho_/github_pat_)', re: /\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/ },
+  { name: 'Google API key (AIza)', re: /\bAIza[0-9A-Za-z_-]{20,}\b/ },
+  { name: 'Cloudflare Access Secret (cfast_)', re: /\bcfast_[A-Za-z0-9_-]{16,}\b/ },
+  { name: 'Private Key Block', re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
+  { name: 'Bearer Token', re: /\bBearer\s+[A-Za-z0-9._~+/-]{24,}=*\b/ },
+];
+for (const rule of secretRules) {
+  if (rule.re.test(text)) {
+    faults.push(`secret guard: matched ${rule.name}`);
+  }
+}
+
+if (faults.length > 0) {
+  for (const f of faults) console.error(`FAULT ${f}`);
+  process.exit(1);
+}
+console.log(`OK guidebook-check (${slug})`);
+NODE_EOF
+}
+
 case "${CMD}" in
+  guidebook-path)
+    ensure_clone
+    mkdir -p "${WORK_DIR}/guidebooks"
+    printf '%s/guidebooks\n' "${WORK_DIR}"
+    ;;
+
+  guidebook-list)
+    AUTOSTASH=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --autostash) AUTOSTASH=1; shift ;;
+        *) echo "ERROR: Unknown option: $1" >&2; exit 2 ;;
+      esac
+    done
+    sync_repo "${AUTOSTASH}"
+    node - "${WORK_DIR}" "${RAW_REPO}" << 'NODE_EOF'
+const fs = require('node:fs');
+const path = require('node:path');
+const [workDir, rawRepo] = process.argv.slice(2);
+const gbDir = path.join(workDir, 'guidebooks');
+const KEBAB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const files = fs.existsSync(gbDir)
+  ? fs.readdirSync(gbDir, { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.endsWith('.md') && !e.name.endsWith('.source.md') && KEBAB.test(e.name.slice(0, -3)))
+      .map((e) => e.name)
+      .sort()
+  : [];
+console.log(`guidebooks: ${files.length} (repo: ${rawRepo})`);
+for (const f of files) {
+  const slug = f.slice(0, -3);
+  const txt = fs.readFileSync(path.join(gbDir, f), 'utf8');
+  const titleMatch = txt.match(/^# Guidebook:\s*(.+)$/m);
+  const archMatch = txt.match(/^\*\*Architectures:\*\*\s*(.+)$/m);
+  const sections = txt.split(/\r?\n/).filter((l) => l.startsWith('## ')).map((l) => l.slice(3).trim());
+  const title = titleMatch ? titleMatch[1].trim() : '(untitled)';
+  const arch = archMatch ? archMatch[1].trim() : 'none';
+  console.log(`${slug} — ${title} — architectures: ${arch} — sections: ${sections.join(', ')}`);
+}
+NODE_EOF
+    ;;
+
+  guidebook-read)
+    AUTOSTASH=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --autostash) AUTOSTASH=1; shift ;;
+        *) echo "ERROR: Unknown option: $1" >&2; exit 2 ;;
+      esac
+    done
+    sync_repo "${AUTOSTASH}"
+    GB_FILE="${WORK_DIR}/guidebooks/${GUIDEBOOK_ARG}.md"
+    if [ ! -f "${GB_FILE}" ]; then
+      echo "ERROR: Guidebook template '${GUIDEBOOK_ARG}' not found at ${GB_FILE}." >&2
+      exit 1
+    fi
+    cat "${GB_FILE}"
+    ;;
+
+  guidebook-check)
+    if [ -f "${GUIDEBOOK_ARG}" ]; then
+      validate_guidebook_file "${GUIDEBOOK_ARG}" ""
+    else
+      validate_guidebook_slug "${GUIDEBOOK_ARG}"
+      ensure_clone
+      validate_guidebook_file "${WORK_DIR}/guidebooks/${GUIDEBOOK_ARG}.md" "${GUIDEBOOK_ARG}"
+    fi
+    ;;
+
+  guidebook-save)
+    MSG=""
+    NO_PUSH=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --no-push) NO_PUSH=1; shift ;;
+        *)
+          if [ -z "${MSG}" ]; then
+            MSG="$1"; shift
+          else
+            echo "ERROR: Unexpected argument: $1" >&2; exit 2
+          fi
+          ;;
+      esac
+    done
+    if [ -z "${MSG}" ]; then
+      echo 'Usage: super-docs.sh guidebook-save <slug> "<commit-summary>" [--no-push]' >&2
+      exit 2
+    fi
+    ensure_clone
+    GB_REL="guidebooks/${GUIDEBOOK_ARG}.md"
+    GB_FILE="${WORK_DIR}/${GB_REL}"
+    if [ ! -f "${GB_FILE}" ]; then
+      echo "ERROR: Guidebook file '${GB_FILE}' does not exist." >&2
+      exit 1
+    fi
+    validate_guidebook_file "${GB_FILE}" "${GUIDEBOOK_ARG}"
+    if [ ! -f "${WORK_DIR}/guidebooks/README.md" ] && [ -f "${REPO_ROOT}/templates/super-docs-skeleton/guidebooks/README.md" ]; then
+      cp "${REPO_ROOT}/templates/super-docs-skeleton/guidebooks/README.md" "${WORK_DIR}/guidebooks/README.md"
+      git -C "${WORK_DIR}" add -- "guidebooks/README.md" >/dev/null 2>&1 || true
+    fi
+    scan_docs_secrets "guidebooks"
+    git -C "${WORK_DIR}" add -- "${GB_REL}"
+    if git -C "${WORK_DIR}" diff --cached --quiet -- guidebooks; then
+      echo "[super-docs] No changes in ${GB_REL} to commit."
+      exit 0
+    fi
+    git -C "${WORK_DIR}" commit -m "super(guidebook/${GUIDEBOOK_ARG}): ${MSG}" -- guidebooks >/dev/null
+    if [ "${NO_PUSH}" != "1" ]; then
+      push_with_retry "${GB_REL}"
+      echo "[super-docs] Committed and pushed ${GB_REL} ('super(guidebook/${GUIDEBOOK_ARG}): ${MSG}')."
+    else
+      echo "[super-docs] Committed ${GB_REL} locally (--no-push)."
+    fi
+    ;;
+
   project-path)
     ensure_clone
     printf '%s/projects/%s\n' "${WORK_DIR}" "${PROJECT_SLUG}"
@@ -496,6 +776,30 @@ if (crewSlugs.length === 0) {
       .map((e) => e.name)
       .sort();
     console.log(`- ${c}: ${docs.join(', ') || '(empty)'}`);
+  }
+}
+console.log('');
+
+const gbDir = path.join(workDir, 'guidebooks');
+const KEBAB_GB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const gbFiles = fs.existsSync(gbDir)
+  ? fs.readdirSync(gbDir, { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.endsWith('.md') && !e.name.endsWith('.source.md') && KEBAB_GB.test(e.name.slice(0, -3)))
+      .map((e) => e.name)
+      .sort()
+  : [];
+console.log(`--- [4] WORKS GUIDEBOOK TEMPLATES: guidebooks/ (${gbFiles.length} template(s)) ---`);
+if (gbFiles.length === 0) {
+  console.log('(none yet — author via cc-super-guidebook)');
+} else {
+  for (const name of gbFiles) {
+    const slug = name.slice(0, -3);
+    const txt = fs.readFileSync(path.join(gbDir, name), 'utf8');
+    const titleMatch = txt.match(/^# Guidebook:\s*(.+)$/m);
+    const archMatch = txt.match(/^\*\*Architectures:\*\*\s*(.+)$/m);
+    const title = titleMatch ? titleMatch[1].trim() : '(untitled)';
+    const arch = archMatch ? archMatch[1].trim() : 'none';
+    console.log(`- ${slug} — ${title} (architectures: ${arch})`);
   }
 }
 console.log('');
@@ -687,6 +991,31 @@ for (const f of allFiles) {
   }
 }
 console.log('');
+
+sectionIdx += 1;
+const gbDir = path.join(workDir, 'guidebooks');
+const KEBAB_GB = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const gbFiles = fs.existsSync(gbDir)
+  ? fs.readdirSync(gbDir, { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.endsWith('.md') && !e.name.endsWith('.source.md') && KEBAB_GB.test(e.name.slice(0, -3)))
+      .map((e) => e.name)
+      .sort()
+  : [];
+console.log(`--- [${sectionIdx}] WORKS GUIDEBOOK TEMPLATES: guidebooks/ (${gbFiles.length} template(s)) ---`);
+if (gbFiles.length === 0) {
+  console.log('(none yet — author via cc-super-guidebook)');
+} else {
+  for (const name of gbFiles) {
+    const gslug = name.slice(0, -3);
+    const txt = fs.readFileSync(path.join(gbDir, name), 'utf8');
+    const titleMatch = txt.match(/^# Guidebook:\s*(.+)$/m);
+    const archMatch = txt.match(/^\*\*Architectures:\*\*\s*(.+)$/m);
+    const title = titleMatch ? titleMatch[1].trim() : '(untitled)';
+    const arch = archMatch ? archMatch[1].trim() : 'none';
+    console.log(`- ${gslug} — ${title} (architectures: ${arch})`);
+  }
+}
+console.log('');
 NODE_EOF
 
     if [ "${NO_LIVE}" != "1" ] && [ -n "${SCL_CF_DOMAIN:-}" ]; then
@@ -867,6 +1196,7 @@ const allowedRes = [
   /^projects\/([a-z0-9][a-z0-9-]{0,62})\/crews\/([a-z0-9][a-z0-9-]{0,62})\/notes\/([a-z0-9][a-z0-9._-]{0,62}\.md)$/,
   /^crews\/([a-z0-9][a-z0-9-]{0,62})\/(northstar|manifesto|charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\.md$/,
   /^crews\/([a-z0-9][a-z0-9-]{0,62})\/notes\/([a-z0-9][a-z0-9._-]{0,62}\.md)$/,
+  /^guidebooks\/([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/,
 ];
 
 const lines = body.split('\n');
@@ -923,7 +1253,7 @@ if (!files.length) {
   process.exit(1);
 }
 
-const sparseDirs = new Set(['shared']);
+const sparseDirs = new Set(['shared', 'guidebooks']);
 const projects = new Set();
 const crews = new Set();
 for (const f of files) {
@@ -935,6 +1265,8 @@ for (const f of files) {
   } else if (parts[0] === 'crews') {
     crews.add(parts[1]);
     sparseDirs.add(`crews/${parts[1]}`);
+  } else if (parts[0] === 'guidebooks') {
+    sparseDirs.add('guidebooks');
   }
 }
 
@@ -952,7 +1284,7 @@ if (proj && projects.size === 1 && !projects.has(proj)) {
 const membraneTerms = ['northstar.md', 'manifesto.md', 'geometry.md', 'super-docs', 'PLAYBOOK_local.md', 'shared/PLAYBOOK.md', 'cc-dispatch', 'Superintendent'];
 const warnings = [];
 for (const f of files) {
-  if (f.path.endsWith('/charter.md')) {
+  if (f.path.endsWith('/charter.md') || f.path.startsWith('guidebooks/')) {
     const hits = membraneTerms.filter((t) => f.content.toLowerCase().includes(t.toLowerCase()));
     if (hits.length) warnings.push(`${f.path} mentions Super-side terms (${hits.join(', ')})`);
   }
@@ -1140,7 +1472,7 @@ NODE_EOF
     ;;
 
   *)
-    echo "ERROR: Unknown command '${CMD}'. Expected: path, sync, hydrate, save, scaffold, project-path, project-sync, project-hydrate, project-save, project-scaffold, import-bundle, pull-staged" >&2
+    echo "ERROR: Unknown command '${CMD}'. Expected: path, sync, hydrate, save, scaffold, project-path, project-sync, project-hydrate, project-save, project-scaffold, guidebook-path, guidebook-list, guidebook-read, guidebook-check, guidebook-save, import-bundle, pull-staged" >&2
     exit 2
     ;;
 esac

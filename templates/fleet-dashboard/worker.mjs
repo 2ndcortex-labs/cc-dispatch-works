@@ -64,9 +64,11 @@ import {
 import {
   canWriteSuperDocs,
   commitFilesToSuperDocs,
+  getGuidebookTemplate,
   getProjectDocContent,
   getWorkerDocContent,
   listFleetWorkerDocs,
+  listGuidebookTemplates,
   parseGeometryPlanes,
 } from './docs.mjs';
 
@@ -187,6 +189,14 @@ async function isValidIngestBearer(request, env) {
 
 async function isValidIdeasIngestBearer(request, env) {
   const expected = String(env.IDEAS_INGEST_TOKEN || env.ORDERBOOK_INGEST_TOKEN || '').trim();
+  if (!expected) return false;
+  const token = extractBearerToken(request);
+  if (!token) return false;
+  return timingSafeEqualStr(token, expected);
+}
+
+async function isValidGuidebookTemplatesBearer(request, env) {
+  const expected = String(env.GUIDEBOOK_TEMPLATES_TOKEN || '').trim();
   if (!expected) return false;
   const token = extractBearerToken(request);
   if (!token) return false;
@@ -1203,6 +1213,13 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       suggestionBox: {
         enabled: Boolean(env.DB),
         inboxCount: ideasInboxCount,
+      },
+      guidebookTemplates: {
+        enabled: Boolean(docsSummary?.enabled),
+        tokenConfigured: Boolean(String(env.GUIDEBOOK_TEMPLATES_TOKEN || '').trim()),
+        endpointUrl: domain ? `https://cc-dispatch-works.${domain}/api/guidebook-templates` : '',
+        count: Array.isArray(docsSummary?.guidebooks) ? docsSummary.guidebooks.length : 0,
+        items: Array.isArray(docsSummary?.guidebooks) ? docsSummary.guidebooks : [],
       },
       fleetPlan: {
         claude: fleetClaudePlan,
@@ -3286,6 +3303,7 @@ function renderDashboardHtml(env) {
       <span id="fleet-railway-pill" class="pill" style="display:none"></span>
       <span id="fleet-turns-pill" class="pill" style="display:none"></span>
       <span id="fleet-orders-pill" class="pill" style="display:none"></span>
+      <button id="guidebooks-pill-btn" type="button" class="pill" style="cursor:pointer;display:none" title="Works-wide Roadwork Guidebook Templates (super-docs/guidebooks/)">📚 Guidebooks (0)</button>
       <span id="heartbeat-pill" class="pill"><span class="dot green pulse"></span>Live</span>
       <button id="refresh-btn" type="button" style="margin-left:auto;padding:3px 10px;font-size:11.5px;border-radius:999px">🔄 Refresh</button>
     </div>
@@ -3540,6 +3558,30 @@ function renderDashboardHtml(env) {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px;border-top:1px solid #21262d">
         <button type="button" id="rp-supers-add-btn" class="primary">👷 + New Super</button>
         <button type="button" data-close-modal="rp-supers-modal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Works Guidebook Templates Modal -->
+  <div id="guidebooks-modal" class="modal-backdrop">
+    <div class="modal" style="max-width:680px">
+      <div class="modal-head">
+        <h2>📚 Works Guidebook Templates</h2>
+        <button type="button" data-close-modal="guidebooks-modal">✕</button>
+      </div>
+      <div style="font-size:12px;color:#8b949e;line-height:1.45">
+        Org-wide Roadwork Guidebook Templates authored in <code>super-docs/guidebooks/</code> via <code>cc-super-guidebook</code> and served read-only to Roadwork Crews via Bearer token auth.
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:8px 10px">
+        <span style="font-size:11.5px;color:#8b949e">Org Store URL:</span>
+        <code id="gb-endpoint-url" style="font-size:11.5px;color:#79c0ff;flex:1;min-width:180px;word-break:break-all"></code>
+        <span id="gb-token-badge" class="pill" style="font-size:11px"></span>
+        <button type="button" id="gb-copy-url-btn" style="padding:4px 9px;font-size:11.5px">📋 Copy URL</button>
+      </div>
+      <div id="gb-templates-list" style="display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px;border-top:1px solid #21262d">
+        <button type="button" id="gb-refresh-btn">🔄 Refresh</button>
+        <button type="button" data-close-modal="guidebooks-modal">Close</button>
       </div>
     </div>
   </div>
@@ -4227,6 +4269,12 @@ function renderDashboardHtml(env) {
         suggestionLinkEl.textContent = ideaCnt > 0 ? ('💡 Suggestion Box (' + ideaCnt + ')') : '💡 Suggestion Box';
         suggestionLinkEl.style.borderColor = ideaCnt > 0 ? 'rgba(59,130,246,0.7)' : '';
         suggestionLinkEl.style.color = ideaCnt > 0 ? '#93c5fd' : '';
+      }
+      const gbPillBtn = document.getElementById('guidebooks-pill-btn');
+      if (gbPillBtn && data.guidebookTemplates) {
+        const gbCnt = Number(data.guidebookTemplates.count || 0);
+        gbPillBtn.style.display = 'inline-flex';
+        gbPillBtn.textContent = '📚 Guidebooks (' + gbCnt + ')';
       }
       const standupLinkEl = document.getElementById('standup-import-link');
       if (standupLinkEl) {
@@ -6451,8 +6499,73 @@ function renderDashboardHtml(env) {
         if (worksHelpModal && worksHelpModal.classList.contains('open')) worksHelpModal.classList.remove('open');
         if (rpEditModal && rpEditModal.classList.contains('open')) rpEditModal.classList.remove('open');
         if (rpSupersModal && rpSupersModal.classList.contains('open')) rpSupersModal.classList.remove('open');
+        if (guidebooksModal && guidebooksModal.classList.contains('open')) guidebooksModal.classList.remove('open');
       }
     });
+
+    const guidebooksModal = document.getElementById('guidebooks-modal');
+    const guidebooksPillBtn = document.getElementById('guidebooks-pill-btn');
+    const gbEndpointUrlEl = document.getElementById('gb-endpoint-url');
+    const gbTokenBadgeEl = document.getElementById('gb-token-badge');
+    const gbCopyUrlBtn = document.getElementById('gb-copy-url-btn');
+    const gbTemplatesListEl = document.getElementById('gb-templates-list');
+    const gbRefreshBtn = document.getElementById('gb-refresh-btn');
+
+    async function loadGuidebooksModal(forceFresh) {
+      if (!gbTemplatesListEl) return;
+      gbTemplatesListEl.innerHTML = '<div style="padding:12px;color:#8b949e;font-size:12px">Loading guidebook templates...</div>';
+      try {
+        const res = await fetch('/api/guidebooks' + (forceFresh ? '?fresh=1' : ''), { headers: { Accept: 'application/json' } });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        if (gbEndpointUrlEl) gbEndpointUrlEl.textContent = data.endpointUrl || '';
+        if (gbTokenBadgeEl) {
+          gbTokenBadgeEl.textContent = data.tokenConfigured ? '🔑 Bearer token live' : '⚠️ Token unset';
+          gbTokenBadgeEl.style.color = data.tokenConfigured ? '#86efac' : '#fde047';
+        }
+        const tpls = Array.isArray(data.templates) ? data.templates : [];
+        if (tpls.length === 0) {
+          gbTemplatesListEl.innerHTML = '<div style="padding:14px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px;text-align:center">No guidebook templates yet. Run <code>cc-super-guidebook</code> in a Super session to author your first template in <code>super-docs/guidebooks/</code>.</div>';
+          return;
+        }
+        gbTemplatesListEl.innerHTML = tpls.map((t) => {
+          const secs = Array.isArray(t.itemSections) && t.itemSections.length ? t.itemSections : (Array.isArray(t.sections) ? t.sections : []);
+          const secChips = secs.map((s) => '<span style="font-size:10.5px;padding:1px 6px;border-radius:999px;background:#21262d;border:1px solid #30363d;color:#c9d1d9">' + esc(s) + '</span>').join('');
+          return '<div style="padding:10px 12px;border-radius:8px;background:#0d1117;border:1px solid #30363d;display:flex;flex-direction:column;gap:5px">'
+            + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
+              + '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">'
+                + '<strong style="font-size:13px;color:#e6edf3">' + esc(t.title || t.slug) + '</strong>'
+                + '<code style="font-size:11px;color:#79c0ff">' + esc(t.slug) + '</code>'
+              + '</div>'
+              + '<span style="font-size:11px;color:#8b949e">Arch: ' + esc(t.architectures || 'none') + '</span>'
+            + '</div>'
+            + (t.summary ? '<div style="font-size:12px;color:#c9d1d9">' + esc(t.summary) + '</div>' : '')
+            + (secChips ? '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:2px">' + secChips + '</div>' : '')
+          + '</div>';
+        }).join('');
+      } catch (err) {
+        gbTemplatesListEl.innerHTML = '<div style="padding:12px;color:#fca5a5;font-size:12px">Failed to load guidebook templates: ' + esc(err && err.message ? err.message : String(err)) + '</div>';
+      }
+    }
+
+    if (guidebooksPillBtn && guidebooksModal) {
+      guidebooksPillBtn.addEventListener('click', () => {
+        guidebooksModal.classList.add('open');
+        loadGuidebooksModal(false);
+      });
+      guidebooksModal.addEventListener('click', (e) => { if (e.target === guidebooksModal) guidebooksModal.classList.remove('open'); });
+    }
+    if (gbRefreshBtn) gbRefreshBtn.addEventListener('click', () => loadGuidebooksModal(true));
+    if (gbCopyUrlBtn && gbEndpointUrlEl) {
+      gbCopyUrlBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(gbEndpointUrlEl.textContent || '');
+          const orig = gbCopyUrlBtn.textContent;
+          gbCopyUrlBtn.textContent = '✓ Copied';
+          setTimeout(() => { gbCopyUrlBtn.textContent = orig; }, 1400);
+        } catch {}
+      });
+    }
 
     refreshBtn.addEventListener('click', () => loadFleet(true));
     if (autoEl) autoEl.addEventListener('change', scheduleNextPoll);
@@ -6498,6 +6611,138 @@ export default {
         return jsonResponse(result, 201);
       } catch (err) {
         const status = err && typeof err.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 400;
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
+      }
+    }
+
+    // Public-facing Bearer-token-only Guidebook Templates Store for Roadwork Crews.
+    // Safe behind a path-scoped Cloudflare Access Bypass on /api/guidebook-templates and
+    // /api/guidebook-templates/* — ignores CF Access headers, strictly requires GUIDEBOOK_TEMPLATES_TOKEN,
+    // and serves ONLY validated membrane-pure templates from super-docs/guidebooks/<kebab-slug>.md.
+    if ((url.pathname === '/api/guidebook-templates' || url.pathname === '/api/guidebook-templates/') && request.method === 'GET') {
+      if (!String(env.GUIDEBOOK_TEMPLATES_TOKEN || '').trim()) {
+        return jsonResponse({ ok: false, error: 'GUIDEBOOK_TEMPLATES_TOKEN is not configured' }, 503);
+      }
+      if (!(await isValidGuidebookTemplatesBearer(request, env))) {
+        return new Response(JSON.stringify({ ok: false, error: 'Forbidden: Valid guidebook-templates Bearer token required.' }), {
+          status: 403,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'WWW-Authenticate': 'Bearer realm="guidebook-templates"',
+            ...SECURITY_HEADERS,
+          },
+        });
+      }
+      try {
+        const q = url.searchParams.get('q') || url.searchParams.get('query') || '';
+        const arch = url.searchParams.get('arch') || '';
+        const section = url.searchParams.get('section') || '';
+        const rawSlugs = url.searchParams.get('slug') || url.searchParams.get('name') || '';
+        const slugs = rawSlugs ? rawSlugs.split(',').map((s) => s.trim()).filter(Boolean) : [];
+        const fmt = (url.searchParams.get('format') || '').trim().toLowerCase();
+        const includeContent = url.searchParams.get('include_content') === '1' || fmt === 'sync';
+        const forceFresh = url.searchParams.get('fresh') === '1';
+        const baseUrl = `${url.protocol}//${url.host}`;
+        const result = await listGuidebookTemplates(env, {
+          query: q,
+          arch,
+          section,
+          slugs,
+          includeContent,
+          forceFresh,
+          baseUrl,
+        });
+        if (!result.ok) {
+          return jsonResponse({ ok: false, error: result.error || 'Guidebook templates store unavailable.' }, 503);
+        }
+        const ifNoneMatch = (request.headers.get('If-None-Match') || '').trim();
+        if (ifNoneMatch && result.etag && ifNoneMatch === result.etag) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ETag: result.etag,
+              ...SECURITY_HEADERS,
+            },
+          });
+        }
+        return new Response(JSON.stringify({
+          ok: true,
+          count: result.count,
+          etag: result.etag,
+          templates: result.templates,
+        }), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            ETag: result.etag,
+            ...SECURITY_HEADERS,
+          },
+        });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 502);
+      }
+    }
+
+    const gbTemplateMatch = url.pathname.match(/^\/api\/guidebook-templates\/([^/]+)$/);
+    if (gbTemplateMatch && request.method === 'GET') {
+      if (!String(env.GUIDEBOOK_TEMPLATES_TOKEN || '').trim()) {
+        return jsonResponse({ ok: false, error: 'GUIDEBOOK_TEMPLATES_TOKEN is not configured' }, 503);
+      }
+      if (!(await isValidGuidebookTemplatesBearer(request, env))) {
+        return new Response(JSON.stringify({ ok: false, error: 'Forbidden: Valid guidebook-templates Bearer token required.' }), {
+          status: 403,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'WWW-Authenticate': 'Bearer realm="guidebook-templates"',
+            ...SECURITY_HEADERS,
+          },
+        });
+      }
+      try {
+        const slug = decodeURIComponent(gbTemplateMatch[1]);
+        const forceFresh = url.searchParams.get('fresh') === '1';
+        const tpl = await getGuidebookTemplate(env, slug, { forceFresh });
+        if (!tpl) {
+          return jsonResponse({ ok: false, error: `Guidebook template "${slug}" not found.` }, 404);
+        }
+        const etag = `"gb-${tpl.slug}-${tpl.sha || 'v1'}"`;
+        const ifNoneMatch = (request.headers.get('If-None-Match') || '').trim();
+        if (ifNoneMatch && ifNoneMatch === etag) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ETag: etag,
+              'X-Template-Name': tpl.slug,
+              ...SECURITY_HEADERS,
+            },
+          });
+        }
+        const fmt = (url.searchParams.get('format') || '').trim().toLowerCase();
+        const accept = (request.headers.get('Accept') || '').toLowerCase();
+        const wantsRaw = fmt === 'raw' || fmt === 'md' || fmt === 'markdown'
+          || ((accept.includes('text/markdown') || accept.includes('text/plain')) && !accept.includes('application/json'));
+        if (wantsRaw) {
+          return new Response(tpl.content, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/markdown; charset=utf-8',
+              ETag: etag,
+              'X-Template-Name': tpl.slug,
+              'X-Template-Sha': tpl.sha || '',
+              ...SECURITY_HEADERS,
+            },
+          });
+        }
+        return new Response(JSON.stringify({ ok: true, ...tpl }), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            ETag: etag,
+            ...SECURITY_HEADERS,
+          },
+        });
+      } catch (err) {
+        const status = err && typeof err.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 502;
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
       }
     }
@@ -6562,6 +6807,30 @@ export default {
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
       }
+    }
+
+    if (url.pathname === '/api/guidebooks' && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      const forceFresh = url.searchParams.get('fresh') === '1';
+      const baseUrl = `${url.protocol}//${url.host}`;
+      const result = await listGuidebookTemplates(env, {
+        query: url.searchParams.get('q') || '',
+        arch: url.searchParams.get('arch') || '',
+        section: url.searchParams.get('section') || '',
+        forceFresh,
+        baseUrl,
+      });
+      return jsonResponse({
+        ok: true,
+        enabled: result.enabled,
+        tokenConfigured: Boolean(String(env.GUIDEBOOK_TEMPLATES_TOKEN || '').trim()),
+        endpointUrl: `${baseUrl}/api/guidebook-templates`,
+        count: result.count,
+        etag: result.etag,
+        templates: result.templates,
+        error: result.error || '',
+      });
     }
 
     if (url.pathname === '/api/ideas' && request.method === 'GET') {

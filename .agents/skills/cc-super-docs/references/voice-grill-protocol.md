@@ -1,6 +1,6 @@
 # Voice-Interactive Grill Protocol (`cc-super` Doc Authoring)
 
-Use this protocol whenever running `cc-super-manifesto`, `cc-super-geometry`, `cc-super-charter`, `cc-super-brief`, or `cc-super-playbook` (either standalone or through the `cc-super-docs` router). It delivers relentless `grill-me` clarity in a cadence that works smoothly for **both** voice dictation / two-way voice chat and text chat.
+Use this protocol whenever running `cc-super-guidebook`, `cc-super-manifesto`, `cc-super-geometry`, `cc-super-charter`, `cc-super-brief`, or `cc-super-playbook` (either standalone or through the `cc-super-docs` router). It delivers relentless `grill-me` clarity in a cadence that works smoothly for **both** voice dictation / two-way voice chat and text chat.
 
 ---
 

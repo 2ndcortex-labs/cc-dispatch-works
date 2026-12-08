@@ -185,8 +185,8 @@ echo "[deploy-dispatch] Deploying Cloudflare Worker '${SUBDOMAIN}' to https://${
 (cd "${STAGE_DIR}" && npx -y wrangler deploy --config "${STAGE_DIR}/wrangler.jsonc")
 
 echo "[deploy-dispatch] Syncing encrypted Worker secrets in memory (never written to disk)..."
-SECRETS_JSON="$(node - "${CLEAN_CF_API_TOKEN}" "${SCL_CF_ACCESS_CLIENT_ID:?SCL_CF_ACCESS_CLIENT_ID required}" "${SCL_CF_ACCESS_CLIENT_SECRET:?SCL_CF_ACCESS_CLIENT_SECRET required}" "${SCL_MCP_BASE_SECRET:-}" "${SCL_ORDERBOOK_INGEST_TOKEN:-}" "${SCL_RAILWAY_API_TOKEN:-}" "${SCL_GHCR_TOKEN:-}" "${SCL_GHCR_USERNAME:-}" "${SUPER_DOCS_RO_TOKEN_VAL}" "${SUPER_DOCS_RW_TOKEN_VAL}" "${LITE_MODE}" << 'NODE_EOF'
-const [cfToken, cid, csec, baseSecret, ingestTok, railwayTok, ghcrTok, ghcrUser, docsRoTok, docsRwTok, liteRaw] = process.argv.slice(2);
+SECRETS_JSON="$(node - "${CLEAN_CF_API_TOKEN}" "${SCL_CF_ACCESS_CLIENT_ID:?SCL_CF_ACCESS_CLIENT_ID required}" "${SCL_CF_ACCESS_CLIENT_SECRET:?SCL_CF_ACCESS_CLIENT_SECRET required}" "${SCL_MCP_BASE_SECRET:-}" "${SCL_ORDERBOOK_INGEST_TOKEN:-}" "${SCL_GUIDEBOOK_TEMPLATES_TOKEN:-}" "${SCL_RAILWAY_API_TOKEN:-}" "${SCL_GHCR_TOKEN:-}" "${SCL_GHCR_USERNAME:-}" "${SUPER_DOCS_RO_TOKEN_VAL}" "${SUPER_DOCS_RW_TOKEN_VAL}" "${LITE_MODE}" << 'NODE_EOF'
+const [cfToken, cid, csec, baseSecret, ingestTok, gbTemplatesTok, railwayTok, ghcrTok, ghcrUser, docsRoTok, docsRwTok, liteRaw] = process.argv.slice(2);
 const payload = {
   CF_API_TOKEN: cfToken,
   CF_ACCESS_CLIENT_ID: cid,
@@ -197,6 +197,9 @@ if (liteRaw !== '1' && baseSecret) {
 }
 if (ingestTok) {
   payload.ORDERBOOK_INGEST_TOKEN = ingestTok;
+}
+if (gbTemplatesTok) {
+  payload.GUIDEBOOK_TEMPLATES_TOKEN = gbTemplatesTok;
 }
 if (railwayTok) {
   payload.RAILWAY_API_TOKEN = railwayTok;
@@ -231,6 +234,8 @@ const domains = [
   `${hostname}/api/standup/ingest/*`,
   `${hostname}/api/orders/ingest`,
   `${hostname}/api/ideas/ingest`,
+  `${hostname}/api/guidebook-templates`,
+  `${hostname}/api/guidebook-templates/*`,
 ];
 
 async function cfReq(method, path, body) {

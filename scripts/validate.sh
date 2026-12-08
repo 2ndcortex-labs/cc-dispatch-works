@@ -4654,4 +4654,338 @@ assert.ok(fs.readFileSync('./scripts/org-setup-gsm.sh', 'utf8').includes('SCL_OR
 NODE_EOF
 echo "Per-Stand-Up Unique Ingest Endpoint & Document Revisioning tests passed!"
 
+echo "35. Testing Works Guidebook Templates (cc-super-guidebook skill, super-docs.sh guidebook-*, & public Bearer-only /api/guidebook-templates endpoint)..."
+node --no-warnings --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+
+const workerMod = await import('./templates/fleet-dashboard/worker.mjs');
+const docsMod = await import('./templates/fleet-dashboard/docs.mjs');
+const worker = workerMod.default;
+
+// 1. Skill files, skeleton, sync-cc-super, and Super awareness checks
+assert.ok(fs.existsSync('./.agents/skills/cc-super-guidebook/SKILL.md'));
+assert.ok(fs.existsSync('./.agents/skills/cc-super-guidebook/references/guidebook-template-format.md'));
+assert.ok(fs.existsSync('./templates/super-docs-skeleton/guidebooks/README.md'));
+assert.ok(fs.readFileSync('./scripts/sync-cc-super.sh', 'utf8').includes('cc-super-guidebook'));
+assert.ok(fs.readFileSync('./.agents/skills/cc-super-docs/SKILL.md', 'utf8').includes('cc-super-guidebook'));
+assert.ok(fs.readFileSync('./.agents/skills/cc-super-drive/references/roadwork-engagement.md', 'utf8').includes('/api/guidebook-templates'));
+assert.ok(fs.readFileSync('./scripts/org-setup-gsm.sh', 'utf8').includes('SCL_GUIDEBOOK_TEMPLATES_TOKEN'));
+assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('GUIDEBOOK_TEMPLATES_TOKEN'));
+assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('/api/guidebook-templates/*'));
+
+// 2. End-to-end super-docs.sh guidebook-* lifecycle against a local bare Git repo
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-gb-test-'));
+const bareRepo = path.join(tmpDir, 'super-docs.git');
+const seedDir = path.join(tmpDir, 'seed');
+const cacheDir = path.join(tmpDir, 'cache');
+try {
+  execFileSync('git', ['init', '--bare', '-b', 'main', bareRepo], { stdio: 'ignore' });
+  execFileSync('git', ['clone', bareRepo, seedDir], { stdio: 'ignore' });
+  execFileSync('git', ['-C', seedDir, 'config', 'user.name', 'Test'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', seedDir, 'config', 'user.email', 'test@example.invalid'], { stdio: 'ignore' });
+  fs.mkdirSync(path.join(seedDir, 'shared'), { recursive: true });
+  fs.writeFileSync(path.join(seedDir, 'shared', 'PLAYBOOK.md'), '# Playbook\n');
+  fs.mkdirSync(path.join(seedDir, 'projects', 'demo', 'crews', 'api-one'), { recursive: true });
+  fs.writeFileSync(path.join(seedDir, 'projects', 'demo', 'northstar.md'), '# Northstar\n');
+  fs.writeFileSync(path.join(seedDir, 'projects', 'demo', 'crews', 'api-one', 'BRIEF.md'), '# Brief\n');
+  execFileSync('git', ['-C', seedDir, 'add', '-A'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', seedDir, 'commit', '-m', 'seed'], { stdio: 'ignore' });
+  execFileSync('git', ['-C', seedDir, 'push', '-u', 'origin', 'main'], { stdio: 'ignore' });
+
+  const envSub = {
+    ...process.env,
+    SCL_ORG: 'test-gb',
+    SCL_SUPER_DOCS_REPO: bareRepo,
+    SCL_SUPER_DOCS_CACHE_DIR: cacheDir,
+    SCL_SKIP_GSM: '1',
+    GIT_AUTHOR_NAME: 'Test',
+    GIT_AUTHOR_EMAIL: 'test@example.invalid',
+    GIT_COMMITTER_NAME: 'Test',
+    GIT_COMMITTER_EMAIL: 'test@example.invalid',
+  };
+  const runSd = (...args) => spawnSync('bash', ['./scripts/super-docs.sh', ...args], { encoding: 'utf8', env: envSub });
+
+  const pRes = runSd('guidebook-path');
+  assert.equal(pRes.status, 0, pRes.stderr);
+  const gbDir = pRes.stdout.trim();
+  assert.ok(gbDir.endsWith('/guidebooks'));
+
+  const validCfGb = [
+    '---',
+    'kind: template',
+    'atlas: ""',
+    'destination: ""',
+    '---',
+    '# Guidebook: Cloudflare Workers & D1',
+    '_Guidebook template, made 2026-12-08; open until retired._',
+    '',
+    '**Architectures:** edge APIs, serverless web apps',
+    '',
+    'Standards, stack, and SOPs for Cloudflare Workers backed by D1.',
+    '',
+    '## Standards',
+    '- **Strict zero-secret repo:** Never commit secrets; use Wrangler encrypted secrets.',
+    '',
+    '## Stack',
+    '- **Runtime:** Cloudflare Workers + D1 over Node containers for low-latency control planes.',
+    '',
+    '## Vendors',
+    '- **Cloudflare:** Workers paid plan + D1 + Access.',
+    '',
+    '## Judgements',
+    '- Split into a second Worker only when blast radius or scaling diverges.',
+    '',
+    '## Hosts',
+    '- Serve behind Cloudflare Access except explicitly token-gated paths.',
+    '',
+    '## SOPs',
+    '- Run idempotent schema.sql before every Worker deploy.',
+    '',
+    '## Sources',
+    '- Cloudflare Workers documentation.',
+    '',
+    '## Changelog',
+    '- 2026-12-08: made.',
+    '',
+  ].join('\n');
+
+  const validPyGb = [
+    '---',
+    'kind: template',
+    'atlas: ""',
+    'destination: ""',
+    '---',
+    '# Guidebook: Python Services & MCPs',
+    '_Guidebook template, made 2026-12-08; open until retired._',
+    '',
+    '**Architectures:** data pipelines, background workers',
+    '',
+    'Coding standards and MCP usage for Python services.',
+    '',
+    '## Standards',
+    '- Pin versions with uv lockfiles.',
+    '',
+    '## Vendors',
+    '- PyPI + Astral uv.',
+    '',
+    '## Judgements',
+    '- Prefer stdlib until a dependency saves >200 lines of tricky code.',
+    '',
+    '## MCPs',
+    '- Prefer read-only MCP scopes during investigation.',
+    '',
+    '## Coding standards: Python',
+    '- Type-annotate all public functions; ruff format + ruff check must pass.',
+    '',
+    '## Sources',
+    '- Internal engineering experience.',
+    '',
+    '## Changelog',
+    '- 2026-12-08: made.',
+    '',
+  ].join('\n');
+
+  // Bad membrane leak must be rejected by guidebook-check
+  const badLeakPath = path.join(gbDir, 'bad-leak.md');
+  fs.writeFileSync(badLeakPath, validCfGb.replace('Cloudflare Workers documentation.', 'See super-docs and PLAYBOOK_local.md.'));
+  const leakRes = runSd('guidebook-check', 'bad-leak');
+  assert.equal(leakRes.status, 1);
+  assert.match(leakRes.stderr, /membrane leak/i);
+  fs.unlinkSync(badLeakPath);
+
+  // Bad heading order (item part before Vendors) must be rejected by guidebook-check
+  const badOrderPath = path.join(gbDir, 'bad-order.md');
+  fs.writeFileSync(badOrderPath, validCfGb.replace('## Vendors', '## Hosts\n- early\n\n## Vendors'));
+  const orderRes = runSd('guidebook-check', 'bad-order');
+  assert.equal(orderRes.status, 1);
+  fs.unlinkSync(badOrderPath);
+
+  // Valid guidebooks pass check + save + list + read + appear in hydrate & project-hydrate
+  fs.writeFileSync(path.join(gbDir, 'cloudflare-workers.md'), validCfGb);
+  assert.equal(runSd('guidebook-check', 'cloudflare-workers').status, 0);
+  const save1 = runSd('guidebook-save', 'cloudflare-workers', 'Add Cloudflare Workers template');
+  assert.equal(save1.status, 0, save1.stderr);
+
+  fs.writeFileSync(path.join(gbDir, 'python-services.md'), validPyGb);
+  const save2 = runSd('guidebook-save', 'python-services', 'Add Python Services template');
+  assert.equal(save2.status, 0, save2.stderr);
+
+  const listRes = runSd('guidebook-list');
+  assert.equal(listRes.status, 0, listRes.stderr);
+  assert.match(listRes.stdout, /guidebooks: 2/);
+  assert.match(listRes.stdout, /cloudflare-workers — Cloudflare Workers & D1/);
+  assert.match(listRes.stdout, /python-services — Python Services & MCPs/);
+
+  const readRes = runSd('guidebook-read', 'cloudflare-workers');
+  assert.equal(readRes.status, 0, readRes.stderr);
+  assert.ok(readRes.stdout.includes('## SOPs'));
+
+  const hydRes = runSd('--project', 'demo', 'hydrate', 'api-one', '--no-live');
+  assert.equal(hydRes.status, 0, hydRes.stderr);
+  assert.match(hydRes.stdout, /WORKS GUIDEBOOK TEMPLATES: guidebooks\/ \(2 template\(s\)\)/);
+  assert.match(hydRes.stdout, /cloudflare-workers — Cloudflare Workers & D1/);
+
+  const projHydRes = runSd('project-hydrate', 'demo');
+  assert.equal(projHydRes.status, 0, projHydRes.stderr);
+  assert.match(projHydRes.stdout, /WORKS GUIDEBOOK TEMPLATES: guidebooks\/ \(2 template\(s\)\)/);
+
+  // 3. Test public-facing Bearer-token-only /api/guidebook-templates & /api/guidebook-templates/:slug on worker.mjs
+  const gbToken = 'gbt_test_readonly_bearer_token_1234567890';
+  const baseSecret = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  const adminTok = await workerMod.deriveWorkerToken(baseSecret, 'orderbook-admin');
+  const gbEnv = {
+    CF_ACCOUNT_ID: 'acct-123',
+    CF_DOMAIN: 'mytunnels.fyi',
+    ORG_NAME: '2ndcortex-labs',
+    CF_API_TOKEN: 'cf-tok',
+    CF_ACCESS_CLIENT_ID: 'cid',
+    CF_ACCESS_CLIENT_SECRET: 'csec',
+    MCP_BASE_SECRET: baseSecret,
+    SUPER_DOCS_REPO: '2ndcortex-labs/super-docs',
+    SUPER_DOCS_RO_TOKEN: 'gh-ro-tok',
+    GUIDEBOOK_TEMPLATES_TOKEN: gbToken,
+  };
+
+  const mockFiles = {
+    'guidebooks/cloudflare-workers.md': validCfGb,
+    'guidebooks/python-services.md': validPyGb,
+    'guidebooks/README.md': '# Guidebooks README\n',
+    'guidebooks/broken-doc.md': '# Not a valid guidebook\n',
+    'guidebooks/cloudflare-workers.source.md': validCfGb,
+    'projects/demo/northstar.md': '# Secret Northstar\n',
+  };
+  const origFetch = globalThis.fetch;
+  docsMod.resetDocsCache();
+  globalThis.fetch = async (u) => {
+    const s = String(u);
+    if (s.includes('/git/trees/main?recursive=1')) {
+      return new Response(JSON.stringify({
+        tree: Object.keys(mockFiles).map((p, idx) => ({ path: p, type: 'blob', sha: `sha0000${idx + 1}` })),
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    for (const [p, content] of Object.entries(mockFiles)) {
+      if (s.includes(`/contents/${p}?ref=main`)) {
+        return new Response(content, { status: 200, headers: { 'Content-Type': 'text/plain' } });
+      }
+    }
+    return new Response('Not found', { status: 404 });
+  };
+  try {
+    // 3a. Auth isolation: rejects unauthenticated, rejects spoofed CF Access JWT, rejects admin token, fails closed 503 if unset
+    const rNoAuth = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates'), gbEnv);
+    assert.equal(rNoAuth.status, 403);
+    const rCfSpoof = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates', {
+      headers: { 'Cf-Access-Jwt-Assertion': 'spoofed.jwt' },
+    }), gbEnv);
+    assert.equal(rCfSpoof.status, 403);
+    const rWrongTok = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates', {
+      headers: { Authorization: `Bearer ${adminTok}` },
+    }), gbEnv);
+    assert.equal(rWrongTok.status, 403);
+    const rUnset = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates', {
+      headers: { Authorization: `Bearer ${gbToken}` },
+    }), { ...gbEnv, GUIDEBOOK_TEMPLATES_TOKEN: '' });
+    assert.equal(rUnset.status, 503);
+
+    // gbToken CANNOT access admin endpoints like /api/fleet or /api/projects
+    const rEscalate = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects', {
+      headers: { Authorization: `Bearer ${gbToken}` },
+    }), gbEnv);
+    assert.equal(rEscalate.status, 403);
+
+    // 3b. Valid Bearer lists ONLY valid Roadwork templates (ignores README.md, broken-doc.md, .source.md, northstar.md!)
+    const rList = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates', {
+      headers: { Authorization: `Bearer ${gbToken}` },
+    }), gbEnv);
+    assert.equal(rList.status, 200);
+    const etag = rList.headers.get('ETag');
+    assert.ok(etag && etag.startsWith('"gb-2-'));
+    const listJson = await rList.json();
+    assert.equal(listJson.ok, true);
+    assert.equal(listJson.count, 2);
+    assert.deepEqual(listJson.templates.map((t) => t.slug), ['cloudflare-workers', 'python-services']);
+    assert.equal(listJson.templates[0].content, undefined);
+
+    // 3c. If-None-Match returns 304 Not Modified for cheap Roadwork local-store polling
+    const r304 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates', {
+      headers: { Authorization: `Bearer ${gbToken}`, 'If-None-Match': etag },
+    }), gbEnv);
+    assert.equal(r304.status, 304);
+
+    // 3d. Query filtering (?q=, ?arch=, ?section=, ?format=sync)
+    const rQ = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates?q=ruff&include_content=1', {
+      headers: { Authorization: `Bearer ${gbToken}` },
+    }), gbEnv);
+    assert.equal(rQ.status, 200);
+    const qJson = await rQ.json();
+    assert.equal(qJson.count, 1);
+    assert.equal(qJson.templates[0].slug, 'python-services');
+    assert.ok(qJson.templates[0].content.includes('## Coding standards: Python'));
+
+    const rSec = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates?section=sops&format=sync', {
+      headers: { Authorization: `Bearer ${gbToken}` },
+    }), gbEnv);
+    assert.equal(rSec.status, 200);
+    const secJson = await rSec.json();
+    assert.equal(secJson.count, 1);
+    assert.equal(secJson.templates[0].slug, 'cloudflare-workers');
+    assert.ok(secJson.templates[0].content.includes('schema.sql'));
+
+    // 3e. Single template fetch: JSON default, ?format=raw, Accept: text/markdown, 404 on unknown/malformed
+    const rOneJson = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates/cloudflare-workers', {
+      headers: { Authorization: `Bearer ${gbToken}` },
+    }), gbEnv);
+    assert.equal(rOneJson.status, 200);
+    const oneJson = await rOneJson.json();
+    assert.equal(oneJson.slug, 'cloudflare-workers');
+    assert.equal(oneJson.title, 'Cloudflare Workers & D1');
+    assert.ok(oneJson.content.startsWith('---\nkind: template'));
+
+    const rOneRaw = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates/cloudflare-workers?format=raw', {
+      headers: { Authorization: `Bearer ${gbToken}` },
+    }), gbEnv);
+    assert.equal(rOneRaw.status, 200);
+    assert.match(rOneRaw.headers.get('Content-Type') || '', /text\/markdown/);
+    assert.equal(await rOneRaw.text(), validCfGb);
+
+    const rOneAcceptMd = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates/python-services', {
+      headers: { Authorization: `Bearer ${gbToken}`, Accept: 'text/markdown' },
+    }), gbEnv);
+    assert.equal(rOneAcceptMd.status, 200);
+    assert.match(rOneAcceptMd.headers.get('Content-Type') || '', /text\/markdown/);
+    assert.equal(await rOneAcceptMd.text(), validPyGb);
+
+    const rBroken = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates/broken-doc', {
+      headers: { Authorization: `Bearer ${gbToken}` },
+    }), gbEnv);
+    assert.equal(rBroken.status, 404);
+
+    const rTraversal = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates/..%2Fnorthstar', {
+      headers: { Authorization: `Bearer ${gbToken}` },
+    }), gbEnv);
+    assert.equal(rTraversal.status, 400);
+
+    // 3f. Admin UI route /api/guidebooks works with admin token
+    const rAdminGb = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/guidebooks', {
+      headers: { Authorization: `Bearer ${adminTok}` },
+    }), gbEnv);
+    assert.equal(rAdminGb.status, 200);
+    const adminGbJson = await rAdminGb.json();
+    assert.equal(adminGbJson.count, 2);
+    assert.equal(adminGbJson.tokenConfigured, true);
+    assert.equal(adminGbJson.endpointUrl, 'https://cc-dispatch-works.mytunnels.fyi/api/guidebook-templates');
+  } finally {
+    globalThis.fetch = origFetch;
+    docsMod.resetDocsCache();
+  }
+} finally {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}
+NODE_EOF
+echo "Works Guidebook Templates (skill, super-docs.sh, & public Bearer-only API) tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."

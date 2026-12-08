@@ -56,6 +56,7 @@ Walk the decision tree in dependency order, skipping anything already establishe
 - **Core Stack & Tooling:** Languages, frameworks, databases, hosting platforms, or creative/doc formats in use (or confirm greenfield if Claude Code should propose options within `manifesto.md` constraints).
 - **Environments & Live Surfaces:** Non-secret URLs/labels for staging, production, preview (`https://<slug>-preview.<domain>`), and any live systems where mistakes have real-world blast radius.
 - **Key External Dependencies:** Third-party APIs, services, data sources, or partner constraints this Crew depends on.
+- **Applicable Works Guidebook Templates (`guidebooks/`):** Check the Works Guidebook Templates catalog printed by `super-docs.sh hydrate` (or `./scripts/super-docs.sh guidebook-list`). Confirm which existing templates apply to this Crew (so a Roadwork Super wires `/roadwork-config guidebook-templates` and pulls them at Atlas stand-up), and note any missing topic that should be authored via `cc-super-guidebook`.
 
 #### Branch C — Current Horizon, Constraints & Supporting Notes
 - **Current Phase & Immediate Horizon:** Where things stand today (greenfield, MVP build, launch prep, steady-state maintenance) and the immediate concrete milestone or focus area.
@@ -72,6 +73,7 @@ Write scannable, concrete Markdown into `"${DOCS_DIR}/BRIEF.md"`:
 - **Overview:** Crew slug, Crew Type (`Roadwork` or `Utility`), one-line primary purpose, current phase.
 - **Repositories & Workspace Topology:** Exact repo list (`nexus-<slug>` if Roadwork, Target Repos, Reference Repos, or Utility `/workspace` layout) with clear read/write vs read-only roles.
 - **Stack, Dependencies & Environments:** Concise bullet list of stack/medium, external services, and non-secret URLs/environments (flagging production / live surfaces clearly).
+- **Applicable Works Guidebook Templates:** Exact kebab-case `<slug>` names from `<works>/super-docs/guidebooks/` that apply to this Crew (and Roadwork's org-wide store URL `https://cc-dispatch-works.<domain>/api/guidebook-templates`).
 - **Current Horizon & Immediate Deliverables:** What the Crew is focused on right now (updated cleanly as phases evolve).
 - **Hard External Constraints:** Fixed boundaries imposed from outside (deadlines, compliance, compatibility, external limits).
 

@@ -11,5 +11,9 @@
 - **Target Repo(s):** _List primary code repos_
 - **Preview / Staging / Production URLs:** _Optional non-secret URLs_
 
+## Applicable Works Guidebook Templates
+- **Org Template Store:** `https://cc-dispatch-works.<domain>/api/guidebook-templates` *(wired in Roadwork `/roadwork-config guidebook-templates`)*
+- **Templates to Draw On:** _List kebab-case `<slug>` names from `guidebooks/` (or `none`)_
+
 ## Operational Guardrails
 - Deployment approval rules, branch conventions, customer/client constraints.

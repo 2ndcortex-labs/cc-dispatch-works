@@ -71,7 +71,7 @@ cp "${REPO_ROOT}/templates/super-runtime/voice-standup/README.md" "${WORK_DIR}/t
 cp "${REPO_ROOT}/templates/super-runtime/voice-standup/SKILL.md" "${WORK_DIR}/target/voice-standup/SKILL.md"
 printf '@AGENTS.md\n' > "${WORK_DIR}/target/CLAUDE.md"
 ln -s ../.agents/skills "${WORK_DIR}/target/.claude/skills"
-for skill in cc-super-drive cc-super-docs cc-super-manifesto cc-super-geometry cc-super-charter cc-super-brief cc-super-playbook; do
+for skill in cc-super-drive cc-super-docs cc-super-manifesto cc-super-geometry cc-super-charter cc-super-brief cc-super-playbook cc-super-guidebook; do
   cp -R "${REPO_ROOT}/.agents/skills/${skill}" \
     "${WORK_DIR}/target/.agents/skills/"
 done

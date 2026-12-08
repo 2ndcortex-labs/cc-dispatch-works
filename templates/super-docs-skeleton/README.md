@@ -17,6 +17,9 @@ super-docs/
 │       ├── PLAYBOOK_local.md
 │       ├── HANDOFF.md
 │       └── DECISIONS.md
+├── guidebooks/                    # Works-wide Roadwork Guidebook Templates (served read-only via /api/guidebook-templates)
+│   ├── README.md
+│   └── <slug>.md                  # Membrane-pure template (kind: template) authored & evolved via cc-super-guidebook
 ├── projects/
 │   └── <project-slug>/            # 1 Project -> N Crews (Super + Operator only)
 │       ├── northstar.md           # Timeless project mission & strategic non-goals
@@ -44,7 +47,7 @@ super-docs/
 
 ## Ownership & Safety
 
-- **Operator-owned files** (`shared/PLAYBOOK.md`, `northstar.md`, `manifesto.md`, `geometry.md`, `charter.md`, `BRIEF.md`, `PLAYBOOK_local.md`) are edited by humans in GitHub or authored via the `cc-super-docs` grilling skill suite.
-- **Membrane rule:** Only `charter.md` crosses into the Build System (seeded into `<root>/corhub/nexus/roadwork/charter.md` for Roadwork crews or `/workspace/charter.md` for Utility crews). All other files stay strictly Super + Operator only.
+- **Operator-owned files** (`shared/PLAYBOOK.md`, `guidebooks/*.md`, `northstar.md`, `manifesto.md`, `geometry.md`, `charter.md`, `BRIEF.md`, `PLAYBOOK_local.md`) are edited by humans in GitHub or authored via the `cc-super-docs` / `cc-super-guidebook` grilling skill suite.
+- **Membrane rule:** Only `charter.md` (seeded per crew) and `guidebooks/<slug>.md` templates (served read-only via CC Dispatch Works' Bearer-token-gated `/api/guidebook-templates` endpoint) cross into the Build System. Both MUST stay 100% membrane-pure (zero mentions of `super-docs`, `Super`, `PLAYBOOK_local.md`, `northstar.md`, etc.). All other files stay strictly Super + Operator only.
 - **Super-writable files** (`HANDOFF.md`, `DECISIONS.md`, `notes/**`, and crew-side context updates in `BRIEF.md` when upstream docs evolve) are updated during a shift so another tool or host can pick up seamlessly on the next shift.
 - **Never commit secrets or binaries** into this repo (record tooling secret *names* only; values live in per-crew GSM secret stores).

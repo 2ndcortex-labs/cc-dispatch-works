@@ -23,11 +23,16 @@ Use this guide whenever driving a **`🚧 Roadwork`** (`corhub`) Crew. Unlike a 
 
 ---
 
-## Phase 0.5 — Optional `/roadwork-config` Setup (Before Atlas)
+## Phase 0.5 — `/roadwork-config` Setup (Before Atlas)
 
-No setting in `nexus/roadwork/config.json` is required. Only run `/roadwork-config` if `BRIEF.md` or `PLAYBOOK_local.md` declares specific settings:
+No setting in `nexus/roadwork/config.json` is strictly required, **except** wiring the Works' org-wide **Guidebook Templates** store is recommended on **every** Roadwork Crew stand-up (plus any overrides declared in `BRIEF.md` or `PLAYBOOK_local.md`):
 
-- **Org guidebook template store:** `/roadwork-config guidebook-templates <repo-url>` *(note: `templates.mjs` shallow-clones into system `/tmp`, so private template repos require a GitHub token covering that owner)*.
+- **Org-wide Guidebook Templates store *(recommended on every Roadwork Crew stand-up)*:**
+  - Set the org-wide CC Dispatch Works endpoint URL:
+    `/roadwork-config guidebook-templates https://cc-dispatch-works.<domain>/api/guidebook-templates`
+  - **Bearer token *(NEVER paste in chat)*:** The public endpoint authenticates strictly via `Authorization: Bearer <GUIDEBOOK_TEMPLATES_TOKEN>` (read-only access to validated `super-docs/guidebooks/<slug>.md` templates only; zero access to Super-side docs). Configure Roadwork's bearer-token setting out-of-band via `config.mjs set-from-env` (same pattern as `notify-token`/`status-token` below, using `SCL_GUIDEBOOK_TEMPLATES_TOKEN` copied into `crew-tooling-<slug>` via `crew-secrets.sh` if the Crew's Roadwork version reads a token key or local synced cache).
+  - Verify available templates anytime with `/roadwork-guidebook` (bare call).
+  - *(Note: `GET /api/guidebook-templates` supports `?q=<query>`, `?arch=<arch>`, `?section=<name>`, `?include_content=1` / `?format=sync` with `ETag` for local syncing, and `GET /api/guidebook-templates/<slug>?format=raw` for verbatim Markdown.)*
 - **Project standards folders:** `/roadwork-config standards-folders <path1> [<path2> ...]` *(paths relative to project root)*.
 - **Worker model overrides:** `/roadwork-config subagent-<worker> <family>` *(defaults: `reader`/`explorer`/`researcher` = `sonnet`, `finder` = `haiku`, `builder`/`reviewer` = `opus`; `fable` is reserved for Fore and refused for workers)*.
 - **Model cue defaults (recommended on setup):** Configure `/roadwork-config model-heavy opus`, `/roadwork-config model-some sonnet`, `/roadwork-config model-routine sonnet` (tying `some` and `routine` to `sonnet` removes switches between them, leaving clean `opus` ↔ `sonnet` transitions; metered API/OpenRouter crews may optionally set `model-routine haiku`; optional `/roadwork-config task-ratings <skill>=<level> [...]`). Fore then emits directional cues (`switch now`, `step down to <model> for the <k> lower steps offered`, or `stay`) above `O1` *(Fore never switches models itself)*.
@@ -89,9 +94,11 @@ An **Atlas** (`atlases/<atlas-slug>/`) is the highest-order container above dest
 ## Phase 3 — Answer Guidebook Offer & Activate the Atlas
 
 1. **Answer the Guidebook Offer explicitly *(silence is never a skip!)*:**
-   - Make a guidebook for the atlas: `/roadwork-guidebook <guidebook-slug> <description>` (hosts, MCPs, coding standards, SOPs, stack), **OR**
+   - **Check Works Guidebook Templates first:** Your `super-docs.sh hydrate` output already lists every template in `<works>/super-docs/guidebooks/` (and `BRIEF.md` notes which ones apply to this Crew). Never answer `skip` blindly or reinvent org standards from scratch when a matching Works template exists!
+   - Pull each applicable Works template natively: `/roadwork-guidebook <guidebook-slug> template: <template-name>` (complete Fore's short adaptation interview grounded in `BRIEF.md` / `geometry.md`, confirm, and attach it), **OR**
+   - Make a project-specific guidebook from scratch: `/roadwork-guidebook <guidebook-slug> <description>` (hosts, MCPs, coding standards, SOPs, stack), **OR**
    - Name existing held guidebooks: `/roadwork-atlas <atlas-slug> guidebooks <slug> [...]`, **OR**
-   - Explicitly skip: `/roadwork-atlas <atlas-slug> guidebooks skip`.
+   - Explicitly skip *(only when genuinely no org or project guidebook applies)*: `/roadwork-atlas <atlas-slug> guidebooks skip`.
 2. **Repeating Work Hard Gate (`Q5 = Yes`):**
    - If `Repeating work expected?` was answered `Yes`, Roadwork **refuses** activation until at least one pre-mapped destination naming this atlas is created (`/roadwork-destination <slug> pre-mapped <desc>`), mapped (`/roadwork-map <slug>`), and approved (`/roadwork-destination <slug> approve`).
 3. **Default Operator Checkpoint #1 — Before Activating the Atlas:**
@@ -139,6 +146,8 @@ An **Atlas** (`atlases/<atlas-slug>/`) is the highest-order container above dest
 4. **Default Operator Checkpoint #3 — Target Repo Push:**
    - `corhub` **never** pushes a Target Repo without explicit Operator instruction (`nexus/` pushes happen automatically at task boundaries).
    - **Unless `PLAYBOOK_local.md` explicitly delegates Target Repo push authority:** Pause via `./scripts/request-feedback.sh` (attaching test/gate results and any `/workspace/preview/` link) before instructing Fore to push the Target Repo.
+5. **Feed Durable Org Lessons Back Into Works Guidebook Templates:**
+   - Whenever a shift uncovers a reusable cross-project SOP, host setup, MCP quirk, vendor ruling, or coding standard — or whenever Fore writes an outgoing template to `nexus/roadwork/guidebooks/outgoing/<name>.md` via `/roadwork-guidebook convert <slug> to template` — record it in `DECISIONS.md` / `HANDOFF.md` and offer to promote or merge it into `<works>/super-docs/guidebooks/` via **`cc-super-guidebook`** (remember: never mention `super-docs` or `cc-super-guidebook` inside prompts sent to Fore!).
 
 ---
 

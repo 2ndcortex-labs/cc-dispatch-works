@@ -130,7 +130,7 @@ function githubHeaders(token, accept = 'application/vnd.github+json') {
 export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs = Date.now() } = {}) {
   const candidates = resolveDocsRepoCandidates(env);
   if (candidates.length === 0) {
-    return { enabled: false, needsToken: false, repo: '', bySlug: {}, projects: {}, error: '' };
+    return { enabled: false, needsToken: false, repo: '', bySlug: {}, projects: {}, guidebooks: [], error: '' };
   }
 
   const primaryRepo = candidates[0];
@@ -161,6 +161,7 @@ export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs 
       repo: primaryRepo,
       bySlug: {},
       projects: {},
+      guidebooks: [],
       error: needsToken
         ? 'Private super-docs repo requires SUPER_DOCS_RO_TOKEN (read-only GitHub PAT) to list & preview all .md files.'
         : `GitHub API returned HTTP ${res ? res.status : 'error'} for ${primaryRepo}.`,
@@ -181,9 +182,27 @@ export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs 
   const slugProject = {};
   const projectTopDocs = {};
   const projectCrews = {};
+  const guidebookEntries = [];
 
   for (const item of tree) {
     if (!item || item.type !== 'blob' || typeof item.path !== 'string') continue;
+
+    // 0. Works-wide Guidebook Templates: guidebooks/<kebab-slug>.md (strictly top-level, never .source.md)
+    const gbMatch = item.path.match(/^guidebooks\/([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/);
+    if (gbMatch) {
+      const slug = gbMatch[1];
+      const fullPath = `guidebooks/${slug}.md`;
+      const encodedFull = encodePathSegments(fullPath);
+      guidebookEntries.push({
+        slug,
+        name: slug,
+        path: fullPath,
+        sha: String(item.sha || ''),
+        htmlUrl: `https://github.com/${activeRepo}/blob/main/${encodedFull}`,
+        editUrl: `https://github.com/${activeRepo}/edit/main/${encodedFull}`,
+      });
+      continue;
+    }
 
     // 1. Project-level constitutional/geometry docs: projects/<project>/<file>.md
     const projTopMatch = item.path.match(/^projects\/([a-z0-9][a-z0-9-]{0,62})\/([^/]+\.md)$/i);
@@ -271,6 +290,8 @@ export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs 
     };
   }
 
+  guidebookEntries.sort((a, b) => a.slug.localeCompare(b.slug));
+
   const summary = {
     enabled: true,
     needsToken: false,
@@ -278,6 +299,7 @@ export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs 
     fetchedAt: new Date(nowMs).toISOString(),
     bySlug,
     projects,
+    guidebooks: guidebookEntries,
     error: '',
   };
   treeCache = { key: cacheKey, fetchedAtMs: nowMs, data: summary };
@@ -679,5 +701,245 @@ export async function commitFilesToSuperDocs(
     fileCount: files.length,
     filePaths: files.map((f) => f.path),
     revisionsArchived,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Works-Wide Roadwork Guidebook Templates Store (Membrane-Pure Read-Only)
+// Reads strictly top-level `guidebooks/<kebab-slug>.md` files from super-docs.
+// Never exposes projects/, crews/, shared/, or any file failing Roadwork form.
+// ---------------------------------------------------------------------------
+
+const VALID_GUIDEBOOK_SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const GUIDEBOOK_CORE_HEADINGS = ['Standards', 'Vendors', 'Judgements', 'Sources', 'Changelog'];
+const GUIDEBOOK_ALL_CORE = new Set(['Standards', 'Stack', 'Vendors', 'Judgements', 'Sources', 'Changelog']);
+
+export function validateGuidebookTemplateForm(text = '') {
+  const lines = String(text || '').split(/\r?\n/);
+  let body = lines;
+  if (lines[0] === '---') {
+    const end = lines.indexOf('---', 1);
+    if (end < 0) return 'header block has no closing "---" line';
+    const keys = new Map();
+    for (const l of lines.slice(1, end)) {
+      const m = l.match(/^([A-Za-z0-9_-]+):[ \t]*(.*?)[ \t]*$/);
+      if (!m) return `header block line is not "key: value"`;
+      const q = m[2].match(/^"(.*)"$/);
+      keys.set(m[1], q ? q[1] : m[2]);
+    }
+    const kind = keys.get('kind');
+    if (kind !== undefined && kind !== '' && kind !== 'template') {
+      return `template kind must be "template" or empty (got "${kind}")`;
+    }
+    body = lines.slice(end + 1);
+  }
+  if (!(body[0] || '').startsWith('# Guidebook: ')) {
+    return 'first line after header block must start with "# Guidebook: "';
+  }
+  const headings = body.filter((l) => l.startsWith('## ')).map((l) => l.slice(3).trim());
+  const core = headings.filter((x) => GUIDEBOOK_ALL_CORE.has(x));
+  if (core.filter((x) => x !== 'Stack').join('\n') !== GUIDEBOOK_CORE_HEADINGS.join('\n')) {
+    return 'headings are not ## Standards, ## Vendors, ## Judgements, ## Sources and ## Changelog, in that order';
+  }
+  const ji = headings.indexOf('Judgements');
+  const si = headings.indexOf('Sources');
+  const stray = headings.findIndex((x, idx) => !GUIDEBOOK_ALL_CORE.has(x) && (idx < ji || idx > si));
+  if (stray >= 0) {
+    return `heading ## ${headings[stray]} does not stand between ## Judgements and ## Sources`;
+  }
+  if (core.includes('Stack') && (core.length !== 6 || headings[1] !== 'Stack')) {
+    return '## Stack does not stand once between ## Standards and ## Vendors';
+  }
+  return null;
+}
+
+export function parseGuidebookTemplateMeta(slug, text = '', sha = '') {
+  const lines = String(text || '').split(/\r?\n/);
+  let body = lines;
+  if (lines[0] === '---') {
+    const end = lines.indexOf('---', 1);
+    if (end > 0) body = lines.slice(end + 1);
+  }
+  const titleLine = body.find((l) => l.startsWith('# Guidebook: ')) || '';
+  const title = titleLine.slice('# Guidebook: '.length).trim() || slug;
+  const archLine = body.find((l) => /^\*\*Architectures:\*\*/i.test(l)) || '';
+  const architectures = archLine.replace(/^\*\*Architectures:\*\*\s*/i, '').trim() || 'none';
+  const sections = body.filter((l) => l.startsWith('## ')).map((l) => l.slice(3).trim());
+  const itemSections = sections.filter((s) => !GUIDEBOOK_ALL_CORE.has(s));
+
+  // Extract first non-metadata prose line between title and first ## section as summary
+  let summary = '';
+  for (const l of body.slice(1)) {
+    const t = l.trim();
+    if (!t) continue;
+    if (t.startsWith('## ')) break;
+    if (/^_Guidebook\b/i.test(t) || /^\*\*Architectures:\*\*/i.test(t)) continue;
+    summary = t.replace(/^[-*]\s+/, '').trim();
+    break;
+  }
+
+  return {
+    name: slug,
+    slug,
+    title,
+    architectures,
+    summary,
+    sections,
+    itemSections,
+    sha: String(sha || ''),
+  };
+}
+
+async function fetchGuidebookRawContent(env, repo, slug, sha = '', { forceFresh = false, nowMs = Date.now() } = {}) {
+  const token = resolveDocsToken(env);
+  const cacheKey = `${repo}:guidebooks/${slug}.md:${sha || 'latest'}`;
+  const cached = contentCache.get(cacheKey);
+  if (!forceFresh && cached && (nowMs - cached.fetchedAtMs) < CONTENT_CACHE_TTL_MS) {
+    return cached.content;
+  }
+
+  const encodedPath = encodePathSegments(`guidebooks/${slug}.md`);
+  const url = `${GITHUB_API_BASE}/repos/${repo}/contents/${encodedPath}?ref=main`;
+  const res = await fetch(url, {
+    headers: githubHeaders(token, 'application/vnd.github.raw+json'),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw new Error(`GitHub raw fetch returned HTTP ${res.status} for guidebooks/${slug}.md`);
+  }
+  const raw = await res.text();
+  if (raw.length > MAX_PREVIEW_BYTES) {
+    throw new Error(`Guidebook template "${slug}" exceeds maximum size (${MAX_PREVIEW_BYTES} bytes).`);
+  }
+  contentCache.set(cacheKey, { fetchedAtMs: nowMs, content: raw });
+  return raw;
+}
+
+async function computeTemplatesEtag(items = []) {
+  const payload = items.map((t) => `${t.slug}:${t.sha || ''}`).join('|');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
+  const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 24);
+  return `"gb-${items.length}-${hex}"`;
+}
+
+export async function listGuidebookTemplates(
+  env = {},
+  { query = '', arch = '', section = '', slugs = [], includeContent = false, forceFresh = false, baseUrl = '', nowMs = Date.now() } = {}
+) {
+  const summary = await listFleetWorkerDocs(env, { forceFresh, nowMs });
+  if (!summary.enabled) {
+    return {
+      ok: false,
+      enabled: false,
+      error: summary.error || 'SUPER_DOCS_REPO is not configured or unreadable.',
+      count: 0,
+      etag: '"gb-0"',
+      templates: [],
+    };
+  }
+
+  const repo = summary.repo;
+  const entries = Array.isArray(summary.guidebooks) ? summary.guidebooks : [];
+  const requestedSlugs = Array.isArray(slugs)
+    ? new Set(slugs.map((s) => String(s || '').trim().toLowerCase()).filter((s) => VALID_GUIDEBOOK_SLUG_RE.test(s)))
+    : new Set();
+
+  const candidateEntries = requestedSlugs.size > 0
+    ? entries.filter((e) => requestedSlugs.has(e.slug))
+    : entries;
+
+  const loaded = await Promise.all(candidateEntries.map(async (entry) => {
+    try {
+      const content = await fetchGuidebookRawContent(env, repo, entry.slug, entry.sha, { forceFresh, nowMs });
+      if (content === null) return null;
+      const fault = validateGuidebookTemplateForm(content);
+      if (fault) return null;
+      const meta = parseGuidebookTemplateMeta(entry.slug, content, entry.sha);
+      return {
+        ...meta,
+        content,
+        htmlUrl: entry.htmlUrl,
+        editUrl: entry.editUrl,
+      };
+    } catch {
+      return null;
+    }
+  }));
+
+  const q = String(query || '').trim().toLowerCase();
+  const archFilter = String(arch || '').trim().toLowerCase();
+  const sectionFilter = String(section || '').trim().toLowerCase();
+  const cleanBase = String(baseUrl || '').replace(/\/+$/, '');
+
+  const filtered = loaded
+    .filter(Boolean)
+    .filter((item) => {
+      if (archFilter && !item.architectures.toLowerCase().includes(archFilter)) return false;
+      if (sectionFilter && !item.sections.some((s) => s.toLowerCase().includes(sectionFilter))) return false;
+      if (q) {
+        const hay = `${item.slug}\n${item.title}\n${item.architectures}\n${item.summary}\n${item.sections.join(' ')}\n${item.content}`.toLowerCase();
+        const terms = q.split(/\s+/).filter(Boolean);
+        if (!terms.every((t) => hay.includes(t))) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => a.slug.localeCompare(b.slug));
+
+  const etag = await computeTemplatesEtag(filtered);
+  const templates = filtered.map((item) => {
+    const out = {
+      name: item.name,
+      slug: item.slug,
+      title: item.title,
+      architectures: item.architectures,
+      summary: item.summary,
+      sections: item.sections,
+      itemSections: item.itemSections,
+      sha: item.sha,
+    };
+    if (cleanBase) {
+      out.url = `${cleanBase}/api/guidebook-templates/${encodeURIComponent(item.slug)}`;
+      out.rawUrl = `${cleanBase}/api/guidebook-templates/${encodeURIComponent(item.slug)}?format=raw`;
+    }
+    if (includeContent) {
+      out.content = item.content;
+    }
+    return out;
+  });
+
+  return {
+    ok: true,
+    enabled: true,
+    count: templates.length,
+    etag,
+    templates,
+  };
+}
+
+export async function getGuidebookTemplate(env = {}, rawSlug = '', { forceFresh = false, nowMs = Date.now() } = {}) {
+  const slug = String(rawSlug || '').trim().toLowerCase();
+  if (!VALID_GUIDEBOOK_SLUG_RE.test(slug)) {
+    const err = new Error('Invalid guidebook template slug (must be kebab-case).');
+    err.status = 400;
+    throw err;
+  }
+  const summary = await listFleetWorkerDocs(env, { forceFresh, nowMs });
+  if (!summary.enabled) {
+    const err = new Error(summary.error || 'SUPER_DOCS_REPO is not configured or unreadable.');
+    err.status = 503;
+    throw err;
+  }
+  const entry = (Array.isArray(summary.guidebooks) ? summary.guidebooks : []).find((g) => g.slug === slug);
+  if (!entry) return null;
+
+  const content = await fetchGuidebookRawContent(env, summary.repo, slug, entry.sha, { forceFresh, nowMs });
+  if (content === null) return null;
+  const fault = validateGuidebookTemplateForm(content);
+  if (fault) return null;
+  const meta = parseGuidebookTemplateMeta(slug, content, entry.sha);
+  return {
+    ...meta,
+    content,
   };
 }
