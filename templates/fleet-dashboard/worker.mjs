@@ -3278,6 +3278,7 @@ function renderDashboardHtml(env) {
       <span id="fleet-turns-pill" class="pill" style="display:none"></span>
       <span id="fleet-orders-pill" class="pill" style="display:none"></span>
       <span id="heartbeat-pill" class="pill"><span class="dot green pulse"></span>Live</span>
+      <button id="refresh-btn" type="button" style="margin-left:auto;padding:3px 10px;font-size:11.5px;border-radius:999px">🔄 Refresh</button>
     </div>
     <header>
       <div class="title-row">
@@ -3294,11 +3295,6 @@ function renderDashboardHtml(env) {
         <button id="open-new-order-btn" type="button">📝 + New Order</button>
         <button id="open-orderbook-btn" type="button">📋 Orderbook &amp; Progress</button>
         <button id="alerts-toggle-btn" class="alert-btn" type="button" title="Desktop notifications & subtle chime for Operator Feedback or Stale Orders">🔕 Alerts</button>
-        <label class="toggle-label">
-          <input id="auto-refresh" type="checkbox" checked />
-          Live AJAX
-        </label>
-        <button id="refresh-btn" type="button">🔄 Refresh</button>
       </div>
     </header>
 
@@ -4683,7 +4679,7 @@ function renderDashboardHtml(env) {
 
     function scheduleNextPoll() {
       if (pollTimer) clearTimeout(pollTimer);
-      if (!autoEl.checked) return;
+      if (autoEl && !autoEl.checked) return;
       pollTimer = setTimeout(loadFleet, currentIntervalMs);
     }
 
@@ -6168,7 +6164,7 @@ function renderDashboardHtml(env) {
     });
 
     refreshBtn.addEventListener('click', () => loadFleet(true));
-    autoEl.addEventListener('change', scheduleNextPoll);
+    if (autoEl) autoEl.addEventListener('change', scheduleNextPoll);
 
     setInterval(tickClocks, 1000);
     loadFleet(false);
