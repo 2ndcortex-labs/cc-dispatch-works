@@ -3940,7 +3940,10 @@ const rDash = await worker.fetch(new Request('https://cc-dispatch-works.mytunnel
   headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt' },
 }), env);
 assert.equal(rDash.status, 200);
-assert.ok((await rDash.text()).includes('href="/suggestion-box"'));
+const dashHtml = await rDash.text();
+assert.ok(dashHtml.includes('href="/suggestion-box"'));
+assert.ok(dashHtml.includes('open-new-project-btn'));
+assert.ok(dashHtml.includes('new-project-modal'));
 
 // 2. Public-internet Bearer-only /api/ideas/ingest: rejects spoofed JWT & wrong token, fails closed 503 if unset
 const rSpoof = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas/ingest', {
@@ -3998,7 +4001,19 @@ assert.equal(orders.length, 1);
 const prog = await listProgressUpdates(db, { workerSlug: 'web-app', orderId: routed.order.id });
 assert.equal(prog.length, 1);
 
-// 5. Route an idea to a Brand-New Project via modal endpoint (/api/ideas/:id/route-new-project) + archive another
+// 5. Unified New Project Stand-Up launcher (/api/projects/check + /api/standup/launch) + auto-incorporate on bundle import
+const rCheckFree = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/check?slug=passkey-auth', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt' },
+}), env);
+assert.equal(rCheckFree.status, 200);
+assert.equal((await rCheckFree.json()).available, true);
+
+const rCheckReserved = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/check?slug=cc-dispatch-works', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt' },
+}), env);
+assert.equal(rCheckReserved.status, 200);
+assert.equal((await rCheckReserved.json()).available, false);
+
 const rAdd = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas', {
   method: 'POST',
   headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
@@ -4007,19 +4022,65 @@ const rAdd = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels
 assert.equal(rAdd.status, 201);
 const addedId = (await rAdd.json()).idea.id;
 
-const rNewProj = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/ideas/${addedId}/route-new-project`, {
+const rLaunch = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/launch', {
   method: 'POST',
   headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
-  body: JSON.stringify({ project_slug: 'passkey-auth', title: 'Passkey Login', notes: 'WebAuthn starter' }),
+  body: JSON.stringify({ project_slug: 'passkey-auth', title: 'Passkey Login', notes: 'WebAuthn starter', idea_id: addedId }),
 }), env);
-assert.equal(rNewProj.status, 201);
-const newProjJson = await rNewProj.json();
-assert.equal(newProjJson.mode, 'staged');
-assert.equal(newProjJson.project_slug, 'passkey-auth');
-assert.equal(newProjJson.idea.status, 'routed');
-assert.equal(newProjJson.idea.routed_worker_slug, 'project:passkey-auth');
-assert.ok(newProjJson.bundle?.id);
-assert.ok(newProjJson.superPrompt.includes('passkey-auth'));
+assert.equal(rLaunch.status, 201);
+const launchJson = await rLaunch.json();
+assert.equal(launchJson.project_slug, 'passkey-auth');
+assert.equal(launchJson.importUrl, 'https://cc-dispatch-works.mytunnels.fyi/import');
+assert.ok(launchJson.geminiPrompt.startsWith('/voice-standup'));
+assert.ok(launchJson.geminiPrompt.includes('Passkey Login'));
+assert.ok(launchJson.geminiPrompt.includes('WebAuthn starter'));
+assert.ok(launchJson.claudeUrl.startsWith('https://claude.ai/new?q='));
+assert.ok(launchJson.chatgptUrl.startsWith('https://chatgpt.com/?q='));
+assert.equal(launchJson.idea.status, 'routed');
+assert.equal(launchJson.idea.routed_worker_slug, 'project:passkey-auth');
+assert.equal(launchJson.idea.routed_order_id, 'standup');
+
+// Reserved slug now reports unavailable and rejects duplicate launch with 409
+const rCheckTaken = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/check?slug=passkey-auth', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt' },
+}), env);
+assert.equal(rCheckTaken.status, 200);
+assert.equal((await rCheckTaken.json()).available, false);
+
+const rLaunchDup = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/launch', {
+  method: 'POST',
+  headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ project_slug: 'passkey-auth', title: 'Duplicate' }),
+}), env);
+assert.equal(rLaunchDup.status, 409);
+
+// Standalone Dashboard launch (no idea_id)
+const rDashLaunch = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/launch', {
+  method: 'POST',
+  headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ project_slug: 'fresh-dash-app', title: 'Fresh Dashboard Idea', notes: 'Typed directly on dash' }),
+}), env);
+assert.equal(rDashLaunch.status, 201);
+const dashLaunchJson = await rDashLaunch.json();
+assert.equal(dashLaunchJson.project_slug, 'fresh-dash-app');
+assert.equal(dashLaunchJson.idea, undefined);
+assert.ok(dashLaunchJson.geminiPrompt.includes('Fresh Dashboard Idea'));
+
+// Submitting the finished interview bundle auto-incorporates the routed Suggestion Box idea
+const rawBundle = [
+  '<!-- super-docs-bundle project=passkey-auth -->',
+  '=== FILE: projects/passkey-auth/northstar.md ===',
+  '# Passkey Auth — North Star',
+  'Passwordless WebAuthn login.',
+].join('\n');
+const rBundle = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/bundles', {
+  method: 'POST',
+  headers: { 'Cf-Access-Jwt-Assertion': 'valid.edge.jwt', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
+  body: JSON.stringify({ raw_bundle: rawBundle }),
+}), env);
+assert.equal(rBundle.status, 201);
+const bundleJson = await rBundle.json();
+assert.ok(bundleJson.bundle?.id);
 
 const rAdd2 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/ideas', {
   method: 'POST',
@@ -4044,6 +4105,9 @@ const listed = await rList.json();
 assert.equal(listed.counts.routed, 2);
 assert.equal(listed.counts.archived, 1);
 assert.equal(listed.counts.inbox, 0);
+const incorporatedIdea = listed.ideas.find((i) => i.id === addedId);
+assert.ok(incorporatedIdea);
+assert.equal(incorporatedIdea.routed_order_id, bundleJson.bundle.id);
 NODE_EOF
 echo "Suggestion Box & Route-to-Work-Order tests passed!"
 

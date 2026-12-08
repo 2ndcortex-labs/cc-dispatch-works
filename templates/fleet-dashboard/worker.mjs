@@ -18,6 +18,7 @@ import {
   clearExternalWaitById,
   createIdea,
   createWorkOrder,
+  findExistingProjectSlugUsage,
   getFleetExternalWaitsSummary,
   getFleetOrderbookSummary,
   getIdeasInboxCount,
@@ -27,6 +28,7 @@ import {
   listProgressUpdates,
   listStagedDocBundles,
   listWorkOrders,
+  markIdeasIncorporatedForProject,
   parseSuperDocsBundle,
   pruneExpiredRecords,
   recordProgressUpdate,
@@ -185,6 +187,89 @@ async function isValidAdminBearer(request, env) {
 }
 
 const VALID_SUPER_SOURCE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{1,79}$/;
+const RESERVED_PROJECT_SLUGS = new Set([
+  'cc-dispatch',
+  'cc-dispatch-works',
+  'cc-super',
+  'super-docs',
+  'import',
+  'standup',
+  'standup-import',
+  'suggestion-box',
+  'ideas',
+  'sparks',
+  'shared',
+  'projects',
+  'crews',
+  'api',
+  'health',
+]);
+
+async function checkProjectSlugAvailability(env, rawSlug) {
+  const slug = String(rawSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(slug)) {
+    return { slug, available: false, reason: 'Use lowercase letters, numbers, and hyphens only.' };
+  }
+  if (RESERVED_PROJECT_SLUGS.has(slug)) {
+    return { slug, available: false, reason: `"${slug}" is a reserved name.` };
+  }
+  if (env.DB) {
+    const dbReason = await findExistingProjectSlugUsage(env.DB, slug);
+    if (dbReason) return { slug, available: false, reason: dbReason };
+  }
+  if (env.CF_ACCOUNT_ID && env.CF_API_TOKEN) {
+    try {
+      const tunnels = await listWorkerTunnels(env);
+      if (tunnels.some((t) => t.slug === slug)) {
+        return { slug, available: false, reason: `Already used by active crew "${slug}".` };
+      }
+    } catch {
+      // Best-effort tunnel check
+    }
+  }
+  try {
+    const docsSummary = await listFleetWorkerDocs(env, { forceFresh: false });
+    if (docsSummary?.enabled) {
+      if (docsSummary.projects && Object.prototype.hasOwnProperty.call(docsSummary.projects, slug)) {
+        return { slug, available: false, reason: `Project "${slug}" already exists in super-docs.` };
+      }
+      if (docsSummary.bySlug && Object.prototype.hasOwnProperty.call(docsSummary.bySlug, slug)) {
+        return { slug, available: false, reason: `Crew "${slug}" already exists in super-docs.` };
+      }
+    }
+  } catch {
+    // Best-effort docs check
+  }
+  return { slug, available: true, reason: '' };
+}
+
+function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '' }) {
+  const domain = cleanDomain(env.CF_DOMAIN) || 'mytunnels.fyi';
+  const importUrl = `https://cc-dispatch-works.${domain}/import`;
+  const cleanTitle = String(title || '').trim();
+  const cleanNotes = String(notes || '').trim();
+
+  const lines = [
+    'Stand up a new Project in CC Dispatch Works using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed). When I later send "generate bundle", output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.',
+    '',
+    '- Project slug: ' + projectSlug,
+    '- Dispatch import URL: ' + importUrl,
+  ];
+  if (cleanTitle) lines.push('- Seed idea: ' + cleanTitle);
+  if (cleanNotes) lines.push('- Notes: ' + cleanNotes);
+
+  const plainPrompt = lines.join('\n');
+  const geminiPrompt = '/voice-standup\n\n' + plainPrompt;
+  const encoded = encodeURIComponent(plainPrompt);
+  return {
+    project_slug: projectSlug,
+    importUrl,
+    plainPrompt,
+    geminiPrompt,
+    claudeUrl: `https://claude.ai/new?q=${encoded}`,
+    chatgptUrl: `https://chatgpt.com/?q=${encoded}`,
+  };
+}
 
 async function isValidWorkerBearer(request, env, slug) {
   if (!VALID_SLUG_RE.test(slug)) return false;
@@ -1389,41 +1474,47 @@ function renderSuggestionBoxHtml(env) {
     </section>
   </div>
 
-  <!-- Route Idea to New Project Modal -->
+  <!-- Route Idea to New Project Stand-Up Modal -->
   <div id="new-project-modal" class="modal-backdrop">
     <div class="modal">
       <div class="modal-head">
-        <h2 id="np-modal-title">🚀 Start New Project from Idea</h2>
+        <h2 id="np-modal-title">🚀 Start New Project Stand-Up</h2>
         <button type="button" id="np-close-btn">✕</button>
       </div>
       <form id="new-project-form" style="display:flex;flex-direction:column;gap:12px">
         <div class="field">
-          <label for="np-slug">New Project Slug (lowercase, hyphens)</label>
+          <label for="np-slug">New Project Slug (unused, lowercase with hyphens)</label>
           <input id="np-slug" type="text" required pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="e.g. acme-billing" autocomplete="off" />
+          <div id="np-slug-status" style="font-size:11.5px;min-height:16px;color:var(--muted)"></div>
         </div>
         <div class="field">
-          <label for="np-title">Idea Title</label>
+          <label for="np-title">Seed Idea</label>
           <input id="np-title" type="text" required autocomplete="off" />
         </div>
         <div class="field">
-          <label for="np-notes">Initial Notes / Context (seeded into projects/&lt;slug&gt;/northstar.md)</label>
-          <textarea id="np-notes" placeholder="Optional context for the Superintendent..."></textarea>
+          <label for="np-notes">Initial Notes / Brain-Dump (pre-loaded into the Stand-Up interview)</label>
+          <textarea id="np-notes" placeholder="Optional context, constraints, or goals..."></textarea>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px">
           <button type="button" id="np-cancel-btn">Cancel</button>
-          <button id="np-submit-btn" type="submit" class="primary">Seed New Project</button>
+          <button id="np-submit-btn" type="submit" class="primary">Prepare Stand-Up Interview</button>
         </div>
       </form>
       <div id="np-result" style="display:none;flex-direction:column;gap:10px">
         <div id="np-result-msg" class="banner ok show" style="margin:0"></div>
-        <div style="font-size:12px;color:var(--muted)">Open a new chat session in <strong>CC Dispatch Works</strong> and paste this prompt to kick off the Superintendent:</div>
-        <div id="np-prompt-box" class="result-prompt"></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-          <a class="btn" href="https://github.com/2ndcortex-labs/cc-super/tree/main/voice-standup" target="_blank" rel="noopener noreferrer">🎙️ Or Voice Stand-Up</a>
-          <div style="display:flex;gap:8px">
-            <button type="button" id="np-copy-btn" class="primary">Copy Prompt</button>
-            <button type="button" id="np-done-btn">Done</button>
-          </div>
+        <div style="font-size:12px;color:var(--muted)">Launch the Stand-Up interview (voice or typed, phone or desktop) with your idea pre-loaded. When you wrap up and paste the bundle at <strong>/import</strong>, the Project docs will be incorporated automatically:</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" id="np-gemini-btn" class="primary">🎙️ Copy &amp; Open Gemini</button>
+          <a id="np-claude-link" class="btn" href="#" target="_blank" rel="noopener noreferrer">Open in Claude ↗</a>
+          <a id="np-chatgpt-link" class="btn" href="#" target="_blank" rel="noopener noreferrer">Open in ChatGPT ↗</a>
+        </div>
+        <details style="font-size:12px;color:var(--muted)">
+          <summary style="cursor:pointer;color:#93c5fd">View / copy kickoff prompt</summary>
+          <div id="np-prompt-box" class="result-prompt" style="margin-top:6px"></div>
+          <div style="margin-top:6px"><button type="button" id="np-copy-btn" class="subtle">Copy Prompt</button></div>
+        </details>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" id="np-done-btn">Done</button>
         </div>
       </div>
     </div>
@@ -1440,10 +1531,18 @@ function renderSuggestionBoxHtml(env) {
     const npResultMsg = document.getElementById('np-result-msg');
     const npPromptBox = document.getElementById('np-prompt-box');
     const npCopyBtn = document.getElementById('np-copy-btn');
+    const npGeminiBtn = document.getElementById('np-gemini-btn');
+    const npClaudeLink = document.getElementById('np-claude-link');
+    const npChatgptLink = document.getElementById('np-chatgpt-link');
+    const npSlugInput = document.getElementById('np-slug');
+    const npSlugStatus = document.getElementById('np-slug-status');
+    const npSubmitBtn = document.getElementById('np-submit-btn');
     let activeTab = 'inbox';
     let crewOptions = [];
     let lastIdeas = [];
     let activeNewProjectIdea = null;
+    let lastStandupLaunch = null;
+    let slugCheckTimer = null;
 
     function slugifyIdea(title) {
       return String(title || '')
@@ -1453,22 +1552,60 @@ function renderSuggestionBoxHtml(env) {
         .slice(0, 32) || 'new-project';
     }
 
+    async function verifySlugAvailability() {
+      const slug = npSlugInput.value.trim().toLowerCase();
+      if (!slug) {
+        npSlugStatus.textContent = '';
+        npSubmitBtn.disabled = false;
+        return;
+      }
+      npSlugStatus.style.color = 'var(--muted)';
+      npSlugStatus.textContent = 'Checking slug availability...';
+      try {
+        const res = await fetch('/api/projects/check?slug=' + encodeURIComponent(slug), {
+          headers: { 'X-Requested-With': 'fetch' },
+        });
+        const data = await res.json();
+        if (npSlugInput.value.trim().toLowerCase() !== slug) return;
+        if (data.available) {
+          npSlugStatus.style.color = '#86efac';
+          npSlugStatus.textContent = '✓ "' + slug + '" is available';
+          npSubmitBtn.disabled = false;
+        } else {
+          npSlugStatus.style.color = '#fca5a5';
+          npSlugStatus.textContent = '✗ ' + (data.reason || 'Slug unavailable');
+          npSubmitBtn.disabled = true;
+        }
+      } catch {
+        npSlugStatus.textContent = '';
+        npSubmitBtn.disabled = false;
+      }
+    }
+
+    npSlugInput.addEventListener('input', () => {
+      clearTimeout(slugCheckTimer);
+      slugCheckTimer = setTimeout(verifySlugAvailability, 240);
+    });
+
     function openNewProjectModal(idea) {
       if (!idea) return;
       activeNewProjectIdea = idea;
+      lastStandupLaunch = null;
       npForm.style.display = 'flex';
       npResult.style.display = 'none';
-      document.getElementById('np-modal-title').textContent = '🚀 Start New Project from ' + idea.id;
-      document.getElementById('np-slug').value = slugifyIdea(idea.title);
+      document.getElementById('np-modal-title').textContent = '🚀 Start New Project Stand-Up (' + idea.id + ')';
+      npSlugInput.value = slugifyIdea(idea.title);
       document.getElementById('np-title').value = idea.title || '';
       document.getElementById('np-notes').value = idea.notes || '';
       npModal.classList.add('open');
-      document.getElementById('np-slug').focus();
+      npSlugInput.focus();
+      verifySlugAvailability();
     }
 
     function closeNewProjectModal() {
       npModal.classList.remove('open');
       activeNewProjectIdea = null;
+      lastStandupLaunch = null;
     }
 
     document.getElementById('np-close-btn').addEventListener('click', closeNewProjectModal);
@@ -1477,9 +1614,21 @@ function renderSuggestionBoxHtml(env) {
     npModal.addEventListener('click', (e) => { if (e.target === npModal) closeNewProjectModal(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && npModal.classList.contains('open')) closeNewProjectModal(); });
 
-    npCopyBtn.addEventListener('click', async () => {
+    npGeminiBtn.addEventListener('click', async () => {
+      if (!lastStandupLaunch) return;
       try {
-        await navigator.clipboard.writeText(npPromptBox.textContent || '');
+        await navigator.clipboard.writeText(lastStandupLaunch.geminiPrompt || '');
+        const orig = npGeminiBtn.textContent;
+        npGeminiBtn.textContent = '✓ Copied — Opening Gemini…';
+        setTimeout(() => { npGeminiBtn.textContent = orig; }, 2200);
+      } catch {}
+      window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer');
+    });
+
+    npCopyBtn.addEventListener('click', async () => {
+      if (!lastStandupLaunch) return;
+      try {
+        await navigator.clipboard.writeText(lastStandupLaunch.geminiPrompt || '');
         const orig = npCopyBtn.textContent;
         npCopyBtn.textContent = '✓ Copied';
         setTimeout(() => { npCopyBtn.textContent = orig; }, 1600);
@@ -1489,33 +1638,32 @@ function renderSuggestionBoxHtml(env) {
     npForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!activeNewProjectIdea) return;
-      const submitBtn = document.getElementById('np-submit-btn');
-      const project_slug = document.getElementById('np-slug').value.trim().toLowerCase();
+      const project_slug = npSlugInput.value.trim().toLowerCase();
       const title = document.getElementById('np-title').value.trim();
       const notes = document.getElementById('np-notes').value.trim();
-      submitBtn.disabled = true;
+      npSubmitBtn.disabled = true;
       try {
-        const res = await fetch('/api/ideas/' + encodeURIComponent(activeNewProjectIdea.id) + '/route-new-project', {
+        const res = await fetch('/api/standup/launch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-          body: JSON.stringify({ project_slug, title, notes }),
+          body: JSON.stringify({ project_slug, title, notes, idea_id: activeNewProjectIdea.id }),
         });
         const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
         if (!res.ok || !data.ok) {
-          showBanner('err', data.error || 'Failed to seed new project');
+          showBanner('err', data.error || 'Failed to prepare stand-up');
           return;
         }
+        lastStandupLaunch = data;
         npForm.style.display = 'none';
         npResult.style.display = 'flex';
-        const modeLabel = data.mode === 'direct_commit'
-          ? ('Committed projects/' + data.project_slug + '/northstar.md to super-docs (' + (data.commit?.shortSha || 'ok') + ')')
-          : ('Staged projects/' + data.project_slug + '/northstar.md in Dispatch (' + (data.bundle?.id || 'staged') + ')');
-        npResultMsg.textContent = '✓ ' + modeLabel + ' and marked ' + activeNewProjectIdea.id + ' routed.';
-        npPromptBox.textContent = data.superPrompt || '';
-        showBanner('ok', 'Routed ' + activeNewProjectIdea.id + ' → new Project "' + data.project_slug + '"');
+        npResultMsg.textContent = '✓ Reserved "' + data.project_slug + '" and routed ' + activeNewProjectIdea.id + ' to Stand-Up.';
+        npPromptBox.textContent = data.geminiPrompt || '';
+        npClaudeLink.href = data.claudeUrl || 'https://claude.ai/new';
+        npChatgptLink.href = data.chatgptUrl || 'https://chatgpt.com/';
+        showBanner('ok', 'Stand-Up ready for new Project "' + data.project_slug + '"');
         await loadIdeas();
       } finally {
-        submitBtn.disabled = false;
+        npSubmitBtn.disabled = false;
       }
     });
 
@@ -2484,7 +2632,8 @@ function renderDashboardHtml(env) {
         </div>
       </div>
       <div class="controls">
-        <button id="open-new-worker-btn" class="primary" type="button" data-tip="Provision a new isolated Crew (Cloudflare Tunnel + Railway project + /workspace volume) directly from Dispatch.">+ New Crew</button>
+        <button id="open-new-project-btn" class="primary" type="button" data-tip="Start a brand-new Project Stand-Up interview (voice or typed) with an unused project name.">+ New Project</button>
+        <button id="open-new-worker-btn" type="button" data-tip="Provision a new isolated Crew (Cloudflare Tunnel + Railway project + /workspace volume) directly from Dispatch.">+ New Crew</button>
         <a id="suggestion-box-link" href="/suggestion-box" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Open the Suggestion Box to triage incoming ideas and route them as Work Orders to any Crew.">💡 Suggestion Box</a>
         <a id="standup-import-link" href="/import" style="display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:12px;font-weight:600" data-tip="Paste a Voice Stand-Up bundle from your phone to save or stage docs for Super.">🎙️ Stand-Up</a>
         <button id="open-new-order-btn" type="button">+ New Order</button>
@@ -2503,6 +2652,52 @@ function renderDashboardHtml(env) {
     <main id="fleet-grid" class="grid">
       <div class="empty">Discovering active crews in this Works...</div>
     </main>
+  </div>
+
+  <!-- Start New Project Stand-Up Modal -->
+  <div id="new-project-modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>🚀 Start New Project Stand-Up</h2>
+        <button type="button" data-close-modal="new-project-modal">✕</button>
+      </div>
+      <form id="dash-new-project-form" style="display:flex;flex-direction:column;gap:12px">
+        <div class="field">
+          <label for="dnp-slug">Project Slug (unused, lowercase with hyphens)</label>
+          <input id="dnp-slug" type="text" required pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="e.g. acme-billing" autocomplete="off" />
+          <div id="dnp-slug-status" style="font-size:11.5px;min-height:16px;color:var(--muted)"></div>
+        </div>
+        <div class="field">
+          <label for="dnp-title">Seed Idea / One-Liner</label>
+          <input id="dnp-title" type="text" required placeholder="e.g. Billing portal with usage alerts" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="dnp-notes">Initial Notes / Brain-Dump (pre-loaded into the Stand-Up interview)</label>
+          <textarea id="dnp-notes" placeholder="Optional context, constraints, or rough thoughts..."></textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" data-close-modal="new-project-modal">Cancel</button>
+          <button id="dnp-submit-btn" type="submit" class="primary">Prepare Stand-Up Interview</button>
+        </div>
+      </form>
+      <div id="dnp-result" style="display:none;flex-direction:column;gap:10px">
+        <div id="dnp-result-msg" style="padding:9px 12px;border-radius:8px;background:#052e16;border:1px solid #16a34a;color:#bbf7d0;font-size:13px"></div>
+        <div style="font-size:12px;color:var(--muted)">Launch the Stand-Up interview (voice or typed, phone or desktop) with your idea pre-loaded. When you finish and paste the bundle at <strong>/import</strong>, the Project docs are incorporated automatically:</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" id="dnp-gemini-btn" class="primary">🎙️ Copy &amp; Open Gemini</button>
+          <a id="dnp-claude-link" href="#" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;padding:7px 12px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:13px;font-weight:600">Open in Claude ↗</a>
+          <a id="dnp-chatgpt-link" href="#" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;padding:7px 12px;border-radius:8px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);text-decoration:none;font-size:13px;font-weight:600">Open in ChatGPT ↗</a>
+        </div>
+        <details style="font-size:12px;color:var(--muted)">
+          <summary style="cursor:pointer;color:#79c0ff">View / copy kickoff prompt</summary>
+          <pre id="dnp-prompt-box" style="margin:6px 0 0;padding:10px 12px;border-radius:8px;background:#0d1117;border:1px solid #30363d;color:#cbd5e1;font-size:12px;white-space:pre-wrap;word-break:break-word"></pre>
+          <div style="margin-top:6px"><button type="button" id="dnp-copy-btn">Copy Prompt</button></div>
+        </details>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" data-close-modal="new-project-modal">Done</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Provision New Crew Modal -->
@@ -4467,10 +4662,128 @@ function renderDashboardHtml(env) {
         openGitHubDocPopup(e, link.href);
       }
     });
+    const dashNewProjModal = document.getElementById('new-project-modal');
+    const dashNewProjBtn = document.getElementById('open-new-project-btn');
+    const dnpForm = document.getElementById('dash-new-project-form');
+    const dnpResult = document.getElementById('dnp-result');
+    const dnpSlugInput = document.getElementById('dnp-slug');
+    const dnpTitleInput = document.getElementById('dnp-title');
+    const dnpNotesInput = document.getElementById('dnp-notes');
+    const dnpSlugStatus = document.getElementById('dnp-slug-status');
+    const dnpSubmitBtn = document.getElementById('dnp-submit-btn');
+    let dnpLastLaunch = null;
+    let dnpSlugTimer = null;
+
+    async function verifyDashProjectSlug() {
+      const slug = (dnpSlugInput?.value || '').trim().toLowerCase();
+      if (!slug) {
+        if (dnpSlugStatus) dnpSlugStatus.textContent = '';
+        if (dnpSubmitBtn) dnpSubmitBtn.disabled = false;
+        return;
+      }
+      if (dnpSlugStatus) {
+        dnpSlugStatus.style.color = 'var(--muted)';
+        dnpSlugStatus.textContent = 'Checking slug availability...';
+      }
+      try {
+        const res = await fetch('/api/projects/check?slug=' + encodeURIComponent(slug), {
+          headers: { 'X-Requested-With': 'fetch' },
+        });
+        const data = await res.json();
+        if ((dnpSlugInput?.value || '').trim().toLowerCase() !== slug) return;
+        if (data.available) {
+          dnpSlugStatus.style.color = '#86efac';
+          dnpSlugStatus.textContent = '✓ "' + slug + '" is available';
+          dnpSubmitBtn.disabled = false;
+        } else {
+          dnpSlugStatus.style.color = '#fca5a5';
+          dnpSlugStatus.textContent = '✗ ' + (data.reason || 'Slug unavailable');
+          dnpSubmitBtn.disabled = true;
+        }
+      } catch {
+        if (dnpSlugStatus) dnpSlugStatus.textContent = '';
+        if (dnpSubmitBtn) dnpSubmitBtn.disabled = false;
+      }
+    }
+
+    if (dnpSlugInput) {
+      dnpSlugInput.addEventListener('input', () => {
+        clearTimeout(dnpSlugTimer);
+        dnpSlugTimer = setTimeout(verifyDashProjectSlug, 240);
+      });
+    }
+    if (dashNewProjBtn && dashNewProjModal) {
+      dashNewProjBtn.addEventListener('click', () => {
+        dnpLastLaunch = null;
+        dnpForm.reset();
+        dnpForm.style.display = 'flex';
+        dnpResult.style.display = 'none';
+        if (dnpSlugStatus) dnpSlugStatus.textContent = '';
+        if (dnpSubmitBtn) dnpSubmitBtn.disabled = false;
+        dashNewProjModal.classList.add('open');
+        if (dnpSlugInput) dnpSlugInput.focus();
+      });
+      dashNewProjModal.addEventListener('click', (e) => {
+        if (e.target === dashNewProjModal) dashNewProjModal.classList.remove('open');
+      });
+    }
+    if (dnpForm) {
+      dnpForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const project_slug = (dnpSlugInput.value || '').trim().toLowerCase();
+        const title = (dnpTitleInput.value || '').trim();
+        const notes = (dnpNotesInput.value || '').trim();
+        dnpSubmitBtn.disabled = true;
+        try {
+          const res = await fetch('/api/standup/launch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({ project_slug, title, notes }),
+          });
+          const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
+          if (!res.ok || !data.ok) {
+            showBanner('err', data.error || 'Failed to prepare stand-up');
+            return;
+          }
+          dnpLastLaunch = data;
+          dnpForm.style.display = 'none';
+          dnpResult.style.display = 'flex';
+          document.getElementById('dnp-result-msg').textContent = '✓ "' + data.project_slug + '" is ready for Stand-Up.';
+          document.getElementById('dnp-prompt-box').textContent = data.geminiPrompt || '';
+          document.getElementById('dnp-claude-link').href = data.claudeUrl || 'https://claude.ai/new';
+          document.getElementById('dnp-chatgpt-link').href = data.chatgptUrl || 'https://chatgpt.com/';
+        } finally {
+          dnpSubmitBtn.disabled = false;
+        }
+      });
+      document.getElementById('dnp-gemini-btn').addEventListener('click', async () => {
+        if (!dnpLastLaunch) return;
+        const btn = document.getElementById('dnp-gemini-btn');
+        try {
+          await navigator.clipboard.writeText(dnpLastLaunch.geminiPrompt || '');
+          const orig = btn.textContent;
+          btn.textContent = '✓ Copied — Opening Gemini…';
+          setTimeout(() => { btn.textContent = orig; }, 2200);
+        } catch {}
+        window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer');
+      });
+      document.getElementById('dnp-copy-btn').addEventListener('click', async () => {
+        if (!dnpLastLaunch) return;
+        const btn = document.getElementById('dnp-copy-btn');
+        try {
+          await navigator.clipboard.writeText(dnpLastLaunch.geminiPrompt || '');
+          const orig = btn.textContent;
+          btn.textContent = '✓ Copied';
+          setTimeout(() => { btn.textContent = orig; }, 1600);
+        } catch {}
+      });
+    }
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (docPreviewModal && docPreviewModal.classList.contains('open')) closeDocPreview();
         if (newWorkerModal && newWorkerModal.classList.contains('open')) newWorkerModal.classList.remove('open');
+        if (dashNewProjModal && dashNewProjModal.classList.contains('open')) dashNewProjModal.classList.remove('open');
       }
     });
 
@@ -4600,75 +4913,44 @@ export default {
       }
     }
 
-    const ideaNewProjectMatch = url.pathname.match(/^\/api\/ideas\/([a-zA-Z0-9_-]{4,64})\/route-new-project$/);
-    if (ideaNewProjectMatch && request.method === 'POST') {
-      const ideaId = ideaNewProjectMatch[1];
+    if (url.pathname === '/api/projects/check' && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      const slug = url.searchParams.get('slug') || '';
+      const check = await checkProjectSlugAvailability(env, slug);
+      return jsonResponse({ ok: true, ...check });
+    }
+
+    if (url.pathname === '/api/standup/launch' && request.method === 'POST') {
       const auth = await authorizeAdmin(request, env, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
-      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
       try {
         const body = await parseJsonRequest(request);
         const projectSlug = String(body.project_slug || body.projectSlug || '').trim().toLowerCase();
-        if (!VALID_SLUG_RE.test(projectSlug)) {
-          return jsonResponse({ ok: false, error: 'Invalid project_slug (use lowercase letters, numbers, and hyphens)' }, 400);
+        const check = await checkProjectSlugAvailability(env, projectSlug);
+        if (!check.available) {
+          const code = VALID_SLUG_RE.test(projectSlug) ? 409 : 400;
+          return jsonResponse({ ok: false, error: check.reason || 'Project slug unavailable' }, code);
         }
-        const existingRow = await env.DB.prepare('SELECT * FROM ideas WHERE id = ? LIMIT 1').bind(ideaId).first();
-        if (!existingRow) return jsonResponse({ ok: false, error: 'Idea not found' }, 404);
 
-        const seedTitle = String(body.title || existingRow.title || '').trim();
-        const seedNotes = String(body.notes !== undefined ? body.notes : (existingRow.notes || '')).trim();
-        const relPath = `projects/${projectSlug}/northstar.md`;
-        const northstarContent = [
-          `# North Star — ${projectSlug}`,
-          '',
-          `> Seeded from Suggestion Box idea \`${ideaId}\` (source: ${existingRow.source || 'manual'}).`,
-          '',
-          '## Seed Idea',
-          '',
-          `**${seedTitle}**`,
-          ...(seedNotes ? ['', seedNotes] : []),
-          '',
-          '## Status',
-          '',
-          'Draft seed — run `cc-super-docs` (manifesto + geometry) to complete Project direction before provisioning Crews.',
-          '',
-        ].join('\n');
-
-        const rawBundle = `<!-- super-docs-bundle project=${projectSlug} -->\n=== FILE: ${relPath} ===\n${northstarContent}`;
-        const files = [{ path: relPath, content: northstarContent }];
-        const superPrompt = `Start a Superintendent session in this project. Read templates/super-runtime/AGENTS.md (or AGENTS.md) and stand up the new Project "${projectSlug}" from the seeded Suggestion Box idea "${seedTitle}" (pull any staged bundle first if needed, then run cc-super-docs).`;
-
-        if (canWriteSuperDocs(env)) {
-          const commit = await commitFilesToSuperDocs(env, files, {
-            message: `Seed new project ${projectSlug} from Suggestion Box (${ideaId})`,
-            actor: auth.actor,
-          });
-          const idea = await routeIdeaToNewProject(env.DB, ideaId, {
+        let idea = null;
+        let finalTitle = String(body.title || '').trim();
+        let finalNotes = String(body.notes || '').trim();
+        const ideaId = String(body.idea_id || body.ideaId || '').trim();
+        if (ideaId && env.DB) {
+          idea = await routeIdeaToNewProject(env.DB, ideaId, {
             projectSlug,
-            title: seedTitle,
-            notes: seedNotes,
-            refId: commit.shortSha || projectSlug,
+            title: finalTitle,
+            notes: finalNotes,
+            refId: 'standup',
           });
-          return jsonResponse({ ok: true, mode: 'direct_commit', project_slug: projectSlug, commit, idea, superPrompt }, 201);
+          if (!idea) return jsonResponse({ ok: false, error: 'Idea not found' }, 404);
+          if (!finalTitle) finalTitle = idea.title;
+          if (!finalNotes) finalNotes = idea.notes;
         }
 
-        const staged = await stageDocBundle(env.DB, {
-          project_slug: projectSlug,
-          crew_slug: '',
-          title: `Seed ${projectSlug}: ${seedTitle}`,
-          files,
-          warnings: [],
-          raw_bundle: rawBundle,
-          source: 'suggestion-box',
-        }, { actor: auth.actor });
-
-        const idea = await routeIdeaToNewProject(env.DB, ideaId, {
-          projectSlug,
-          title: seedTitle,
-          notes: seedNotes,
-          refId: staged.id,
-        });
-        return jsonResponse({ ok: true, mode: 'staged', project_slug: projectSlug, bundle: staged, idea, superPrompt }, 201);
+        const launch = buildStandupLaunchPayload(env, { projectSlug, title: finalTitle, notes: finalNotes });
+        return jsonResponse({ ok: true, ...launch, ...(idea ? { idea } : {}) }, 201);
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400);
       }
@@ -4725,12 +5007,18 @@ export default {
             } catch {
               // Non-fatal: GitHub commit already succeeded
             }
+            if (parsed.projectSlug) {
+              await markIdeasIncorporatedForProject(env.DB, parsed.projectSlug, commit.shortSha || bundle.id);
+            }
           }
           return jsonResponse({ ok: true, mode: 'direct_commit', commit, bundle }, 201);
         }
 
         if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured (and SUPER_DOCS_RW_TOKEN not set)' }, 503);
         const bundle = await stageDocBundle(env.DB, body, { actor: auth.actor || 'operator' });
+        if (bundle.project_slug) {
+          await markIdeasIncorporatedForProject(env.DB, bundle.project_slug, bundle.id);
+        }
         return jsonResponse({ ok: true, mode: 'staged', bundle }, 201);
       } catch (err) {
         const status = err && typeof err.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 400;

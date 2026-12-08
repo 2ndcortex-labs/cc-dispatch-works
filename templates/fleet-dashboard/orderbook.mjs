@@ -1208,3 +1208,44 @@ export async function routeIdeaToNewProject(db, ideaId, { projectSlug = '', titl
   const refreshed = await db.prepare('SELECT * FROM ideas WHERE id = ?').bind(existing.id).first();
   return formatIdeaRow(refreshed);
 }
+
+export async function findExistingProjectSlugUsage(db, slug) {
+  const clean = String(slug || '').trim().toLowerCase();
+  if (!clean) return '';
+  try {
+    const bundleRow = await db.prepare(
+      "SELECT id FROM staged_doc_bundles WHERE project_slug = ? AND status != 'discarded' LIMIT 1"
+    ).bind(clean).first();
+    if (bundleRow) return `Already used by stand-up bundle ${bundleRow.id}`;
+  } catch {}
+  try {
+    const ideaRow = await db.prepare(
+      "SELECT id FROM ideas WHERE routed_worker_slug = ? AND status = 'routed' LIMIT 1"
+    ).bind(`project:${clean}`).first();
+    if (ideaRow) return `Already reserved for Suggestion Box idea ${ideaRow.id}`;
+  } catch {}
+  try {
+    const orderRow = await db.prepare(
+      'SELECT id FROM work_orders WHERE worker_slug = ? LIMIT 1'
+    ).bind(clean).first();
+    if (orderRow) return `Already used by crew "${clean}"`;
+  } catch {}
+  return '';
+}
+
+export async function markIdeasIncorporatedForProject(db, projectSlug, refId) {
+  const clean = String(projectSlug || '').trim().toLowerCase();
+  const cleanRef = String(refId || '').trim().slice(0, 80);
+  if (!clean || !cleanRef) return 0;
+  try {
+    const now = new Date().toISOString();
+    const res = await db.prepare(
+      `UPDATE ideas
+       SET routed_order_id = ?, updated_at = ?
+       WHERE routed_worker_slug = ? AND status = 'routed' AND (routed_order_id = '' OR routed_order_id = 'standup')`
+    ).bind(cleanRef, now, `project:${clean}`).run();
+    return Number(res?.meta?.changes || 0);
+  } catch {
+    return 0;
+  }
+}
