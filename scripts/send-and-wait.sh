@@ -512,6 +512,60 @@ async function sendPromptViaMcp(mcp, toolMap, paneId) {
   throw new Error(`No supported send tool found on /tmux MCP (available: ${[...toolMap.keys()].join(', ')})`);
 }
 
+async function sendEnterNudge(mcp, toolMap, paneId) {
+  if (toolMap.has('execute-command')) {
+    const schema = toolMap.get('execute-command')?.inputSchema?.properties || {};
+    if ('noEnter' in schema) {
+      await mcp.request('tools/call', {
+        name: 'execute-command',
+        arguments: { paneId, command: 'Enter', rawMode: true, noEnter: true },
+      });
+      return true;
+    }
+    await mcp.request('tools/call', {
+      name: 'execute-command',
+      arguments: { paneId, command: '', rawMode: true, noEnter: false },
+    });
+    return true;
+  }
+
+  if (toolMap.has('send-keys')) {
+    const schema = toolMap.get('send-keys')?.inputSchema?.properties || {};
+    const args = { paneId };
+    if ('keys' in schema) args.keys = 'Enter';
+    else if ('text' in schema) args.text = '\r';
+    else args.command = '';
+    if ('enter' in schema) args.enter = true;
+    await mcp.request('tools/call', { name: 'send-keys', arguments: args });
+    return true;
+  }
+
+  return false;
+}
+
+async function waitForSubmissionEvidence(beforeSeq, windowMs) {
+  const end = Date.now() + Math.max(250, windowMs);
+  while (true) {
+    const st = await fetchJson(`${workerUrl}/claude-state`);
+    const curSeq = Number(st.seq || 0);
+    if (
+      curSeq > beforeSeq
+      || st.state === 'working'
+      || st.claudeActivity === 'working'
+      || st.state === 'waiting_permission'
+      || st.state === 'waiting_input'
+      || st.state === 'paused_by_human'
+      || st.orchestrationPaused === true
+    ) {
+      return { submitted: true, state: st };
+    }
+    if (Date.now() >= end) {
+      return { submitted: false, state: st };
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
 async function main() {
   // 1. Capture current sequence number BEFORE sending to avoid fast-finish races
   const beforeState = await fetchJson(`${workerUrl}/claude-state`);
@@ -583,7 +637,8 @@ async function main() {
     throw new Error(`HTTP ${expectRes.status} from ${workerUrl}/orchestration/expect-prompt: ${errText}`);
   }
 
-  // 2. Connect once to /tmux MCP, resolve paneId, and send prompt in rawMode
+  // 2. Connect once to /tmux MCP, resolve paneId, send prompt in rawMode,
+  //    and confirm UserPromptSubmit fired — nudging standalone Enter if Ink/TUI swallowed Enter.
   const mcp = new SseMcpClient(`${workerUrl}/tmux/sse`);
   let paneId = explicitPane || '%0';
   try {
@@ -592,6 +647,14 @@ async function main() {
     const toolMap = new Map((listed?.tools || []).map((t) => [t.name, t]));
     paneId = await resolvePaneId(mcp, toolMap);
     await sendPromptViaMcp(mcp, toolMap, paneId);
+
+    const checkWindowMs = Math.min(1500, Math.max(400, maxWaitSec * 400));
+    let sub = await waitForSubmissionEvidence(beforeSeq, checkWindowMs);
+    for (let attempt = 0; !sub.submitted && attempt < 2; attempt += 1) {
+      console.error('[send-and-wait] Prompt not yet submitted; nudging standalone Enter...');
+      await sendEnterNudge(mcp, toolMap, paneId);
+      sub = await waitForSubmissionEvidence(beforeSeq, checkWindowMs);
+    }
   } finally {
     mcp.close();
   }

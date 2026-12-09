@@ -6410,4 +6410,133 @@ try {
 NODE_EOF
 echo "Worker entrypoint persistent git identity seeding tests passed!"
 
+# 44. send-and-wait.sh auto-Enter nudge when Ink/TUI drops Enter + gateway noEnter key filter
+echo "44. Testing send-and-wait.sh automatic Enter nudge recovery on dropped submit..."
+node --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-enter-nudge-'));
+const stateFile = path.join(tmpDir, 'claude-state.json');
+const lockFile = path.join(tmpDir, 'orchestration-lock.json');
+const ticketFile = path.join(tmpDir, 'ag-tickets.json');
+const sessionFile = `/tmp/cc-session-unit-test-nudge-${process.pid}-demo-nudge.env`;
+
+const envVars = {
+  ...process.env,
+  MCP_BEARER_TOKEN: 'test-nudge-token-12345',
+  CLAUDE_STATE_FILE: stateFile,
+  ORCHESTRATION_LOCK_FILE: lockFile,
+  AG_TICKET_FILE: ticketFile,
+  CLAUDE_LAST_SESSION_FILE: path.join(tmpDir, 'last-session.json'),
+  CLAUDE_TELEMETRY_FILE: path.join(tmpDir, 'telemetry.json'),
+  OPERATOR_FEEDBACK_FILE: path.join(tmpDir, 'operator-feedback.json'),
+  RATION_POLICY_FILE: path.join(tmpDir, 'ration-policy.json'),
+};
+
+Object.assign(process.env, envVars);
+
+const { handleHookPayload } = await import('./templates/railway-worker/claude-hook.mjs');
+
+let sseRes = null;
+const calls = [];
+let bufferedPrompt = '';
+
+const mockTmux = http.createServer((req, res) => {
+  if (req.method === 'GET' && req.url === '/tmux/sse') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    sseRes = res;
+    res.write('event: endpoint\ndata: /tmux/message?sessionId=s1\n\n');
+    return;
+  }
+  if (req.method === 'POST' && req.url.startsWith('/tmux/message')) {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      res.writeHead(202).end();
+      const msg = JSON.parse(body);
+      if (msg.id === undefined) return;
+      let result = {};
+      if (msg.method === 'initialize') {
+        result = { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'mock-tmux', version: '1.0' } };
+      } else if (msg.method === 'tools/list') {
+        result = {
+          tools: [
+            { name: 'list-sessions', inputSchema: { type: 'object', properties: {} } },
+            { name: 'list-windows', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } } } },
+            { name: 'list-panes', inputSchema: { type: 'object', properties: { windowId: { type: 'string' } } } },
+            { name: 'execute-command', inputSchema: { type: 'object', properties: { paneId: { type: 'string' }, command: { type: 'string' }, rawMode: { type: 'boolean' }, noEnter: { type: 'boolean' } } } },
+          ],
+        };
+      } else if (msg.method === 'tools/call') {
+        const { name, arguments: args } = msg.params;
+        if (name === 'list-sessions') result = { content: [{ type: 'text', text: JSON.stringify([{ id: '$0', name: 'claude-work' }]) }] };
+        else if (name === 'list-windows') result = { content: [{ type: 'text', text: JSON.stringify([{ id: '@0', name: 'main' }]) }] };
+        else if (name === 'list-panes') result = { content: [{ type: 'text', text: JSON.stringify([{ id: '%0', active: true }]) }] };
+        else if (name === 'execute-command') {
+          calls.push(args);
+          result = { content: [{ type: 'text', text: 'sent' }] };
+          if (args.noEnter === true && args.command === 'Enter') {
+            // Standalone Enter submits the buffered prompt!
+            setTimeout(() => {
+              handleHookPayload({ hook_event_name: 'UserPromptSubmit', session_id: 's-nudge', prompt: bufferedPrompt }, stateFile);
+              handleHookPayload({ hook_event_name: 'Stop', session_id: 's-nudge', last_assistant_message: 'Submitted via Enter nudge!' }, stateFile);
+            }, 80);
+          } else {
+            // Simulate Ink swallowing Enter on the initial paste/send: store prompt without submitting
+            bufferedPrompt = args.command;
+          }
+        }
+      }
+      if (sseRes) sseRes.write(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result })}\n\n`);
+    });
+    return;
+  }
+  res.writeHead(404).end();
+});
+
+await new Promise((r) => mockTmux.listen(0, '127.0.0.1', r));
+process.env.TMUX_MCP_PORT = String(mockTmux.address().port);
+
+const { server } = await import('./templates/railway-worker/gateway.mjs');
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const gwPort = server.address().port;
+
+fs.writeFileSync(sessionFile, `export WORKER_URL="http://127.0.0.1:${gwPort}"\nexport WORKER_TOKEN="test-nudge-token-12345"\n`);
+
+try {
+  const { code, stdout, stderr } = await new Promise((resolve) => {
+    const child = spawn('./scripts/send-and-wait.sh', ['--org', `unit-test-nudge-${process.pid}`, 'demo-nudge', 'O1 confirm', '--max-wait', '12'], {
+      env: { ...envVars, CC_SESSION_ROLE: 'super', SCL_SECRET_PROVIDER: 'shell' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => { stdout += d.toString(); });
+    child.stderr.on('data', (d) => { stderr += d.toString(); });
+    child.on('close', (c) => resolve({ code: c, stdout, stderr }));
+  });
+
+  assert.equal(code, 0, `expected exit 0, got ${code}: stderr=${stderr} stdout=${stdout}`);
+  const parsed = JSON.parse(stdout);
+  assert.equal(parsed.state, 'idle');
+  assert.equal(parsed.lastMessage, 'Submitted via Enter nudge!');
+  assert.equal(parsed.orchestrationPaused, false, 'must NOT trigger auto-barge on Enter nudge');
+  assert.equal(calls.length, 2, `expected initial send + 1 Enter nudge, got ${JSON.stringify(calls)}`);
+  assert.equal(calls[0].command, 'O1 confirm');
+  assert.equal(calls[1].command, 'Enter');
+  assert.equal(calls[1].noEnter, true);
+} finally {
+  fs.rmSync(sessionFile, { force: true });
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  server.close();
+  mockTmux.close();
+}
+NODE_EOF
+echo "send-and-wait.sh automatic Enter nudge recovery tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."

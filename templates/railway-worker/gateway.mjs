@@ -1842,6 +1842,8 @@ function sendTmuxLiteralLine(targetPane, line) {
   const tmuxBin = process.env.TMUX_BIN || 'tmux';
   const sendText = spawnSync(tmuxBin, ['send-keys', '-t', targetPane, '-l', line], { encoding: 'utf8', timeout: 2000 });
   if (sendText.error || sendText.status !== 0) return false;
+  // Give interactive TUI (Ink/Claude Code) a short tick to flush literal text before Enter
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   const sendEnter = spawnSync(tmuxBin, ['send-keys', '-t', targetPane, 'Enter'], { encoding: 'utf8', timeout: 2000 });
   return !sendEnter.error && sendEnter.status === 0;
 }
@@ -3763,6 +3765,9 @@ function inspectTmuxJsonRpc(bodyText) {
         const args = parsed.params?.arguments || {};
         const raw = args.command ?? args.keys ?? args.text ?? '';
         const promptText = typeof raw === 'string' ? raw.trim() : '';
+        if (args.noEnter === true && /^(?:Enter|Up|Down|Left|Right|Escape|Tab|Space|BSpace|Delete|Home|End|PageUp|PageDown|C-[a-z])$/i.test(promptText)) {
+          return { allowedReadOnly: false, id, promptText: '' };
+        }
         return { allowedReadOnly: false, id, promptText };
       }
     }
