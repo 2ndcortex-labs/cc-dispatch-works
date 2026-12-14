@@ -2855,7 +2855,7 @@ function renderDashboardHtml(env) {
     * { box-sizing: border-box; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #0d1117;
+      background: #1f242c;
       color: #e6edf3;
       margin: 0;
       padding: 24px 16px 56px;
@@ -2883,6 +2883,14 @@ function renderDashboardHtml(env) {
       border: 1px solid #30363d;
       border-radius: 10px;
       background: #161b22;
+    }
+    .top-live-row {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
     }
     .top-info-row {
       font-size: 13px;
@@ -3808,6 +3816,11 @@ function renderDashboardHtml(env) {
 </head>
 <body>
   <div class="wrap">
+    <div class="top-live-row">
+      <span id="heartbeat-pill" class="pill"><span class="dot green pulse"></span>Live</span>
+      <button id="pause-refresh-btn" type="button" style="padding:3px 10px;font-size:11.5px;border-radius:999px" data-tip="Pause or resume automatic dashboard refresh polling.">⏸ Pause Refresh</button>
+      <button id="refresh-btn" type="button" style="padding:3px 10px;font-size:11.5px;border-radius:999px">🔄 Refresh Now</button>
+    </div>
     <div class="top-info-row sub">
       ${org ? `<span class="pill">Works: ${escapeHtml(org)}</span>` : ''}
       <span class="pill">Domain: ${escapeHtml(domain)}</span>
@@ -3817,16 +3830,14 @@ function renderDashboardHtml(env) {
       <span id="fleet-orders-pill" class="pill" style="display:none"></span>
       <button id="guidebooks-pill-btn" type="button" class="pill" style="cursor:pointer;display:none" title="Works-wide Roadwork Guidebook Templates (super-docs/guidebooks/)">📚 Guidebooks (0)</button>
       <a id="shared-playbook-link" href="#" target="_blank" rel="noopener noreferrer" class="pill doc-md-link" data-doc-preview="1" data-doc-shared="PLAYBOOK.md" style="display:none;text-decoration:none;color:#9ecbff" data-tip="Works-wide Shared Super Playbook (shared/PLAYBOOK.md) — click to preview (Cmd/Ctrl-click for GitHub)">📖 Playbook</a>
-      <a id="hippocampus-pill-link" href="#" target="_blank" rel="noopener noreferrer" class="pill" style="display:none;text-decoration:none;color:#9ecbff" title="Connected standalone Hippocampus hub (Work Orders, Ideas, Context &amp; News)">🧠 Hippocampus</a>
-      <span id="heartbeat-pill" class="pill"><span class="dot green pulse"></span>Live</span>
-      <button id="refresh-btn" type="button" style="margin-left:auto;padding:3px 10px;font-size:11.5px;border-radius:999px">🔄 Refresh</button>
+      <button id="top-info-help-btn" type="button" class="help-circle" style="margin-left:auto" data-tip="CC Dispatch Works guide — Works, Projects, Supers, Crews, Playbook, and Guidebooks." aria-label="Works Guide Help">?</button>
     </div>
     <header>
       <div class="title-row">
-        <h1>CC Dispatch Works <span id="attention-badge" class="badge warn" style="display:none"></span></h1>
+        <h1>CC Dispatch Works <span id="active-projects-pill" class="pill" style="display:none;font-size:12px;font-weight:600"></span> <span id="attention-badge" class="badge warn" style="display:none"></span></h1>
         <div class="works-create-bar" aria-label="Create and help actions">
           <button id="open-quick-project-btn" class="primary" type="button" data-tip="Quickly create a new Road Project stub (ready immediately for Crews &amp; Supers).">+ Project</button>
-          <button id="open-new-project-btn" type="button" data-tip="Launch or revise a Voice Stand-Up Project Brief for any Road Project, or manage active Stand-Up links.">📋 Project Brief</button>
+          <button id="open-new-project-btn" type="button" data-tip="Launch or revise a Voice Stand-Up Project Brief for any Road Project, or manage active Stand-Up links.">📋 + Project Brief</button>
           <button id="open-new-super-btn" type="button" data-tip="Assign a Superintendent (Super) to an existing Road Project.">👷 + New Super</button>
           <button id="open-new-worker-btn" type="button" data-tip="Provision an isolated Crew under an existing Road Project (Cloudflare Tunnel + Railway container + /workspace volume).">🛠️ + New Crew</button>
           <button id="open-works-help-btn" type="button" class="help-circle" data-tip="CC Dispatch Works guide — how Road Projects, Supers, Crews, Suggestion, and Stand-Up fit together." aria-label="CC Dispatch Works Help">?</button>
@@ -3834,6 +3845,7 @@ function renderDashboardHtml(env) {
       </div>
       <div class="controls">
         <a id="suggestion-box-link" href="/suggestion-box" class="btn" data-tip="Open Suggestion Box triage to review incoming ideas and route them as Work Orders or new Projects.">💡 Suggestion Box</a>
+        <a id="hippocampus-pill-link" href="#" target="_blank" rel="noopener noreferrer" class="btn" style="display:none;color:#9ecbff" title="Connected standalone Hippocampus hub (Work Orders, Ideas, Context &amp; News)">🧠 Hippocampus</a>
         <button id="open-new-order-btn" type="button">📝 + New Order</button>
         <button id="open-orderbook-btn" type="button">📋 Orderbook &amp; Progress</button>
         <button id="alerts-toggle-btn" class="alert-btn" type="button" title="Desktop notifications & subtle chime for Operator Feedback or Stale Orders">🔕 Alerts</button>
@@ -4949,6 +4961,13 @@ function renderDashboardHtml(env) {
         fleetOrdersEl.style.display = 'inline-flex';
         fleetOrdersEl.textContent = 'Orders: ' + (fob.totalActive || 0) + ' active · ' + (fob.totalQueued || 0) + ' queued';
       }
+      const rpList = Array.isArray(data.roadProjects) ? data.roadProjects : [];
+      const activeProjectsPill = document.getElementById('active-projects-pill');
+      if (activeProjectsPill) {
+        const activeProjCount = rpList.filter((rp) => (rp.status || 'active') !== 'archived').length;
+        activeProjectsPill.textContent = '🛣️ ' + activeProjCount + ' Active Project' + (activeProjCount === 1 ? '' : 's');
+        activeProjectsPill.style.display = 'inline-flex';
+      }
       const suggestionLinkEl = document.getElementById('suggestion-box-link');
       if (suggestionLinkEl) {
         const ideaCnt = Number(data.suggestionBox?.inboxCount || 0);
@@ -5293,7 +5312,7 @@ function renderDashboardHtml(env) {
                     ' data-doc-label="' + esc(f.label) + '"' +
                     ' data-doc-edit="' + esc(f.editUrl) + '"' +
                     ' data-tip="Crew Charter — the only contract handed directly to ' + esc(w.slug) + ' (Click to preview, Cmd/Ctrl-click for GitHub)">' +
-                    '📜 ' + esc(f.label) +
+                    '📜 crew charter' +
                   '</a>'
                 )).join('') +
               '</span>'
@@ -5700,6 +5719,17 @@ function renderDashboardHtml(env) {
       }
     }
 
+    let refreshPaused = false;
+    const pauseRefreshBtn = document.getElementById('pause-refresh-btn');
+
+    function updatePauseRefreshUi() {
+      if (pauseRefreshBtn) {
+        pauseRefreshBtn.textContent = refreshPaused ? '▶ Resume Refresh' : '⏸ Pause Refresh';
+        pauseRefreshBtn.classList.toggle('resume', refreshPaused);
+      }
+      tickClocks();
+    }
+
     function tickClocks() {
       gridEl.querySelectorAll('[data-live-ts]').forEach((el) => {
         const ts = el.dataset.liveTs;
@@ -5708,7 +5738,10 @@ function renderDashboardHtml(env) {
         const suffix = el.dataset.liveSuffix || '';
         el.textContent = prefix + fmtElapsed(ts) + suffix;
       });
-      if (lastSyncedMs > 0) {
+      if (refreshPaused) {
+        const secPart = lastSyncedMs > 0 ? (' · ' + Math.max(0, Math.floor((Date.now() - lastSyncedMs) / 1000)) + 's ago') : '';
+        heartbeatEl.innerHTML = '<span class="dot amber"></span>Paused' + secPart;
+      } else if (lastSyncedMs > 0) {
         const sec = Math.max(0, Math.floor((Date.now() - lastSyncedMs) / 1000));
         const cadence = Math.round(currentIntervalMs / 1000) + 's';
         heartbeatEl.innerHTML = '<span class="dot green pulse"></span>Live (' + cadence + ') · ' + sec + 's ago';
@@ -5717,7 +5750,7 @@ function renderDashboardHtml(env) {
 
     function scheduleNextPoll() {
       if (pollTimer) clearTimeout(pollTimer);
-      if (autoEl && !autoEl.checked) return;
+      if (refreshPaused || (autoEl && !autoEl.checked)) return;
       pollTimer = setTimeout(loadFleet, currentIntervalMs);
     }
 
@@ -7514,6 +7547,10 @@ function renderDashboardHtml(env) {
         } catch {}
       });
     }
+    const topInfoHelpBtn = document.getElementById('top-info-help-btn');
+    if (topInfoHelpBtn && worksHelpModal) {
+      topInfoHelpBtn.addEventListener('click', () => worksHelpModal.classList.add('open'));
+    }
     if (openWorksHelpBtn && worksHelpModal) {
       openWorksHelpBtn.addEventListener('click', () => worksHelpModal.classList.add('open'));
       worksHelpModal.addEventListener('click', (e) => {
@@ -8392,6 +8429,17 @@ function renderDashboardHtml(env) {
       });
     }
 
+    if (pauseRefreshBtn) {
+      pauseRefreshBtn.addEventListener('click', () => {
+        refreshPaused = !refreshPaused;
+        updatePauseRefreshUi();
+        if (refreshPaused) {
+          if (pollTimer) clearTimeout(pollTimer);
+        } else {
+          loadFleet(false);
+        }
+      });
+    }
     refreshBtn.addEventListener('click', () => loadFleet(true));
     if (autoEl) autoEl.addEventListener('change', scheduleNextPoll);
 
