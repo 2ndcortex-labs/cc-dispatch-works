@@ -237,6 +237,74 @@ echo "Enabling Secret Manager API on '${GCP_PROJECT}'..."
 gcloud services enable secretmanager.googleapis.com --project="${GCP_PROJECT}" --configuration="${GCLOUD_CFG}"
 echo "[OK] Secret Manager API enabled on '${GCP_PROJECT}'."
 
+PREFILL_CF_API_TOK=""
+PREFILL_CF_DOMAIN=""
+PREFILL_CF_ZONE_ID=""
+PREFILL_CF_ACCT_ID=""
+
+pick_cf_domain_from_token() {
+  local tok="${1:-}"
+  [ -n "${tok}" ] || return 0
+  command -v curl >/dev/null 2>&1 || return 0
+  command -v node >/dev/null 2>&1 || return 0
+
+  local raw=""
+  raw="$(curl -fsSL --max-time 8 "https://api.cloudflare.com/client/v4/zones?status=active&per_page=50" \
+    -H "Authorization: Bearer ${tok}" \
+    -H "Accept: application/json" 2>/dev/null || true)"
+  [ -n "${raw}" ] || return 0
+
+  local parsed=""
+  parsed="$(CF_ZONES_JSON="${raw}" node - << 'NODE_EOF'
+try {
+  const data = JSON.parse(process.env.CF_ZONES_JSON || '{}');
+  if (!data.success || !Array.isArray(data.result)) process.exit(0);
+  for (const z of data.result) {
+    if (!z || !z.name || !z.id) continue;
+    const acct = z.account && z.account.id ? z.account.id : '';
+    process.stdout.write(`${z.name}\t${z.id}\t${acct}\n`);
+  }
+} catch {}
+NODE_EOF
+  )"
+  [ -n "${parsed}" ] || return 0
+
+  local -a z_names=() z_ids=() z_accts=()
+  while IFS=$'\t' read -r zn zi za; do
+    [ -n "${zn}" ] || continue
+    z_names+=("${zn}")
+    z_ids+=("${zi}")
+    z_accts+=("${za}")
+  done <<< "${parsed}"
+
+  [ "${#z_names[@]}" -gt 0 ] || return 0
+  echo ""
+  echo "  Active Cloudflare domains found for this token:"
+  local i=0
+  while [ "${i}" -lt "${#z_names[@]}" ]; do
+    printf '    %d) %s  (zone: %s, account: %s)\n' "$((i + 1))" "${z_names[$i]}" "${z_ids[$i]}" "${z_accts[$i]}"
+    i=$((i + 1))
+  done
+  echo "    0) Enter domain/IDs manually"
+  local pick=""
+  pick="$(prompt_plain "Select Cloudflare domain [1-${#z_names[@]} or 0]" "1")"
+  if [[ "${pick}" =~ ^[0-9]+$ ]] && [ "${pick}" -ge 1 ] && [ "${pick}" -le "${#z_names[@]}" ]; then
+    local idx=$((pick - 1))
+    PREFILL_CF_DOMAIN="${z_names[$idx]}"
+    PREFILL_CF_ZONE_ID="${z_ids[$idx]}"
+    PREFILL_CF_ACCT_ID="${z_accts[$idx]}"
+    echo "  [OK] Selected ${PREFILL_CF_DOMAIN} (auto-filled Zone ID & Account ID)."
+  fi
+}
+
+echo ""
+echo "--- Step 2b: Optional Cloudflare Domain Auto-Discovery ---"
+echo "  (Enter SCL_CF_API_TOKEN now to auto-populate your Cloudflare domains, Zone ID & Account ID — or press Enter to skip)"
+PREFILL_CF_API_TOK="$(prompt_secret "SCL_CF_API_TOKEN (optional now — reused in Step 4)" "1")"
+if [ -n "${PREFILL_CF_API_TOK}" ]; then
+  pick_cf_domain_from_token "${PREFILL_CF_API_TOK}"
+fi
+
 echo ""
 echo "--- Step 3: Shared Operator Secret (cce-orchestrator-shared) ---"
 DO_SHARED="$(prompt_plain "Create/update 'cce-orchestrator-shared'? (Y/n)" "Y")"
@@ -245,7 +313,7 @@ case "${DO_SHARED}" in
     echo "[SKIP] Skipping cce-orchestrator-shared."
     ;;
   *)
-    CF_DOMAIN="$(prompt_plain "SCL_CF_DOMAIN (bare Cloudflare domain, e.g. mytunnels.fyi)")"
+    CF_DOMAIN="$(prompt_plain "SCL_CF_DOMAIN (bare Cloudflare domain, e.g. mytunnels.fyi)" "${PREFILL_CF_DOMAIN}")"
     CF_DOMAIN="$(printf '%s' "${CF_DOMAIN}" | tr -d '\r\n ' | sed -E 's#^https?://##; s#^\*\.##; s#/*$##')"
     CF_ACCESS_ID="$(prompt_plain "SCL_CF_ACCESS_CLIENT_ID (Service Token Client ID, ends in .access)")"
     CF_ACCESS_SECRET="$(prompt_secret "SCL_CF_ACCESS_CLIENT_SECRET (Service Token Secret, prefixed cfast_)")"
@@ -273,9 +341,14 @@ case "${DO_ADMIN}" in
   *)
     VERIFY_MODE="bootstrap"
     RAILWAY_TOK="$(prompt_secret "SCL_RAILWAY_API_TOKEN (Account/Workspace token)")"
-    CF_API_TOK="$(prompt_secret "SCL_CF_API_TOKEN (Tunnel + DNS scoped API token)")"
-    CF_ACCT_ID="$(prompt_plain "SCL_CF_ACCOUNT_ID (32-char Cloudflare Account ID)")"
-    CF_ZONE_ID="$(prompt_plain "SCL_CF_ZONE_ID (32-char Cloudflare Zone ID)")"
+    if [ -n "${PREFILL_CF_API_TOK}" ]; then
+      CF_API_TOK="${PREFILL_CF_API_TOK}"
+      echo "  [OK] Reusing SCL_CF_API_TOKEN from Step 2b."
+    else
+      CF_API_TOK="$(prompt_secret "SCL_CF_API_TOKEN (Tunnel + DNS scoped API token)")"
+    fi
+    CF_ACCT_ID="$(prompt_plain "SCL_CF_ACCOUNT_ID (32-char Cloudflare Account ID)" "${PREFILL_CF_ACCT_ID}")"
+    CF_ZONE_ID="$(prompt_plain "SCL_CF_ZONE_ID (32-char Cloudflare Zone ID)" "${PREFILL_CF_ZONE_ID}")"
     echo "  (Press Enter on SCL_MCP_BASE_SECRET to auto-generate a new 64-char hex secret)"
     MCP_BASE="$(prompt_secret "SCL_MCP_BASE_SECRET" "1")"
     if [ -z "${MCP_BASE}" ]; then

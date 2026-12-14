@@ -868,20 +868,48 @@ async function fetchJsonWithTimeout(url, headers = {}, method = 'GET', body = un
 
 export async function listWorkerTunnels(env) {
   const accountId = String(env.CF_ACCOUNT_ID || '').trim();
+  const zoneId = String(env.CF_ZONE_ID || '').trim();
+  const domain = cleanDomain(env.CF_DOMAIN);
   const apiToken = String(env.CF_API_TOKEN || '').trim().replace(/^Bearer\s+/i, '');
   if (!accountId || !apiToken) {
     throw new Error('Missing required Cloudflare Worker configuration (CF_ACCOUNT_ID or CF_API_TOKEN secret).');
   }
 
-  const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/cfd_tunnel?is_deleted=false&per_page=100`;
-  const res = await fetchJsonWithTimeout(url, {
+  const cfHeaders = {
     Authorization: `Bearer ${apiToken}`,
     Accept: 'application/json',
-  }, 'GET', undefined, 8000);
+  };
+  const tunnelUrl = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/cfd_tunnel?is_deleted=false&per_page=100`;
+  const dnsUrl = zoneId
+    ? `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(zoneId)}/dns_records?type=CNAME&per_page=100`
+    : '';
+
+  const [res, dnsRes] = await Promise.all([
+    fetchJsonWithTimeout(tunnelUrl, cfHeaders, 'GET', undefined, 8000),
+    dnsUrl ? fetchJsonWithTimeout(dnsUrl, cfHeaders, 'GET', undefined, 6000).catch(() => null) : Promise.resolve(null),
+  ]);
 
   if (!res.ok || !res.data?.success) {
     const cfMsg = res.data?.errors?.map((e) => e.message).join('; ') || `HTTP ${res.status}`;
     throw new Error(`Cloudflare Tunnel API failed: ${cfMsg}`);
+  }
+
+  // Multi-Works isolation on a shared Cloudflare account:
+  // When CF_ZONE_ID DNS CNAME records are readable, restrict discovery to tunnels bound to THIS Works' zone/domain.
+  let zoneTunnelIds = null;
+  if (dnsRes && dnsRes.ok && dnsRes.data?.success && Array.isArray(dnsRes.data.result)) {
+    const ids = new Set();
+    const domainSuffix = domain ? `.${domain.toLowerCase()}` : '';
+    for (const rec of dnsRes.data.result) {
+      const content = String(rec?.content || '').trim().toLowerCase();
+      const recName = String(rec?.name || '').trim().toLowerCase();
+      const m = content.match(/^([0-9a-f-]{32,40})\.cfargotunnel\.com$/i);
+      if (!m) continue;
+      if (!domainSuffix || recName.endsWith(domainSuffix)) {
+        ids.add(m[1].toLowerCase());
+      }
+    }
+    if (ids.size > 0) zoneTunnelIds = ids;
   }
 
   const tunnels = Array.isArray(res.data.result) ? res.data.result : [];
@@ -894,6 +922,8 @@ export async function listWorkerTunnels(env) {
     if (RESERVED_SLUGS.has(t.name)) continue;
     const slug = t.name.slice(3);
     if (!VALID_SLUG_RE.test(slug) || RESERVED_SLUGS.has(slug)) continue;
+    const tid = String(t.id || '').trim().toLowerCase();
+    if (zoneTunnelIds && tid && !zoneTunnelIds.has(tid)) continue;
     // Prefer cc-<slug> over legacy rw-<slug> if both exist
     if (!bySlug.has(slug) || isCc) {
       bySlug.set(slug, {

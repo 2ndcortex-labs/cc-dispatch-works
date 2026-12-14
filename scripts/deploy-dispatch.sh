@@ -11,10 +11,13 @@
 #   Daily Cron Trigger (03:00 UTC) prunes progress updates & terminal orders > 60 days old.
 set -euo pipefail
 
-SUBDOMAIN="cc-dispatch-works"
-D1_NAME="cc-orchestrations-db"
+SUBDOMAIN="${SCL_DISPATCH_SUBDOMAIN:-cc-dispatch-works}"
+D1_NAME="${SCL_D1_NAME:-cc-orchestrations-db}"
 D1_ID=""
 LITE_MODE=0
+NAMESPACE_BY_WORKS=0
+SUBDOMAIN_EXPLICIT=0
+D1_NAME_EXPLICIT=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -24,22 +27,28 @@ while [ $# -gt 0 ]; do
       ;;
     --subdomain)
       SUBDOMAIN="${2:?Missing value for --subdomain}"
+      SUBDOMAIN_EXPLICIT=1
       shift 2
       ;;
     --d1-name)
       D1_NAME="${2:?Missing value for --d1-name}"
+      D1_NAME_EXPLICIT=1
       shift 2
       ;;
     --d1-id)
       D1_ID="${2:?Missing value for --d1-id}"
       shift 2
       ;;
+    --namespace|--multi-works)
+      NAMESPACE_BY_WORKS=1
+      shift
+      ;;
     --lite)
       LITE_MODE=1
       shift
       ;;
     -h|--help)
-      echo "Usage: deploy-dispatch.sh [--works <works>] [--subdomain <name>] [--d1-name <db>] [--d1-id <uuid>] [--lite]"
+      echo "Usage: deploy-dispatch.sh [--works <works>] [--subdomain <name>] [--d1-name <db>] [--d1-id <uuid>] [--multi-works] [--lite]"
       exit 0
       ;;
     *)
@@ -53,6 +62,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/load-env.sh"
+
+# Allow multi-Works deployments on a single Cloudflare account without Worker/D1 collisions
+if [ "${NAMESPACE_BY_WORKS}" -eq 1 ] && [ -n "${SCL_ORG:-}" ]; then
+  WORKS_SAFE="$(printf '%s' "${SCL_ORG}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9-]+/-/g; s/^-+|-+$//g' | cut -c1-36)"
+  if [ -n "${WORKS_SAFE}" ]; then
+    [ "${SUBDOMAIN_EXPLICIT}" -eq 0 ] && [ -z "${SCL_DISPATCH_SUBDOMAIN:-}" ] && SUBDOMAIN="cc-dispatch-${WORKS_SAFE}"
+    [ "${D1_NAME_EXPLICIT}" -eq 0 ] && [ -z "${SCL_D1_NAME:-}" ] && D1_NAME="cc-orders-${WORKS_SAFE}-db"
+  fi
+fi
 
 CLEAN_DOMAIN="$(printf '%s' "${SCL_CF_DOMAIN:?SCL_CF_DOMAIN required}" | tr -d '\r\n ' | sed -E 's/^\*\.//')"
 HOSTNAME="${SUBDOMAIN}.${CLEAN_DOMAIN}"

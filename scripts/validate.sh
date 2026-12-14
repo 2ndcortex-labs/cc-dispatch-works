@@ -7097,4 +7097,55 @@ new Function(dashScript[1]);
 NODE_EOF
 echo "2-Org GitHub Model & Target Repo Auto-Population tests passed!"
 
+# 50. Multi-Works per CF Account (zone-filtered tunnel discovery, namespaced deploy) & CF Domain Auto-Picker
+echo "50. Testing Multi-Works per CF Account isolation & Cloudflare Domain Auto-Picker..."
+node --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const { listWorkerTunnels } = await import('./templates/fleet-dashboard/worker.mjs');
+
+const origFetch50 = globalThis.fetch;
+globalThis.fetch = async (url) => {
+  const s = String(url);
+  if (s.includes('/cfd_tunnel')) {
+    return new Response(JSON.stringify({
+      success: true,
+      result: [
+        { id: '11111111-1111-1111-1111-111111111111', name: 'cc-works-a-crew', status: 'healthy' },
+        { id: '22222222-2222-2222-2222-222222222222', name: 'cc-works-b-crew', status: 'healthy' },
+      ],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  if (s.includes('/zones/zone-a/dns_records')) {
+    return new Response(JSON.stringify({
+      success: true,
+      result: [
+        { type: 'CNAME', name: 'works-a-crew.works-a.fyi', content: '11111111-1111-1111-1111-111111111111.cfargotunnel.com' },
+      ],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  return new Response(JSON.stringify({ success: false }), { status: 404 });
+};
+try {
+  const isolated = await listWorkerTunnels({
+    CF_ACCOUNT_ID: 'acct-shared',
+    CF_ZONE_ID: 'zone-a',
+    CF_DOMAIN: 'works-a.fyi',
+    CF_API_TOKEN: 'cf-tok',
+  });
+  assert.deepEqual(isolated.map((t) => t.slug), ['works-a-crew'], 'Shared CF account must only discover tunnels bound to THIS Works zone');
+} finally {
+  globalThis.fetch = origFetch50;
+}
+
+const orgSetupSh = fs.readFileSync('./scripts/org-setup-gsm.sh', 'utf8');
+assert.ok(orgSetupSh.includes('pick_cf_domain_from_token') && orgSetupSh.includes('/zones?status=active'), 'org-setup-gsm.sh must auto-populate Cloudflare domains via GET /zones');
+assert.ok(orgSetupSh.includes('PREFILL_CF_DOMAIN') && orgSetupSh.includes('PREFILL_CF_ZONE_ID') && orgSetupSh.includes('PREFILL_CF_ACCT_ID'));
+
+const deploySh = fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8');
+assert.ok(deploySh.includes('--namespace|--multi-works') && deploySh.includes('cc-dispatch-${WORKS_SAFE}') && deploySh.includes('cc-orders-${WORKS_SAFE}-db'));
+NODE_EOF
+echo "Multi-Works per CF Account & Cloudflare Domain Auto-Picker tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."
