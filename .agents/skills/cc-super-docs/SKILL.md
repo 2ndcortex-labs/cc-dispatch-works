@@ -72,7 +72,7 @@ Every skill follows **`references/standup-constitution.md`** (single source of t
 3. Hydrate existing docs from disk:
    - **Project tier:** `./scripts/super-docs.sh project-hydrate "${PROJECT_SLUG}"` (scaffold with `project-scaffold` if missing)
    - **Crew tier:** `./scripts/super-docs.sh [--project "${PROJECT_SLUG}"] hydrate "${CREW_SLUG}"` (scaffold with `scaffold` if missing)
-4. Give the Operator a **brief spoken-friendly status check** (3–4 lines max) showing which stages are **done**, **stub/empty**, or **requested for revision**, and confirm starting with the earliest incomplete stage.
+4. **Pre-Authored Docs Fast Path (`references/standup-constitution.md` §5):** If the Operator provides some or all docs already drafted (or existing files on disk are already complete), audit them against §3 & `standup-constitution.md` first. Accept good-to-go docs as-is without re-grilling; if all docs pass, confirm and save/commit directly — otherwise give a **brief spoken-friendly status check** (3–4 lines max) listing only the missing stages or specific flagged gaps, and start with the earliest gap.
 
 ---
 

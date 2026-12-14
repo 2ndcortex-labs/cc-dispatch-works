@@ -144,3 +144,17 @@ Every non-trivial decision during execution is evaluated in this exact order:
   - **Definition of Done & Success:** Observable outcomes, quality bar, required verification checks, and completion criteria.
   - **Governance:** Decisions the execution agent may make autonomously vs. changes requiring Operator approval, priority ranking, and how the charter changes.
 - **What does *not* belong:** Any mention of `northstar.md`, `manifesto.md`, `geometry.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, oversight/Lead roles, billing mode, or build-platform internals (strictly written in the Operator's direct voice), or secret values.
+
+---
+
+## 5. Starting From Pre-Authored Docs (Audit-First Fast Path)
+
+The stand-up process accepts **some or all** documents already drafted as a starting point (pasted in Turn 1, attached as files, or already committed in the project folder):
+
+1. **Audit first — never re-interview settled work:** Check every provided document against Sections 1–4 above:
+   - Required sections present and free of vague platitudes.
+   - `geometry.md` explicitly assigns **Workspace Type** (`Structured Build` vs. `Lightweight Utility`), **Billing Mode** (`Subscription` vs. `Metered API`, ToS-aligned), and **Plane B Runtime Secrets Contract**.
+   - `charter.md` is 100% self-contained and strictly **membrane-pure** (zero upstream, oversight, billing, or Plane A platform leaks).
+   - **Zero raw secret values** anywhere; no contradictions across documents.
+2. **All docs good-to-go:** Confirm in one short recap and offer to **save/post them immediately** with zero unnecessary interview turns.
+3. **Partial docs or specific gaps:** Lock in every valid document as-is and grill **only** the missing documents or specific flagged gaps, one question at a time.
