@@ -7,7 +7,7 @@ description: Voice-interactive grilling skill to create or sharpen a project's c
 
 Create and evolve the two root-level **constitutional documents** (`northstar.md` and `manifesto.md`) inside **`<works>/super-docs/projects/<project>/`** (for multi-crew projects — the default) or **`<works>/super-docs/crews/<slug>/`** (for standalone 1-off Utility crews). Together, these documents hold both the Operator and every ephemeral **Super** shift to a shared strategic purpose and craft philosophy across initial creation and long-term maintenance of the work product.
 
-> **Always read and follow** `../cc-super-docs/references/voice-grill-protocol.md` for the 1-question-per-turn, voice-interactive grilling cadence.
+> **Always read and follow** `../cc-super-docs/references/standup-constitution.md` (single source of truth for doc boundaries & specs) and `../cc-super-docs/references/voice-grill-protocol.md` (1-question-per-turn, voice-interactive grilling cadence).
 
 ---
 

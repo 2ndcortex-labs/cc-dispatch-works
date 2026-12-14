@@ -120,6 +120,7 @@ import {
   renderProjectMonitorHtml,
   renderUnassignedChatHtml,
 } from './monitor-ui.mjs';
+import { STANDUP_CONSTITUTION_MD } from './standup-constitution.mjs';
 
 const RESERVED_SLUGS = new Set(['cc-dispatch', 'dispatch', 'cc-orchestrations', 'www', 'api']);
 
@@ -2621,7 +2622,7 @@ function renderSuggestionBoxHtml(env) {
             <input id="np-post-url" type="text" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:11.5px" />
             <button type="button" id="np-copy-url-btn" class="subtle">Copy URL</button>
           </div>
-          <div style="font-size:11px;color:var(--muted)">One-time Gemini / Claude / ChatGPT MCP URL: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/standup</code> (No auth — calls require the unique token above).</div>
+          <div style="font-size:11px;color:var(--muted)">One-time Gemini / Claude / ChatGPT MCP URL: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/standup</code> (No auth — calls require the unique token above). Knowledge file: <a href="/standup-constitution?download=1" style="color:#79c0ff">📜 standup-constitution.md</a></div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" id="np-gemini-btn" class="primary">🎙️ Copy &amp; Open Gemini</button>
@@ -4311,7 +4312,7 @@ function renderDashboardHtml(env) {
             <input id="dnp-post-url" type="text" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:11.5px" />
             <button type="button" id="dnp-copy-url-btn">Copy URL</button>
           </div>
-          <div style="font-size:11px;color:var(--muted)">One-time Gemini / Claude / ChatGPT MCP URL: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/standup</code> (No auth — calls require the unique token above).</div>
+          <div style="font-size:11px;color:var(--muted)">One-time Gemini / Claude / ChatGPT MCP URL: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/standup</code> (No auth — calls require the unique token above). Knowledge file: <a href="/standup-constitution?download=1" style="color:#79c0ff">📜 standup-constitution.md</a></div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" id="dnp-gemini-btn" class="primary">🎙️ Copy &amp; Open Gemini</button>
@@ -9891,6 +9892,21 @@ export default {
         status: 200,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
+
+    if (request.method === 'GET' && url.pathname === '/standup-constitution') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      const isDownload = url.searchParams.get('download') === '1';
+      return new Response(STANDUP_CONSTITUTION_MD, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Content-Disposition': `${isDownload ? 'attachment' : 'inline'}; filename="standup-constitution.md"`,
+          'Cache-Control': 'no-store',
           ...SECURITY_HEADERS,
         },
       });

@@ -3476,7 +3476,16 @@ for vs_doc in templates/super-runtime/voice-standup/README.md templates/super-ru
   grep -Fq "generate bundle" "${vs_doc}" || { echo "ERROR: ${vs_doc} missing generate bundle trigger" >&2; exit 1; }
   grep -Fq "super-docs-bundle" "${vs_doc}" || { echo "ERROR: ${vs_doc} missing super-docs-bundle header" >&2; exit 1; }
   grep -Fq "DISPATCH_IMPORT_URL" "${vs_doc}" || { echo "ERROR: ${vs_doc} missing DISPATCH_IMPORT_URL config" >&2; exit 1; }
+  grep -Fq "standup-constitution.md" "${vs_doc}" || { echo "ERROR: ${vs_doc} missing standup-constitution.md reference" >&2; exit 1; }
 done
+[ -f ".agents/skills/cc-super-docs/references/standup-constitution.md" ] || { echo "ERROR: missing standup-constitution.md" >&2; exit 1; }
+node --input-type=module -e '
+  import fs from "node:fs";
+  import assert from "node:assert/strict";
+  import { STANDUP_CONSTITUTION_MD } from "./templates/fleet-dashboard/standup-constitution.mjs";
+  const src = fs.readFileSync(".agents/skills/cc-super-docs/references/standup-constitution.md", "utf8");
+  assert.equal(STANDUP_CONSTITUTION_MD, src, "standup-constitution.mjs must match standup-constitution.md");
+'
 node --input-type=module << 'NODE_EOF'
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

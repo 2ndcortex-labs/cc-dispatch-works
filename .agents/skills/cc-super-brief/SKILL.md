@@ -7,7 +7,7 @@ description: Voice-interactive grilling skill to create or revise a crew's Super
 
 Create and evolve the **Super-side per-crew context (`BRIEF.md` and optional `notes/*.md`)** inside **`<works>/super-docs/projects/<project>/crews/<crew-slug>/`** (or standalone `crews/<slug>/`). While `northstar.md`, `manifesto.md`, and `geometry.md` govern the Project and `charter.md` seeds the Build System, `BRIEF.md` gives every ephemeral **Super** immediate concrete grounding on *what exists right now for this specific Crew, where its repos and live environments are, what tooling secret keys it requires, and what the current horizon is* — and is the living Super-side context you update whenever upstream project docs evolve.
 
-> **Always read and follow** `../cc-super-docs/references/voice-grill-protocol.md` for the 1-question-per-turn, voice-interactive grilling cadence.
+> **Always read and follow** `../cc-super-docs/references/standup-constitution.md` (single source of truth for Plane A/B secrets boundary & `BRIEF.md` spec) and `../cc-super-docs/references/voice-grill-protocol.md` (1-question-per-turn, voice-interactive grilling cadence).
 
 ---
 

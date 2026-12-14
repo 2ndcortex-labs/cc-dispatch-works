@@ -12,7 +12,7 @@ In our Two-System Orchestration model, **`charter.md` is the Transition Layer**:
 - **Transition Layer (`charter.md`):** Compiles the distilled essence of `northstar.md` and `manifesto.md` — **plus this crew's plane scope and reprised tech stack from `geometry.md`** — into a single, concrete, enforceable operational contract.
 - **Build System (Crew / Claude Code):** Receives **only** `charter.md` and NEVER sees `northstar.md`, `manifesto.md`, `geometry.md`, or `super-docs`. Equally relevant to both **`Roadwork`** (`corhub`) and **`Utility`** (`bare`) crews.
 
-> **Always read and follow** `../cc-super-docs/references/voice-grill-protocol.md` for the 1-question-per-turn, voice-interactive grilling cadence.
+> **Always read and follow** `../cc-super-docs/references/standup-constitution.md` (single source of truth for the membrane boundary, Plane A/B secrets contract & `charter.md` spec) and `../cc-super-docs/references/voice-grill-protocol.md` (1-question-per-turn, voice-interactive grilling cadence).
 
 ---
 

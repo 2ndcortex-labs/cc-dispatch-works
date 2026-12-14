@@ -45,7 +45,7 @@ super-docs/
 - **Upstream Evolution Rule:** When `northstar.md`, `manifesto.md`, or `geometry.md` evolve later, do **not** silently overwrite active crews' `charter.md` files — update each affected crew's **Super-side context** (`BRIEF.md` / `DECISIONS.md`) instead, and only recompile `charter.md` on explicit Operator request.
 
 ### The 6-Skill Voice-Interactive Pipeline
-Every skill follows `references/voice-grill-protocol.md` (1 sharp question per turn, 2–4 spoken sentences, concrete defaults, Flip-Test pushback):
+Every skill follows **`references/standup-constitution.md`** (single source of truth for workspace types, the 3-tier information boundary, the Plane A vs. Plane B secrets contract, and all 7 document specifications) and **`references/voice-grill-protocol.md`** (1 sharp question per turn, 2–4 spoken sentences, concrete defaults, Flip-Test pushback):
 
 | Tier & Stage | Skill | Produces | Audience |
 |---|---|---|---|

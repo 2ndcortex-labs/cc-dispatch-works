@@ -7,7 +7,7 @@ description: Voice-interactive grilling skill to create or revise a project's ge
 
 Create and evolve **`geometry.md`** inside **`<works>/super-docs/projects/<project>/`**. Flowing directly out of the project's constitutional `northstar.md` and `manifesto.md`, `geometry.md` decomposes the project into **separate execution planes (= separate Crews)** — defining what each plane owns, how planes interface, whether each crew is `Roadwork` or `Utility`, and **each plane's concrete tech stack** (which `cc-super-charter` reprises into that individual crew's `charter.md`).
 
-> **Always read and follow** `../cc-super-docs/references/voice-grill-protocol.md` for the 1-question-per-turn, voice-interactive grilling cadence.
+> **Always read and follow** `../cc-super-docs/references/standup-constitution.md` (single source of truth for workspace types, Plane A/B secrets contract & doc specs) and `../cc-super-docs/references/voice-grill-protocol.md` (1-question-per-turn, voice-interactive grilling cadence).
 
 ---
 

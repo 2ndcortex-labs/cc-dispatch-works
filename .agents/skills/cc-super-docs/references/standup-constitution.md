@@ -1,0 +1,123 @@
+# Super Stand-Up Constitution
+
+This document is the **single source of truth** for the pre-execution project scoping and stand-up documentation process. It defines execution workspace types, the information boundary between oversight and execution agents, the two-plane secrets contract, and the exact specification for every document produced during stand-up.
+
+> **Target deliverables:** `northstar.md`, `manifesto.md`, `geometry.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md` *(plus one self-contained `charter.md` per workstream when ready to launch execution agents).*
+
+---
+
+## 1. Execution Workspace Types (Claude Code Setups)
+
+Every project splits into one or more independent workstreams, each owned by a dedicated Claude Code workspace. Assign every workstream one of two types:
+
+- **Structured Build Workspace:** Built for multi-stage product or engineering work. Follows a formal lifecycle — planning, specification, implementation, and verification — with durable project state and disciplined repository workflows across long-running initiatives.
+- **Lightweight Utility Workspace:** Built for ad-hoc, operational, or single-purpose work (ops tasks, scripts, research, content, quick prototypes). Operates directly in a plain workspace without formal lifecycle ceremony or extra planning overhead.
+
+---
+
+## 2. Information Boundary (Who Sees What)
+
+Maintain a strict boundary between **oversight documents** and **execution-agent documents**:
+
+- **Operator + Lead Only (Never shown directly to Execution Agents):**
+  - **Project-Level:** `northstar.md`, `manifesto.md`, `geometry.md`
+  - **Lead / Oversight-Level** *(organized with a section per workstream)*: `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`
+- **Handed Directly to Each Execution Agent (100% Self-Contained):**
+  - **Workspace-Level:** `charter.md` *(one per workstream; must contain zero references to upstream oversight docs, orchestration roles, or build-platform internals).*
+
+---
+
+## 3. Two-Plane Secrets Contract (Build Platform vs. Product Runtime)
+
+Every project operates across **two strictly separate secret planes** — with **zero raw secret values in git, chat, CLI arguments, docs, or logs**:
+
+| Plane | What It Covers | Who Sets the Rules? |
+|---|---|---|
+| **Plane A — Build / Platform Secrets** | Repository access tokens (supporting separate Ops vs. Target GitHub orgs), centralized project-wide LLM API provider keys (proxied so **zero raw upstream LLM keys** ever touch agent containers), agent auth, and per-workspace dev/preview tooling keys. | **Always the Build Platform.** Do *not* redesign or duplicate these in project docs. Only list *extra* dev/preview/CLI tooling secret **key names** needed per workspace in `BRIEF.md`. |
+| **Plane B — Product / Runtime Secrets** | How the finished work product runs in production (live database passwords, payment keys, customer OAuth secrets, webhook signing keys, etc.). | **The target deployment environment.** Declared once in `geometry.md` as either **Organization Runtime Standard** (for internal tools/utilities) or **External Target** (e.g., AWS Secrets Manager, Vercel Env, client vault, self-hosted `.env`). |
+
+**Universal Secrets Rules:**
+- **Build ≠ Runtime:** Production/live credentials never enter oversight docs, git, or execution-agent workspaces (unless an internal utility workspace is explicitly authorized to hold runtime credentials).
+- **Secret-Store Agnostic Code:** External products read runtime secrets via standard environment variables / platform bindings and maintain a versioned manifest (e.g., `.env.example` with key names & formats only — zero values).
+- **Masked Secret Entry Only:** Any new tooling secret values are entered directly by the human Operator through a masked UI or secret manager — never pasted or spoken in chat.
+
+---
+
+## 4. Document Specifications
+
+### Project-Level Documents *(Operator + Lead Only)*
+
+#### `northstar.md` *(Where the Work Product Goes & Why)*
+- **What belongs:**
+  - **Purpose & Problem Space:** The enduring problem, gap, or opportunity that justifies creating and maintaining the work product.
+  - **Audience & Value Delivered:** Who depends on it and how it concretely improves their world.
+  - **North Star Outcome:** The primary observable measure of real-world success (at launch and in ongoing maintenance), plus 2–3 supporting health signals.
+  - **Strategic Non-Goals:** Adjacent problems, audiences, or temptations permanently outside the mission.
+- **What does *not* belong:** Tech stacks, repo URLs, release milestones, references to downstream docs, secrets, or procedural approval rules.
+
+#### `manifesto.md` *(What We Believe & How We Judge Integrity)*
+- **What belongs:**
+  - **Foundational Convictions & Rejected Defaults:** Opinionated declarations (*"We believe X, therefore Y"*) and conventional habits the work product rejects.
+  - **Ranked Trade-Off Hierarchy:** When two good qualities collide (e.g., simplicity vs. configurability, durability vs. speed), which side wins.
+  - **Craft & Coherence Bar:** The high-level qualities of tone, rigor, structure, and integrity expected across every iteration.
+  - **Philosophical Red Lines:** Shortcuts, anti-patterns, or forms of decay that are unacceptable under any deadline.
+- **What does *not* belong:** Transient implementation details, specific tools/libraries, enforcement mechanics, or workflow rules.
+
+#### `geometry.md` *(System Breakdown, Per-Workstream Boundaries & Runtime Secrets Contract)*
+- **What belongs:**
+  - **Workstream Map:** How the project splits into independent workstreams, with each stream owned by a separate Claude Code workspace.
+  - **Workspace Type per Workstream:** Explicitly assigns each workstream as **Structured Build** (formal lifecycle) or **Lightweight Utility** (direct workspace) with a 1-line rationale.
+  - **Ownership & Off-Limits Boundaries:** What each workstream exclusively owns vs. what belongs to sibling workstreams.
+  - **Per-Workstream Tech Stack:** Concrete language, frameworks, storage, hosting, test/build tooling, and banned defaults for each workstream.
+  - **Inter-Workstream Contracts & Sequencing:** Interfaces/schemas between workstreams, who owns each contract, and stand-up order.
+  - **Runtime Secrets Contract (Plane B only):** Declares `Organization Runtime Standard` vs. `External Target`, how app code consumes secrets (env vars / bindings + `.env.example` manifest), and which keys have dev/sandbox counterparts vs. **Prod-Only / Ops-Injected**. *(Skip Plane A build/platform auth.)*
+- **What does *not* belong:** Escalation rules, live environment URLs/current phase, Plane A platform auth mechanics, or secret values.
+
+---
+
+### Lead / Oversight-Level Documents *(Operator + Lead Only — Organized Per Workstream)*
+
+#### `BRIEF.md` *(Live Operational Reality — Evolves as Build/Ops Progress)*
+- **What belongs:**
+  - **Section per workstream** covering:
+    - **Overview:** Workstream name, workspace type (Structured Build or Lightweight Utility), primary purpose, and current phase.
+    - **Repositories & Workspace Topology:** Exact repos (read/write vs. read-only) or workspace layout.
+    - **Stack, Dependencies & Environments:** Non-secret URLs for preview, staging, production, and external services.
+    - **Applicable Shared Standards/Templates:** Any organization-wide standards or reusable guides that apply to this workstream.
+    - **Current Horizon & Immediate Deliverables:** What the workstream is focused on right now (updated as phases evolve).
+    - **Hard External Constraints:** Fixed deadlines, compliance, compatibility targets, or budget limits.
+    - **Tooling Secret Manifest (Plane A — Names Only, Zero Values):** *Extra* per-workspace dev/preview/CLI tooling secret key names and scopes (excluding repo tokens and LLM provider keys already managed by the build platform), plus a **Prod-Only / Off-Limits (Plane B)** list of runtime secrets that must never enter the workspace.
+- **What does *not* belong:** Secret values/tokens, Lead escalation rules, or timeless manifesto philosophy.
+
+#### `PLAYBOOK_local.md` *(Delta-Only Per-Workstream Governance Overrides)*
+- **What belongs:**
+  - **Inheritance Header:** States that this file only extends or overrides the shared oversight playbook per workstream (never weakening safety invariants).
+  - **Section per workstream** covering:
+    - **Autonomy vs. Mandatory Escalation Gates:** Concrete triggers for what the Lead can approve autonomously vs. what must pause for Operator sign-off (e.g., remote pushes, schema changes, prod deploys, retry limits).
+    - **Secrets Escalation Boundary:** Missing Plane A dev/preview tooling keys are requested via masked Operator entry (never chat); any request for a Plane B prod secret hard-escalates to the Operator unless explicitly authorized for an internal utility workspace.
+    - **Verification & Preview Gates:** Required proof-of-done checks and whether visual preview links must be reviewed before closing tasks.
+    - **Workflow Checkpoints:** Workspace-type-specific stage check-ins (formal planning/design checkpoints for Structured Build workspaces; commit/branch hygiene for Lightweight Utility workspaces).
+    - **Work-Order & Pacing Overrides:** Deviations from shared defaults on auto-claiming tasks, update cadence, model preferences, or cost caps.
+- **What does *not* belong:** Anything weakening platform safety invariants (pause locks, secret hygiene, strict separation from execution agents), or product rules that belong in `charter.md`.
+
+#### `HANDOFF.md` *(Shift Continuity State — Evolves as Build/Ops Progress; Create Initial Doc)*
+- **What belongs:**
+  - **Shift Header:** Last updated timestamp, last Lead host/tool, active work order(s), and latest workstream status.
+  - **Current State:** Concise snapshot of where in-flight work stands right now (for initial creation, note *"Initial stand-up — ready for launch"*).
+  - **Completed Recently:** Key verified milestones from the previous shift *(leave empty/N/A on initial creation)*.
+  - **Open Questions / Blockers:** Pending Operator decisions, pauses, or external waits.
+  - **Next 1–3 Steps (Per Workstream):** Immediate actionable starting point for the next shift per workstream.
+- **What does *not* belong:** Timeless strategic direction (`northstar.md`/`manifesto.md`), settled long-term decisions (`DECISIONS.md`), or static repo/environment details (`BRIEF.md`).
+
+---
+
+### Workspace-Level Document *(Compiled Per Workstream — Handed Directly to Execution Agent)*
+
+#### `charter.md` *(Self-Contained Execution Contract — Compiled Per Workstream)*
+- **What belongs:**
+  - **Purpose:** Why this workstream's system exists and the value it delivers.
+  - **Scope (In & Out):** What the workstream owns, external interfaces it exposes or consumes, and explicit non-goals.
+  - **Tech Stack, Runtime Secrets & Standing Constraints:** Approved stack reprised from `geometry.md`, disallowed dependencies/patterns, how app code reads runtime secrets (env vars/bindings + `.env.example` manifest, zero hardcoded/committed/logged secrets), craft trade-offs (*X over Y*), and non-negotiable red lines.
+  - **Definition of Done & Success:** Observable outcomes, quality bar, required verification checks, and completion criteria.
+  - **Governance:** Decisions the execution agent may make autonomously vs. changes requiring Operator approval, priority ranking, and how the charter changes.
+- **What does *not* belong:** Any mention of `northstar.md`, `manifesto.md`, `geometry.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, oversight/Lead roles, or build-platform internals (strictly written in the Operator's direct voice), or secret values.
