@@ -51,6 +51,7 @@ Walk the decision tree in dependency order:
 - **Mandatory Crew Type per Plane (`Roadwork` vs. `Utility`):** Explicitly lock the Crew Type for **every single plane** (never leave undecided — `geometry.md` is the authoritative source of truth for provisioning `+ New Crew`, Charter seeding path, `BRIEF.md`, and `PLAYBOOK_local.md`):
   - **`Roadwork` (`corhub`):** Use for structured, multi-item software/product/spec-driven planes that benefit from the Roadwork register (`nexus-<slug>`), Target/Reference repo discipline, and staged `intentify` → `specplan` → `make` → `verify-and-archive` execution.
   - **`Utility` (`bare`):** Use for lightweight operational, research, content, scripting, or ad-hoc helper planes working directly in `/workspace` without Roadwork register ceremony.
+- **Billing Mode per Plane (`Subscription` vs. `Metered API` — ToS Boundary):** Following `standup-constitution.md`, explicitly assign **`Subscription`** (strictly human-in-the-loop interactive development — honoring the letter and spirit of consumer subscription ToS) or **`Metered API`** (required for autonomous, unattended, scheduled, operational/factory utility, or parallel multi-plane workloads — defaulting to `Metered API` whenever in doubt). Never include account emails or keys.
 - **Ownership & Anti-Overlap:** For each plane, clarify the exact line between what it exclusively owns and what belongs to sibling planes (preventing two crews from editing the same responsibility or repo).
 
 #### Branch B — Per-Plane Tech Stack (One Plane at a Time)
@@ -75,9 +76,10 @@ Give a brief **spoken recap checkpoint** listing all planes, crew slugs, Crew Ty
 ### 3. Draft `geometry.md`
 Write crisp, scannable Markdown into `"${PROJ_DIR}/geometry.md"`:
 
-- **Plane Map Overview:** Summary table (`Plane / Crew Slug`, `Crew Type` [`Roadwork` or `Utility`], `Primary Ownership`, `Interfaces With`).
+- **Plane Map Overview:** Summary table (`Plane / Crew Slug`, `Crew Type` [`Roadwork` or `Utility`], `Billing Mode` [`Subscription` or `Metered API`], `Primary Ownership`, `Interfaces With`).
 - **One Dedicated Section per Plane (`## Plane: <crew-slug>`):**
   - **Crew Type:** Exactly `Roadwork` (`corhub`) **or** `Utility` (`bare`) + 1-line rationale
+  - **Billing Mode:** Exactly `Subscription` *(human-in-the-loop interactive)* **or** `Metered API` *(autonomous / automated / parallel)* + 1-line ToS/workload rationale
   - **Owned Responsibility**
   - **Explicitly Off-Limits** (sibling planes' territory)
   - **Tech Stack** (structured bullets ready for `cc-super-charter` to reprise verbatim/cleanly)

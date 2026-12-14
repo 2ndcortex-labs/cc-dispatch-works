@@ -13,6 +13,13 @@ Every project splits into one or more independent workstreams, each owned by a d
 - **Structured Build Workspace:** Built for multi-stage product or engineering work. Follows a formal lifecycle — planning, specification, implementation, and verification — with durable project state and disciplined repository workflows across long-running initiatives.
 - **Lightweight Utility Workspace:** Built for ad-hoc, operational, or single-purpose work (ops tasks, scripts, research, content, quick prototypes). Operates directly in a plain workspace without formal lifecycle ceremony or extra planning overhead.
 
+### Billing Mode & Terms-of-Service Boundary (`Subscription` vs. `Metered API`)
+
+Every workstream must also declare its billing mode in `geometry.md` based on **honoring both the letter and spirit of consumer subscription Terms of Service**:
+
+- **`Subscription` (Human-in-the-Loop Interactive Only):** Reserved strictly for interactive development where the human Operator is actively reviewing, steering, and approving work. **Never** used for unattended automation, scheduled jobs, background operational pipelines, or high-concurrency headless runs.
+- **`Metered API` (Required for Autonomous / Automated / Parallel Work):** Required whenever a workstream runs unattended, scheduled, batch, operational/factory utility tasks, or parallel multi-workstream execution without active human-in-the-loop steering — or when using third-party/cost-tiered models. **Default to `Metered API` whenever there is any doubt.**
+
 ---
 
 ## 2. Information Boundary (Who Sees What)
@@ -67,6 +74,7 @@ Every project operates across **two strictly separate secret planes** — with *
 - **What belongs:**
   - **Workstream Map:** How the project splits into independent workstreams, with each stream owned by a separate Claude Code workspace.
   - **Workspace Type per Workstream:** Explicitly assigns each workstream as **Structured Build** (formal lifecycle) or **Lightweight Utility** (direct workspace) with a 1-line rationale.
+  - **Billing Mode per Workstream (ToS Boundary):** Explicitly assigns **`Subscription`** *(human-in-the-loop interactive only)* or **`Metered API`** *(required for autonomous, unattended, scheduled, operational, or parallel work)* with a 1-line ToS/workload rationale — defaulting to `Metered API` whenever in doubt. *(Never include account emails, keys, or provider credentials.)*
   - **Ownership & Off-Limits Boundaries:** What each workstream exclusively owns vs. what belongs to sibling workstreams.
   - **Per-Workstream Tech Stack:** Concrete language, frameworks, storage, hosting, test/build tooling, and banned defaults for each workstream.
   - **Inter-Workstream Contracts & Sequencing:** Interfaces/schemas between workstreams, who owns each contract, and stand-up order.
@@ -97,7 +105,7 @@ Every project operates across **two strictly separate secret planes** — with *
     - **Secrets Escalation Boundary:** Missing Plane A dev/preview tooling keys are requested via masked Operator entry (never chat); any request for a Plane B prod secret hard-escalates to the Operator unless explicitly authorized for an internal utility workspace.
     - **Verification & Preview Gates:** Required proof-of-done checks and whether visual preview links must be reviewed before closing tasks.
     - **Workflow Checkpoints:** Workspace-type-specific stage check-ins (formal planning/design checkpoints for Structured Build workspaces; commit/branch hygiene for Lightweight Utility workspaces).
-    - **Work-Order & Pacing Overrides:** Deviations from shared defaults on auto-claiming tasks, update cadence, model preferences, or cost caps.
+    - **Work-Order, Billing & Pacing Overrides:** Deviations from shared defaults on auto-claiming tasks, update cadence, model preferences, and ToS-aligned billing guardrails (`Subscription` = human-in-the-loop steering + priority rationing, never unattended auto-runs; `Metered API` = spend ceilings + model-tier routing).
 - **What does *not* belong:** Anything weakening platform safety invariants (pause locks, secret hygiene, strict separation from execution agents), or product rules that belong in `charter.md`.
 
 #### `HANDOFF.md` *(Shift Continuity State — Evolves as Build/Ops Progress; Create Initial Doc)*
@@ -120,4 +128,4 @@ Every project operates across **two strictly separate secret planes** — with *
   - **Tech Stack, Runtime Secrets & Standing Constraints:** Approved stack reprised from `geometry.md`, disallowed dependencies/patterns, how app code reads runtime secrets (env vars/bindings + `.env.example` manifest, zero hardcoded/committed/logged secrets), craft trade-offs (*X over Y*), and non-negotiable red lines.
   - **Definition of Done & Success:** Observable outcomes, quality bar, required verification checks, and completion criteria.
   - **Governance:** Decisions the execution agent may make autonomously vs. changes requiring Operator approval, priority ranking, and how the charter changes.
-- **What does *not* belong:** Any mention of `northstar.md`, `manifesto.md`, `geometry.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, oversight/Lead roles, or build-platform internals (strictly written in the Operator's direct voice), or secret values.
+- **What does *not* belong:** Any mention of `northstar.md`, `manifesto.md`, `geometry.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, oversight/Lead roles, billing mode, or build-platform internals (strictly written in the Operator's direct voice), or secret values.
