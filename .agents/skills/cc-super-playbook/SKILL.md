@@ -5,7 +5,7 @@ description: Voice-interactive grilling skill to create or revise a crew's PLAYB
 
 # Skill: Super Local Playbook (`cc-super-playbook`)
 
-Create and evolve **`PLAYBOOK_local.md`** inside **`<works>/super-docs/projects/<project>/crews/<crew-slug>/`** (or standalone `crews/<slug>/`). While `northstar.md`, `manifesto.md`, and `geometry.md` govern the Project, `charter.md` governs the Build System, and `BRIEF.md` captures live operational facts, `PLAYBOOK_local.md` defines **how an ephemeral Super governs this specific Crew** — extending or overriding `shared/PLAYBOOK.md` where this Crew needs tighter gates, higher autonomy, or custom verification. *(Claude Code never reads `PLAYBOOK_local.md`.)*
+Create and evolve **`PLAYBOOK_local.md`** inside **`<works>/super-docs/projects/<project>/crews/<crew-slug>/`**. While `northstar.md`, `manifesto.md`, and `geometry.md` govern the Road Project, `charter.md` governs the Crew's Build System, and `BRIEF.md` captures live operational facts, `PLAYBOOK_local.md` defines **plane-specific governance overrides** applied by the Project's Superintendent (Super) when leading `<crew-slug>` — extending or overriding `shared/PLAYBOOK.md` only where this Crew plane needs tighter gates, higher autonomy, or custom verification. *(Claude Code never reads `PLAYBOOK_local.md`.)*
 
 > **Always read and follow** `../cc-super-docs/references/voice-grill-protocol.md` for the 1-question-per-turn, voice-interactive grilling cadence.
 
@@ -67,7 +67,7 @@ Give a brief **spoken recap checkpoint** summarizing all crew-specific overrides
 ### 3. Draft `PLAYBOOK_local.md`
 Write crisp, scannable, delta-only operational rules into `"${DOCS_DIR}/PLAYBOOK_local.md"`:
 
-- **Inheritance Header:** Clear statement that this file extends/overrides `shared/PLAYBOOK.md` for `<slug>` only (and never weakens system invariants).
+- **Inheritance Header:** Clear statement that this file only extends or overrides `shared/PLAYBOOK.md` for the `<slug>` Crew plane under Road Project `<project>` (and never weakens system invariants).
 - **Autonomy & Escalation Boundaries:** Explicit **Autonomous** vs. **Must Escalate (`request-feedback.sh`)** lists.
 - **Verification & Visual Preview Gates:** Concrete test/build checks and `/workspace/preview/` review rules.
 - **Crew Workflow Rules (`Roadwork` or `Utility`):** Stage check-ins, branch/push policy, and repo discipline.
@@ -85,7 +85,7 @@ Commit and push safely:
 
     ./scripts/super-docs.sh [--project "${PROJECT_SLUG}"] save "${CREW_SLUG}" "Author PLAYBOOK_local.md"
 
-Confirm to the Operator that all core direction docs (`northstar.md`, `manifesto.md`, `geometry.md`, `charter.md`, `BRIEF.md`, `PLAYBOOK_local.md`) are checked, whether `charter.md` is ready to be seeded (`nexus/roadwork/charter.md` on Roadwork or `/workspace/charter.md` on Utility), and whether `<crew-slug>` is ready to assign a Super (*"Super, take the lead on `<crew-slug>`."*).
+Confirm to the Operator that all core direction docs (`northstar.md`, `manifesto.md`, `geometry.md`, `charter.md`, `BRIEF.md`, `PLAYBOOK_local.md`) are checked, whether `charter.md` is ready to be seeded (`nexus/roadwork/charter.md` on Roadwork or `/workspace/charter.md` on Utility), and whether Road Project `<project>` is ready to assign a Super from Dispatch (**`👷 + Super`**).
 
 ---
 

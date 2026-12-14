@@ -1387,7 +1387,7 @@ try {
   assert.ok(html.includes('id="docs-help-modal"'));
   assert.ok(html.includes('cc-super-docs'));
   assert.ok(html.includes('Roadwork (Corhub / Full Crew)'));
-  assert.ok(html.includes('Utility (Bare / empty /workspace)'));
+  assert.ok(html.includes('Utility (Lightweight / stub corhub/nexus)'));
   assert.ok(html.includes('Assign Super'));
   const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(scriptMatch, 'dashboard HTML must include inline script');
