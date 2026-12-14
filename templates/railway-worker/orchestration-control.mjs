@@ -117,14 +117,34 @@ export function detectClaudeAccountIdentity(env = process.env, configDir = getDe
 }
 
 export function detectWorkerBilling(env = process.env, configDir = getDefaultConfigDir()) {
-  const baseUrl = String(env.ANTHROPIC_BASE_URL || '').trim();
-  const authToken = String(env.ANTHROPIC_AUTH_TOKEN || '').trim();
-  const apiKey = String(env.ANTHROPIC_API_KEY || '').trim();
-  const oauthToken = String(env.CLAUDE_CODE_OAUTH_TOKEN || '').trim();
+  let effectiveEnv = env;
+  try {
+    const xdgDir = String(env.XDG_CONFIG_HOME || path.dirname(configDir)).trim();
+    const brokerFile = path.join(xdgDir, 'billing-broker.env');
+    if (fs.existsSync(brokerFile)) {
+      const txt = fs.readFileSync(brokerFile, 'utf8');
+      const parsed = {};
+      for (const line of txt.split(/\r?\n/)) {
+        const m = line.trim().match(/^(?:export\s+)?([A-Z0-9_]+)=(.*)$/);
+        if (!m) continue;
+        let v = m[2].trim();
+        if (v.startsWith("'") && v.endsWith("'") && v.length >= 2) v = v.slice(1, -1).replace(/'\\''/g, "'");
+        parsed[m[1]] = v;
+      }
+      effectiveEnv = { ...env, ...parsed };
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  const baseUrl = String(effectiveEnv.ANTHROPIC_BASE_URL || '').trim();
+  const authToken = String(effectiveEnv.ANTHROPIC_AUTH_TOKEN || '').trim();
+  const apiKey = String(effectiveEnv.ANTHROPIC_API_KEY || '').trim();
+  const oauthToken = String(effectiveEnv.CLAUDE_CODE_OAUTH_TOKEN || '').trim();
   const defaultModel = String(
-    env.ANTHROPIC_DEFAULT_SONNET_MODEL
-    || env.ANTHROPIC_MODEL
-    || env.ANTHROPIC_DEFAULT_OPUS_MODEL
+    effectiveEnv.ANTHROPIC_DEFAULT_SONNET_MODEL
+    || effectiveEnv.ANTHROPIC_MODEL
+    || effectiveEnv.ANTHROPIC_DEFAULT_OPUS_MODEL
     || ''
   ).trim();
 
@@ -139,7 +159,11 @@ export function detectWorkerBilling(env = process.env, configDir = getDefaultCon
 
   let mode = 'interactive';
   if (baseUrl && authToken) {
-    mode = /openrouter/i.test(baseUrl) ? 'openrouter' : 'custom-api';
+    if (String(effectiveEnv.CC_BILLING_MODE || '').toLowerCase() === 'broker' || /\/api\/llm\//i.test(baseUrl)) {
+      mode = 'broker';
+    } else {
+      mode = /openrouter/i.test(baseUrl) ? 'openrouter' : 'custom-api';
+    }
   } else if (apiKey) {
     mode = 'anthropic-api';
     providerHost = baseUrl ? providerHost : 'api.anthropic.com';
@@ -148,10 +172,10 @@ export function detectWorkerBilling(env = process.env, configDir = getDefaultCon
     providerHost = 'claude.ai';
   }
 
-  const isApiBilled = mode === 'openrouter' || mode === 'anthropic-api' || mode === 'custom-api';
+  const isApiBilled = mode === 'broker' || mode === 'openrouter' || mode === 'anthropic-api' || mode === 'custom-api';
   const credentialsPresent = fs.existsSync(path.join(configDir, '.credentials.json'));
   const credentialsParked = fs.existsSync(path.join(configDir, '.credentials.json.paused'));
-  const account = detectClaudeAccountIdentity(env, configDir, mode, providerHost);
+  const account = detectClaudeAccountIdentity(effectiveEnv, configDir, mode, providerHost);
 
   return {
     mode,

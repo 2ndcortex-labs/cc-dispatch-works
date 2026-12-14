@@ -4150,6 +4150,88 @@ export const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ worker: process.env.PROJECT_SLUG || 'claude-worker', ...status }));
   }
+  if (req.method === 'POST' && urlObj.pathname === '/billing/sync') {
+    if (!isValidToken(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ ok: false, error: 'Unauthorized: /billing/sync requires Bearer MCP_BEARER_TOKEN' }));
+    }
+    const chunks = [];
+    let totalBytes = 0;
+    let aborted = false;
+    req.on('data', (chunk) => {
+      totalBytes += chunk.length;
+      if (totalBytes > 64 * 1024) {
+        aborted = true;
+        res.writeHead(413, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ ok: false, error: 'Payload too large' }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (aborted) return;
+      let body = {};
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8').trim();
+        body = raw ? JSON.parse(raw) : {};
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ok: false, error: 'Invalid JSON payload' }));
+      }
+      try {
+        const wsDir = process.env.WORKSPACE_DIR || '/workspace';
+        const xdgDir = process.env.XDG_CONFIG_HOME || path.join(wsDir, '.config');
+        const claudeDir = process.env.CLAUDE_CONFIG_DIR || path.join(xdgDir, 'claude');
+        const brokerEnvPath = path.join(xdgDir, 'billing-broker.env');
+        const credsPath = path.join(claudeDir, '.credentials.json');
+        const credsPausedPath = path.join(claudeDir, '.credentials.json.paused');
+        fs.mkdirSync(xdgDir, { recursive: true });
+        fs.mkdirSync(claudeDir, { recursive: true });
+
+        const mode = String(body.mode || 'claude-sub').trim().toLowerCase() === 'broker' ? 'broker' : 'claude-sub';
+        if (mode === 'broker') {
+          const brokerUrl = String(body.brokerBaseUrl || '').trim().replace(/\/+$/, '');
+          if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/api\/llm\/[a-z0-9-]+$/i.test(brokerUrl)) {
+            res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+            return res.end(JSON.stringify({ ok: false, error: 'Valid brokerBaseUrl (https://.../api/llm/<slug>) is required for broker mode.' }));
+          }
+          const shQ = (v) => `'${String(v || '').replace(/'/g, "'\\''")}'`;
+          const envLines = [
+            '# Managed by CC Dispatch Works (/billing/sync) — zero raw upstream API keys stored here.',
+            "export CC_BILLING_MODE='broker'",
+            `export ANTHROPIC_BASE_URL=${shQ(brokerUrl)}`,
+            `export ANTHROPIC_AUTH_TOKEN=${shQ(EXPECTED_TOKEN)}`,
+            "export ANTHROPIC_API_KEY=''",
+            '',
+          ].join('\n');
+          fs.writeFileSync(brokerEnvPath, envLines, { mode: 0o600 });
+          try { fs.chmodSync(brokerEnvPath, 0o600); } catch {}
+          if (fs.existsSync(credsPath)) {
+            try { fs.renameSync(credsPath, credsPausedPath); } catch {}
+          }
+        } else {
+          if (fs.existsSync(brokerEnvPath)) {
+            try { fs.unlinkSync(brokerEnvPath); } catch {}
+          }
+          if (!fs.existsSync(credsPath) && fs.existsSync(credsPausedPath)) {
+            try { fs.renameSync(credsPausedPath, credsPath); } catch {}
+          }
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({
+          ok: true,
+          mode,
+          worker: process.env.PROJECT_SLUG || 'claude-worker',
+          note: 'Applied — run /exit and Resume Session (cc-launch) for the active Claude session to switch billing mode.',
+        }));
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ ok: false, error: err?.message || 'Failed to sync billing config' }));
+      }
+    });
+    return;
+  }
   if (req.method === 'POST' && urlObj.pathname === '/repos/sync') {
     if (!isValidToken(req)) {
       res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });

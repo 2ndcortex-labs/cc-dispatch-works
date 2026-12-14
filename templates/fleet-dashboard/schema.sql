@@ -250,3 +250,41 @@ CREATE INDEX IF NOT EXISTS idx_crew_repos_crew
 
 CREATE INDEX IF NOT EXISTS idx_crew_repos_repo
   ON crew_repos(repo_id, crew_slug ASC);
+
+CREATE TABLE IF NOT EXISTS project_api_providers (
+  id TEXT PRIMARY KEY,
+  project_slug TEXT NOT NULL,
+  provider_slug TEXT NOT NULL,
+  display_name TEXT NOT NULL DEFAULT '',
+  base_url TEXT NOT NULL,
+  auth_scheme TEXT NOT NULL DEFAULT 'bearer' CHECK (auth_scheme IN ('bearer', 'x-api-key')),
+  api_key_enc TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(project_slug, provider_slug)
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_api_providers_project
+  ON project_api_providers(project_slug, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS project_model_routes (
+  project_slug TEXT NOT NULL,
+  tier TEXT NOT NULL CHECK (tier IN ('opus', 'sonnet', 'haiku')),
+  provider_slug TEXT NOT NULL DEFAULT '',
+  model_id TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (project_slug, tier)
+);
+
+CREATE TABLE IF NOT EXISTS crew_billing_config (
+  crew_slug TEXT PRIMARY KEY,
+  mode TEXT NOT NULL DEFAULT 'claude-sub' CHECK (mode IN ('claude-sub', 'broker')),
+  opus_provider TEXT NOT NULL DEFAULT '',
+  opus_model TEXT NOT NULL DEFAULT '',
+  sonnet_provider TEXT NOT NULL DEFAULT '',
+  sonnet_model TEXT NOT NULL DEFAULT '',
+  haiku_provider TEXT NOT NULL DEFAULT '',
+  haiku_model TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);

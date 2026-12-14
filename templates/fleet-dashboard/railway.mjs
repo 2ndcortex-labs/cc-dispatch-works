@@ -619,7 +619,12 @@ export async function provisionRailwayWorker(env, {
 
   const cleanApiKey = String(apiKey || '').trim();
   const cleanModel = String(model || '').trim();
-  if (billingMode === 'anthropic-api') {
+  if (billingMode === 'broker') {
+    variables.CC_BILLING_MODE = 'broker';
+    variables.ANTHROPIC_BASE_URL = `https://cc-dispatch-works.${domain}/api/llm/${cleanSlug}`;
+    variables.ANTHROPIC_AUTH_TOKEN = String(workerToken || '');
+    variables.ANTHROPIC_API_KEY = '';
+  } else if (billingMode === 'anthropic-api') {
     if (!cleanApiKey) throw new Error('Anthropic API Key is required when billingMode is anthropic-api.');
     variables.ANTHROPIC_API_KEY = cleanApiKey;
     if (cleanModel) variables.ANTHROPIC_DEFAULT_SONNET_MODEL = cleanModel;

@@ -138,13 +138,25 @@ NODE_EOF
 
 ARGS=()
 
+# Load live zero-restart Dispatch Broker billing config if synced via /billing/sync
+BROKER_ENV_FILE="${XDG_CONFIG_HOME:-${WORKSPACE_DIR}/.config}/billing-broker.env"
+if [ -f "${BROKER_ENV_FILE}" ]; then
+  # shellcheck disable=SC1090
+  . "${BROKER_ENV_FILE}"
+fi
+
 BILLING_MODE="interactive"
 if [ -n "${ANTHROPIC_BASE_URL:-}" ] && [ -n "${ANTHROPIC_AUTH_TOKEN:-}" ]; then
-  case "${ANTHROPIC_BASE_URL}" in
-    *openrouter*|*OpenRouter*) BILLING_MODE="openrouter" ;;
-    *) BILLING_MODE="custom-api" ;;
-  esac
-  # OpenRouter requires ANTHROPIC_API_KEY to be explicitly empty
+  if [ "${CC_BILLING_MODE:-}" = "broker" ]; then
+    BILLING_MODE="broker"
+  else
+    case "${ANTHROPIC_BASE_URL}" in
+      */api/llm/*) BILLING_MODE="broker" ;;
+      *openrouter*|*OpenRouter*) BILLING_MODE="openrouter" ;;
+      *) BILLING_MODE="custom-api" ;;
+    esac
+  fi
+  # Broker & OpenRouter require ANTHROPIC_API_KEY to be explicitly empty
   export ANTHROPIC_API_KEY=""
 elif [ -n "${ANTHROPIC_API_KEY:-}" ]; then
   BILLING_MODE="anthropic-api"

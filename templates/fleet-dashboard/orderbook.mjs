@@ -2677,3 +2677,433 @@ export async function getFleetReposMaps(db) {
   }
   return { byProject, byCrew };
 }
+
+// ---------------------------------------------------------------------------
+// Project-Wide Anthropic-Compatible API Provider Vault + 3-Tier Fore Routing
+// ---------------------------------------------------------------------------
+
+export const PROVIDER_PRESETS = Object.freeze({
+  anthropic: {
+    provider_slug: 'anthropic',
+    display_name: 'Anthropic API',
+    base_url: 'https://api.anthropic.com',
+    auth_scheme: 'x-api-key',
+    note: 'Direct Anthropic Messages API (x-api-key).',
+  },
+  openrouter: {
+    provider_slug: 'openrouter',
+    display_name: 'OpenRouter',
+    base_url: 'https://openrouter.ai/api',
+    auth_scheme: 'bearer',
+    note: 'OpenRouter Anthropic-compatible endpoint (Bearer).',
+  },
+  cheaperinference: {
+    provider_slug: 'cheaperinference',
+    display_name: 'CheaperInference',
+    base_url: 'https://api.cheaperinference.com',
+    auth_scheme: 'bearer',
+    note: 'CheaperInference Anthropic-compatible endpoint (Bearer, no /v1 suffix).',
+  },
+  openscale: {
+    provider_slug: 'openscale',
+    display_name: 'OpenScale',
+    base_url: 'https://api.openscale.so',
+    auth_scheme: 'bearer',
+    note: 'OpenScale endpoint (requires Anthropic /v1/messages compatibility for Claude Code).',
+  },
+});
+
+export const MODEL_TIERS = Object.freeze(['opus', 'sonnet', 'haiku']);
+
+export function classifyModelTier(rawModel = '') {
+  const m = String(rawModel || '').trim().toLowerCase();
+  if (m.includes('opus')) return 'opus';
+  if (m.includes('haiku')) return 'haiku';
+  return 'sonnet';
+}
+
+function normalizeProviderBaseUrl(raw = '') {
+  const s = String(raw || '').trim().replace(/\/+$/, '');
+  if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d+)?(?:\/[^\s?#]*)?$/i.test(s)) {
+    const err = new Error('Provider Base URL must be a valid https:// URL (without query/fragment).');
+    err.status = 400;
+    throw err;
+  }
+  return s;
+}
+
+export async function ensureProviderVaultTables(db) {
+  if (!db) return;
+  try {
+    const stmts = [
+      `CREATE TABLE IF NOT EXISTS project_api_providers (
+        id TEXT PRIMARY KEY,
+        project_slug TEXT NOT NULL,
+        provider_slug TEXT NOT NULL,
+        display_name TEXT NOT NULL DEFAULT '',
+        base_url TEXT NOT NULL,
+        auth_scheme TEXT NOT NULL DEFAULT 'bearer' CHECK (auth_scheme IN ('bearer', 'x-api-key')),
+        api_key_enc TEXT NOT NULL DEFAULT '',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(project_slug, provider_slug)
+      )`,
+      'CREATE INDEX IF NOT EXISTS idx_project_api_providers_project ON project_api_providers(project_slug, created_at ASC)',
+      `CREATE TABLE IF NOT EXISTS project_model_routes (
+        project_slug TEXT NOT NULL,
+        tier TEXT NOT NULL CHECK (tier IN ('opus', 'sonnet', 'haiku')),
+        provider_slug TEXT NOT NULL DEFAULT '',
+        model_id TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (project_slug, tier)
+      )`,
+      `CREATE TABLE IF NOT EXISTS crew_billing_config (
+        crew_slug TEXT PRIMARY KEY,
+        mode TEXT NOT NULL DEFAULT 'claude-sub' CHECK (mode IN ('claude-sub', 'broker')),
+        opus_provider TEXT NOT NULL DEFAULT '',
+        opus_model TEXT NOT NULL DEFAULT '',
+        sonnet_provider TEXT NOT NULL DEFAULT '',
+        sonnet_model TEXT NOT NULL DEFAULT '',
+        haiku_provider TEXT NOT NULL DEFAULT '',
+        haiku_model TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+      )`,
+    ];
+    for (const sql of stmts) {
+      await db.prepare(sql).run();
+    }
+  } catch {
+    // Non-fatal if already migrated
+  }
+}
+
+function formatProjectProviderRow(row, { includeEncrypted = false } = {}) {
+  if (!row) return null;
+  const out = {
+    id: row.id,
+    project_slug: row.project_slug,
+    provider_slug: row.provider_slug,
+    display_name: row.display_name || PROVIDER_PRESETS[row.provider_slug]?.display_name || row.provider_slug,
+    base_url: row.base_url,
+    auth_scheme: row.auth_scheme === 'x-api-key' ? 'x-api-key' : 'bearer',
+    hasApiKey: Boolean(row.api_key_enc),
+    enabled: Number(row.enabled ?? 1) !== 0,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+  if (includeEncrypted) out._apiKeyEnc = row.api_key_enc || '';
+  return out;
+}
+
+export async function listProjectApiProviders(db, projectSlug, { includeEncrypted = false } = {}) {
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  if (!db || !VALID_SLUG_RE.test(cleanProject)) return [];
+  await ensureProviderVaultTables(db);
+  const res = await db.prepare(
+    'SELECT * FROM project_api_providers WHERE project_slug = ? ORDER BY created_at ASC'
+  ).bind(cleanProject).all();
+  return (res.results || []).map((r) => formatProjectProviderRow(r, { includeEncrypted }));
+}
+
+export async function upsertProjectApiProvider(
+  db,
+  vaultSecret,
+  { projectSlug, providerSlug, displayName = '', baseUrl = '', authScheme = '', apiKey = '', clearApiKey = false, enabled = true } = {}
+) {
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  const cleanProvider = String(providerSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanProject)) {
+    const err = new Error('Invalid project_slug');
+    err.status = 400;
+    throw err;
+  }
+  if (!VALID_SLUG_RE.test(cleanProvider)) {
+    const err = new Error('Invalid provider_slug (use lowercase letters, digits, hyphens)');
+    err.status = 400;
+    throw err;
+  }
+  await ensureProviderVaultTables(db);
+  const preset = PROVIDER_PRESETS[cleanProvider] || null;
+  const existing = await db.prepare(
+    'SELECT * FROM project_api_providers WHERE project_slug = ? AND provider_slug = ? LIMIT 1'
+  ).bind(cleanProject, cleanProvider).first();
+
+  const resolvedBaseUrl = normalizeProviderBaseUrl(baseUrl || existing?.base_url || preset?.base_url || '');
+  const rawScheme = String(authScheme || existing?.auth_scheme || preset?.auth_scheme || 'bearer').trim().toLowerCase();
+  const resolvedScheme = rawScheme === 'x-api-key' ? 'x-api-key' : 'bearer';
+  const resolvedName = redactText(String(displayName || existing?.display_name || preset?.display_name || cleanProvider).trim(), 80);
+
+  let keyEnc = existing?.api_key_enc || '';
+  const cleanKey = String(apiKey || '').trim();
+  if (cleanKey) {
+    if (!vaultSecret) {
+      const err = new Error('Works vault secret (MCP_BASE_SECRET) not configured — cannot encrypt API key.');
+      err.status = 503;
+      throw err;
+    }
+    keyEnc = await encryptVaultToken(vaultSecret, cleanKey);
+  } else if (clearApiKey) {
+    keyEnc = '';
+  }
+
+  const now = new Date().toISOString();
+  const enabledInt = enabled === false ? 0 : 1;
+  if (!existing) {
+    const id = `prov_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    await db.prepare(
+      `INSERT INTO project_api_providers (
+        id, project_slug, provider_slug, display_name, base_url, auth_scheme, api_key_enc, enabled, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(id, cleanProject, cleanProvider, resolvedName, resolvedBaseUrl, resolvedScheme, keyEnc, enabledInt, now, now).run();
+  } else {
+    await db.prepare(
+      `UPDATE project_api_providers SET
+        display_name = ?, base_url = ?, auth_scheme = ?, api_key_enc = ?, enabled = ?, updated_at = ?
+       WHERE project_slug = ? AND provider_slug = ?`
+    ).bind(resolvedName, resolvedBaseUrl, resolvedScheme, keyEnc, enabledInt, now, cleanProject, cleanProvider).run();
+  }
+
+  const row = await db.prepare(
+    'SELECT * FROM project_api_providers WHERE project_slug = ? AND provider_slug = ? LIMIT 1'
+  ).bind(cleanProject, cleanProvider).first();
+  return formatProjectProviderRow(row);
+}
+
+export async function deleteProjectApiProvider(db, projectSlug, providerSlug) {
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  const cleanProvider = String(providerSlug || '').trim().toLowerCase();
+  if (!db || !VALID_SLUG_RE.test(cleanProject) || !VALID_SLUG_RE.test(cleanProvider)) return false;
+  await ensureProviderVaultTables(db);
+  await db.prepare(
+    'DELETE FROM project_api_providers WHERE project_slug = ? AND provider_slug = ?'
+  ).bind(cleanProject, cleanProvider).run();
+  // Clear any project routes referencing the deleted provider
+  await db.prepare(
+    "UPDATE project_model_routes SET provider_slug = '', model_id = '', updated_at = ? WHERE project_slug = ? AND provider_slug = ?"
+  ).bind(new Date().toISOString(), cleanProject, cleanProvider).run();
+  return true;
+}
+
+export async function getProjectModelRoutes(db, projectSlug) {
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  const routes = {
+    opus: { provider_slug: '', model_id: '' },
+    sonnet: { provider_slug: '', model_id: '' },
+    haiku: { provider_slug: '', model_id: '' },
+  };
+  if (!db || !VALID_SLUG_RE.test(cleanProject)) return routes;
+  await ensureProviderVaultTables(db);
+  const res = await db.prepare(
+    'SELECT tier, provider_slug, model_id FROM project_model_routes WHERE project_slug = ?'
+  ).bind(cleanProject).all();
+  for (const r of (res.results || [])) {
+    if (routes[r.tier]) {
+      routes[r.tier] = {
+        provider_slug: String(r.provider_slug || '').trim().toLowerCase(),
+        model_id: String(r.model_id || '').trim(),
+      };
+    }
+  }
+  return routes;
+}
+
+export async function upsertProjectModelRoutes(db, projectSlug, routesObj = {}) {
+  const cleanProject = String(projectSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanProject)) {
+    const err = new Error('Invalid project_slug');
+    err.status = 400;
+    throw err;
+  }
+  await ensureProviderVaultTables(db);
+  const now = new Date().toISOString();
+  for (const tier of MODEL_TIERS) {
+    const entry = routesObj?.[tier];
+    if (!entry || typeof entry !== 'object') continue;
+    const prov = String(entry.provider_slug ?? entry.provider ?? '').trim().toLowerCase();
+    const modelId = String(entry.model_id ?? entry.model ?? '').trim().slice(0, 120);
+    if (prov && !VALID_SLUG_RE.test(prov)) {
+      const err = new Error(`Invalid provider_slug for tier ${tier}`);
+      err.status = 400;
+      throw err;
+    }
+    await db.prepare(
+      `INSERT INTO project_model_routes (project_slug, tier, provider_slug, model_id, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(project_slug, tier) DO UPDATE SET
+         provider_slug = excluded.provider_slug,
+         model_id = excluded.model_id,
+         updated_at = excluded.updated_at`
+    ).bind(cleanProject, tier, prov, modelId, now).run();
+  }
+  return getProjectModelRoutes(db, cleanProject);
+}
+
+export async function getCrewBillingConfig(db, crewSlug) {
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  const def = {
+    crew_slug: cleanCrew,
+    mode: 'claude-sub',
+    opus_provider: '',
+    opus_model: '',
+    sonnet_provider: '',
+    sonnet_model: '',
+    haiku_provider: '',
+    haiku_model: '',
+    updated_at: '',
+  };
+  if (!db || !VALID_SLUG_RE.test(cleanCrew)) return def;
+  await ensureProviderVaultTables(db);
+  const row = await db.prepare('SELECT * FROM crew_billing_config WHERE crew_slug = ? LIMIT 1').bind(cleanCrew).first();
+  return row ? { ...def, ...row } : def;
+}
+
+export async function upsertCrewBillingConfig(db, {
+  crewSlug,
+  mode = 'claude-sub',
+  opusProvider = '',
+  opusModel = '',
+  sonnetProvider = '',
+  sonnetModel = '',
+  haikuProvider = '',
+  haikuModel = '',
+} = {}) {
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanCrew)) {
+    const err = new Error('Invalid crew_slug');
+    err.status = 400;
+    throw err;
+  }
+  const cleanMode = String(mode || 'claude-sub').trim().toLowerCase() === 'broker' ? 'broker' : 'claude-sub';
+  const cleanSlugOrEmpty = (v) => {
+    const s = String(v || '').trim().toLowerCase();
+    return s && VALID_SLUG_RE.test(s) ? s : '';
+  };
+  const cleanModel = (v) => String(v || '').trim().slice(0, 120);
+  await ensureProviderVaultTables(db);
+  const now = new Date().toISOString();
+  await db.prepare(
+    `INSERT INTO crew_billing_config (
+      crew_slug, mode, opus_provider, opus_model, sonnet_provider, sonnet_model, haiku_provider, haiku_model, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(crew_slug) DO UPDATE SET
+      mode = excluded.mode,
+      opus_provider = excluded.opus_provider,
+      opus_model = excluded.opus_model,
+      sonnet_provider = excluded.sonnet_provider,
+      sonnet_model = excluded.sonnet_model,
+      haiku_provider = excluded.haiku_provider,
+      haiku_model = excluded.haiku_model,
+      updated_at = excluded.updated_at`
+  ).bind(
+    cleanCrew,
+    cleanMode,
+    cleanSlugOrEmpty(opusProvider),
+    cleanModel(opusModel),
+    cleanSlugOrEmpty(sonnetProvider),
+    cleanModel(sonnetModel),
+    cleanSlugOrEmpty(haikuProvider),
+    cleanModel(haikuModel),
+    now
+  ).run();
+  return getCrewBillingConfig(db, cleanCrew);
+}
+
+/**
+ * Resolve the effective upstream provider + model for a Crew + requested Anthropic model string.
+ * Precedence: Crew tier override -> Project tier default -> first enabled Project provider with a key.
+ */
+export async function resolveCrewLlmRoute(db, crewSlug, requestedModel = '') {
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  if (!db || !VALID_SLUG_RE.test(cleanCrew)) {
+    return { ok: false, status: 400, error: 'Invalid crew slug' };
+  }
+  await ensureProviderVaultTables(db);
+  const crewRow = await db.prepare('SELECT project_slug FROM project_crews WHERE slug = ? LIMIT 1').bind(cleanCrew).first();
+  if (!crewRow?.project_slug) {
+    return { ok: false, status: 404, error: `Crew "${cleanCrew}" is not linked to a Project.` };
+  }
+  const projectSlug = crewRow.project_slug;
+  const [providers, projectRoutes, crewCfg] = await Promise.all([
+    listProjectApiProviders(db, projectSlug, { includeEncrypted: true }),
+    getProjectModelRoutes(db, projectSlug),
+    getCrewBillingConfig(db, cleanCrew),
+  ]);
+  const tier = classifyModelTier(requestedModel);
+  const crewProv = String(crewCfg[`${tier}_provider`] || '').trim().toLowerCase();
+  const crewMod = String(crewCfg[`${tier}_model`] || '').trim();
+  const projProv = String(projectRoutes[tier]?.provider_slug || '').trim().toLowerCase();
+  const projMod = String(projectRoutes[tier]?.model_id || '').trim();
+
+  const enabledProviders = providers.filter((p) => p.enabled && p._apiKeyEnc);
+  const bySlug = new Map(enabledProviders.map((p) => [p.provider_slug, p]));
+
+  let selectedProvider = null;
+  let upstreamModel = '';
+  let source = 'fallback';
+  if (crewProv && bySlug.has(crewProv)) {
+    selectedProvider = bySlug.get(crewProv);
+    upstreamModel = crewMod || (crewProv === projProv ? projMod : '');
+    source = 'crew-override';
+  } else if (projProv && bySlug.has(projProv)) {
+    selectedProvider = bySlug.get(projProv);
+    upstreamModel = crewMod || projMod;
+    source = 'project-tier';
+  } else if (enabledProviders.length > 0) {
+    selectedProvider = enabledProviders[0];
+    upstreamModel = crewMod || '';
+    source = 'project-default';
+  }
+
+  if (!selectedProvider) {
+    return {
+      ok: false,
+      status: 503,
+      error: `No enabled API provider with a configured key found on Project "${projectSlug}" (tier: ${tier}). Configure one in Dashboard → 🔑 API Keys.`,
+    };
+  }
+
+  return {
+    ok: true,
+    projectSlug,
+    tier,
+    source,
+    provider: selectedProvider,
+    upstreamModel: upstreamModel || String(requestedModel || '').trim(),
+  };
+}
+
+export async function getFleetProviderSummaryMaps(db) {
+  const byProject = {};
+  const byCrew = {};
+  if (!db) return { byProject, byCrew };
+  try {
+    await ensureProviderVaultTables(db);
+    const [pRes, rRes, cRes] = await Promise.all([
+      db.prepare('SELECT * FROM project_api_providers ORDER BY created_at ASC').all(),
+      db.prepare('SELECT * FROM project_model_routes').all(),
+      db.prepare('SELECT * FROM crew_billing_config').all(),
+    ]);
+    for (const p of (pRes.results || [])) {
+      const formatted = formatProjectProviderRow(p);
+      if (!byProject[formatted.project_slug]) {
+        byProject[formatted.project_slug] = { providers: [], routes: { opus: { provider_slug: '', model_id: '' }, sonnet: { provider_slug: '', model_id: '' }, haiku: { provider_slug: '', model_id: '' } } };
+      }
+      byProject[formatted.project_slug].providers.push(formatted);
+    }
+    for (const r of (rRes.results || [])) {
+      if (!byProject[r.project_slug]) {
+        byProject[r.project_slug] = { providers: [], routes: { opus: { provider_slug: '', model_id: '' }, sonnet: { provider_slug: '', model_id: '' }, haiku: { provider_slug: '', model_id: '' } } };
+      }
+      if (byProject[r.project_slug].routes[r.tier]) {
+        byProject[r.project_slug].routes[r.tier] = { provider_slug: r.provider_slug || '', model_id: r.model_id || '' };
+      }
+    }
+    for (const c of (cRes.results || [])) {
+      byCrew[c.crew_slug] = c;
+    }
+  } catch {
+    // Tables not migrated yet
+  }
+  return { byProject, byCrew };
+}

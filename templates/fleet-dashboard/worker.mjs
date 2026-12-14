@@ -71,8 +71,18 @@ import {
   updateRoadProject,
   updateStagedDocBundleStatus,
   updateWorkOrder,
+  PROVIDER_PRESETS,
+  deleteProjectApiProvider,
+  getCrewBillingConfig,
+  getFleetProviderSummaryMaps,
+  getProjectModelRoutes,
+  listProjectApiProviders,
+  resolveCrewLlmRoute,
+  upsertCrewBillingConfig,
   upsertCrewRepoSeat,
   upsertExternalWait,
+  upsertProjectApiProvider,
+  upsertProjectModelRoutes,
   upsertProjectRepo,
   upsertRoadProject,
 } from './orderbook.mjs';
@@ -1163,7 +1173,7 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       entries: { total: 0, byKind: {} },
       retentionDays: RETENTION_DAYS,
     };
-    const [tunnels, hubSummary, waitsSummary, pendingBundles, rwUsage, docsSummary, crewProjectMap, chatModeMap, openAdviceMap, reposMaps] = await Promise.all([
+    const [tunnels, hubSummary, waitsSummary, pendingBundles, rwUsage, docsSummary, crewProjectMap, chatModeMap, openAdviceMap, reposMaps, providerMaps] = await Promise.all([
       listWorkerTunnels(env),
       hub.available ? hub.getSummary().catch(() => emptyHubSummary) : Promise.resolve(emptyHubSummary),
       env.DB ? getFleetExternalWaitsSummary(env.DB).catch(() => ({ byWorker: new Map(), totalOpen: 0 })) : Promise.resolve({ byWorker: new Map(), totalOpen: 0 }),
@@ -1176,6 +1186,7 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       env.DB ? getCrewChatModeMap(env.DB).catch(() => ({})) : Promise.resolve({}),
       env.DB ? getFleetOpenAdviceMap(env.DB).catch(() => ({})) : Promise.resolve({}),
       env.DB ? getFleetReposMaps(env.DB).catch(() => ({ byProject: {}, byCrew: {} })) : Promise.resolve({ byProject: {}, byCrew: {} }),
+      env.DB ? getFleetProviderSummaryMaps(env.DB).catch(() => ({ byProject: {}, byCrew: {} })) : Promise.resolve({ byProject: {}, byCrew: {} }),
     ]);
     const obSummary = hubSummary.orderbook || emptyHubSummary.orderbook;
     const ideasInboxCount = Number(hubSummary.ideasInboxCount || 0);
@@ -1183,6 +1194,8 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
     const roadProjects = roadProjectsRaw.map((rp) => ({
       ...rp,
       repos: Array.isArray(reposMaps?.byProject?.[rp.slug]) ? reposMaps.byProject[rp.slug] : [],
+      apiProviders: Array.isArray(providerMaps?.byProject?.[rp.slug]?.providers) ? providerMaps.byProject[rp.slug].providers : [],
+      modelRoutes: providerMaps?.byProject?.[rp.slug]?.routes || { opus: { provider_slug: '', model_id: '' }, sonnet: { provider_slug: '', model_id: '' }, haiku: { provider_slug: '', model_id: '' } },
     }));
     const superDocsRepo = cleanSuperDocsRepo(env.SUPER_DOCS_REPO);
     const activeDocsRepo = docsSummary?.repo || superDocsRepo;
@@ -1260,7 +1273,8 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
       }
       const superAdvice = Array.isArray(openAdviceMap[w.slug]) ? openAdviceMap[w.slug] : [];
       const attachedRepos = Array.isArray(reposMaps?.byCrew?.[w.slug]) ? reposMaps.byCrew[w.slug] : [];
-      return { ...w, projectSlug, planeName: mappedCrew?.plane_name || '', nexusRepoUrl, attachedRepos, orderbook: ob, externalWaits, staleOrder, railway, docs, chatMode, superAdvice };
+      const billingConfig = providerMaps?.byCrew?.[w.slug] || null;
+      return { ...w, projectSlug, planeName: mappedCrew?.plane_name || '', nexusRepoUrl, attachedRepos, billingConfig, orderbook: ob, externalWaits, staleOrder, railway, docs, chatMode, superAdvice };
     }));
     workers.sort((a, b) => {
       const ra = workerUrgencyRank(a);
@@ -1598,8 +1612,8 @@ export async function handleProvisionWorker(request, env) {
   const crewType = workerFlavor === 'bare' ? 'utility' : 'roadwork';
 
   const billingMode = String(body.billingMode || 'interactive').trim().toLowerCase();
-  if (!['interactive', 'anthropic-api', 'openrouter'].includes(billingMode)) {
-    return jsonResponse({ ok: false, error: 'billingMode must be interactive, anthropic-api, or openrouter.' }, 400);
+  if (!['interactive', 'broker', 'anthropic-api', 'openrouter'].includes(billingMode)) {
+    return jsonResponse({ ok: false, error: 'billingMode must be interactive, broker, anthropic-api, or openrouter.' }, 400);
   }
 
   const apiKey = String(body.apiKey || '').trim();
@@ -1654,6 +1668,9 @@ export async function handleProvisionWorker(request, env) {
         planeName,
         nexusRepoUrl,
       });
+      if (billingMode === 'broker') {
+        await upsertCrewBillingConfig(env.DB, { crewSlug: slug, mode: 'broker' }).catch(() => {});
+      }
       if (Array.isArray(body.repoAttachments)) {
         for (const att of body.repoAttachments) {
           if (!att || typeof att !== 'object' || !att.repoId) continue;
@@ -1845,6 +1862,132 @@ async function syncCrewReposToContainer(
     results,
     revokedCount: Number(res.data?.revokedCount || revokeEntries.length),
   };
+}
+
+/**
+ * Push zero-secret Broker billing mode (`claude-sub` vs `broker`) to a Crew container's `/billing/sync`.
+ * Never transmits any upstream provider API key to the container.
+ */
+async function syncCrewBillingToContainer(env, crewSlug, mode) {
+  const domain = cleanDomain(env.CF_DOMAIN);
+  if (!domain || !env.MCP_BASE_SECRET) {
+    return { ok: false, skipped: true, error: 'CF_DOMAIN or MCP_BASE_SECRET not configured on Works.' };
+  }
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  const workerToken = await deriveWorkerToken(env.MCP_BASE_SECRET, cleanCrew);
+  const brokerBaseUrl = `https://cc-dispatch-works.${domain}/api/llm/${cleanCrew}`;
+  const res = await fetchJsonWithTimeout(
+    `https://${cleanCrew}.${domain}/billing/sync`,
+    {
+      'CF-Access-Client-Id': env.CF_ACCESS_CLIENT_ID || '',
+      'CF-Access-Client-Secret': env.CF_ACCESS_CLIENT_SECRET || '',
+      Authorization: `Bearer ${workerToken}`,
+      'Content-Type': 'application/json',
+    },
+    'POST',
+    JSON.stringify({ mode, brokerBaseUrl }),
+    15000
+  );
+  if (!res.ok) {
+    return { ok: false, offline: !res.status, status: res.status || 0, error: res.data?.error || 'Crew unreachable / offline' };
+  }
+  return { ok: true, mode, note: res.data?.note || '' };
+}
+
+/**
+ * Anthropic-compatible LLM Broker Proxy (`POST /api/llm/:crewSlug/*`).
+ * Authenticates the Crew with its deterministic per-crew Bearer/x-api-key token (ignoring CF Access),
+ * resolves the 3-tier route (opus/sonnet/haiku) from Crew override -> Project default, decrypts the
+ * Project's provider API key in memory, rewrites `body.model` if mapped, and streams the upstream response.
+ */
+async function handleCrewLlmBrokerProxy(request, env, crewSlug, subPath) {
+  if (!env.DB || !env.MCP_BASE_SECRET) {
+    return jsonResponse({ type: 'error', error: { type: 'api_error', message: 'LLM Broker is not configured on Works.' } }, 503);
+  }
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  const authHeader = request.headers.get('Authorization') || '';
+  const bearerTok = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+  const xApiKeyTok = (request.headers.get('x-api-key') || '').trim();
+  const presentedTok = bearerTok || xApiKeyTok;
+  const expectedTok = await deriveWorkerToken(env.MCP_BASE_SECRET, cleanCrew);
+  if (!presentedTok || !(await timingSafeEqualStr(presentedTok, expectedTok))) {
+    return jsonResponse({ type: 'error', error: { type: 'authentication_error', message: 'Invalid crew broker token.' } }, 401);
+  }
+
+  let rawBodyText = '';
+  let parsedBody = null;
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    rawBodyText = await request.text();
+    if (rawBodyText.trim()) {
+      try {
+        parsedBody = JSON.parse(rawBodyText);
+      } catch {
+        return jsonResponse({ type: 'error', error: { type: 'invalid_request_error', message: 'Invalid JSON request body.' } }, 400);
+      }
+    }
+  }
+
+  const requestedModel = String(parsedBody?.model || '').trim();
+  const route = await resolveCrewLlmRoute(env.DB, cleanCrew, requestedModel);
+  if (!route.ok) {
+    return jsonResponse({ type: 'error', error: { type: 'api_error', message: route.error || 'No API provider configured.' } }, route.status || 503);
+  }
+
+  const vaultSecret = resolveRepoVaultSecret(env);
+  let upstreamApiKey = '';
+  try {
+    upstreamApiKey = await decryptVaultToken(vaultSecret, route.provider._apiKeyEnc);
+  } catch {
+    return jsonResponse({ type: 'error', error: { type: 'api_error', message: 'Failed to decrypt project provider API key.' } }, 500);
+  }
+  if (!upstreamApiKey) {
+    return jsonResponse({ type: 'error', error: { type: 'api_error', message: 'Configured provider has an empty API key.' } }, 503);
+  }
+
+  let outgoingBody = rawBodyText;
+  if (parsedBody && typeof parsedBody === 'object' && route.upstreamModel && route.upstreamModel !== requestedModel) {
+    parsedBody.model = route.upstreamModel;
+    outgoingBody = JSON.stringify(parsedBody);
+  }
+
+  const cleanSubPath = subPath.startsWith('/') ? subPath : `/${subPath}`;
+  const upstreamUrl = `${route.provider.base_url.replace(/\/+$/, '')}${cleanSubPath}`;
+  const upstreamHeaders = new Headers();
+  for (const hName of ['content-type', 'accept', 'anthropic-version', 'anthropic-beta', 'anthropic-dangerous-direct-browser-access']) {
+    const val = request.headers.get(hName);
+    if (val) upstreamHeaders.set(hName, val);
+  }
+  if (!upstreamHeaders.has('content-type') && outgoingBody) {
+    upstreamHeaders.set('content-type', 'application/json');
+  }
+  if (!upstreamHeaders.has('anthropic-version')) {
+    upstreamHeaders.set('anthropic-version', '2023-06-01');
+  }
+  if (route.provider.auth_scheme === 'x-api-key') {
+    upstreamHeaders.set('x-api-key', upstreamApiKey);
+  } else {
+    upstreamHeaders.set('Authorization', `Bearer ${upstreamApiKey}`);
+  }
+
+  const upstreamRes = await fetch(upstreamUrl, {
+    method: request.method,
+    headers: upstreamHeaders,
+    body: (request.method === 'GET' || request.method === 'HEAD') ? undefined : outgoingBody,
+  });
+
+  const respHeaders = new Headers();
+  for (const hName of ['content-type', 'cache-control', 'request-id', 'anthropic-ratelimit-requests-remaining', 'anthropic-ratelimit-tokens-remaining', 'retry-after']) {
+    const val = upstreamRes.headers.get(hName);
+    if (val) respHeaders.set(hName, val);
+  }
+  respHeaders.set('x-cc-broker-provider', route.provider.provider_slug);
+  respHeaders.set('x-cc-broker-tier', route.tier);
+  respHeaders.set('x-cc-broker-model', route.upstreamModel || requestedModel);
+
+  return new Response(upstreamRes.body, {
+    status: upstreamRes.status,
+    headers: respHeaders,
+  });
 }
 
 function renderStandupImportHtml(env) {
@@ -4283,6 +4426,149 @@ function renderDashboardHtml(env) {
     </div>
   </div>
 
+  <!-- Project-Wide API Provider Vault & 3-Tier Fore Model Routing Modal -->
+  <div id="rp-providers-modal" class="modal-backdrop">
+    <div class="modal" style="max-width:780px;max-height:90vh;overflow-y:auto">
+      <div class="modal-head">
+        <h2 id="rpp-title">🔑 Project API Providers &amp; 3-Tier Fore Routing</h2>
+        <button type="button" data-close-modal="rp-providers-modal">✕</button>
+      </div>
+      <div style="font-size:12px;color:#8b949e;line-height:1.45">
+        Store optional project-wide Anthropic-compatible API keys (encrypted at rest with AES-256-GCM in D1). Crews in <strong>Project Broker</strong> mode never receive raw provider keys — Dispatch authenticates each Crew and routes Fore's <code>opus</code> / <code>sonnet</code> / <code>haiku</code> requests to the mapped provider &amp; model.
+      </div>
+      <div id="rpp-status" class="nw-status" role="status"></div>
+
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <strong style="font-size:12.5px;color:#f0f6fc">1. Configured Providers</strong>
+        <div id="rpp-list" style="display:flex;flex-direction:column;gap:6px"></div>
+      </div>
+
+      <form id="rpp-add-form" style="display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid #21262d">
+        <strong style="font-size:12.5px;color:#f0f6fc">2. Add / Update Provider Key</strong>
+        <div class="form-grid">
+          <div class="field">
+            <label for="rpp-preset">Provider Preset</label>
+            <select id="rpp-preset">
+              <option value="anthropic">Anthropic API (api.anthropic.com)</option>
+              <option value="openrouter">OpenRouter (openrouter.ai/api)</option>
+              <option value="cheaperinference">CheaperInference (api.cheaperinference.com)</option>
+              <option value="openscale">OpenScale (api.openscale.so)</option>
+              <option value="custom">Custom Anthropic-Compatible Endpoint</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="rpp-slug">Provider Slug</label>
+            <input id="rpp-slug" type="text" required pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="e.g. openrouter" autocomplete="off" />
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="rpp-base-url">Anthropic-Compatible Base URL (no /v1 suffix)</label>
+            <input id="rpp-base-url" type="url" required placeholder="https://openrouter.ai/api" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="rpp-auth-scheme">Auth Header Scheme</label>
+            <select id="rpp-auth-scheme">
+              <option value="bearer">Authorization: Bearer &lt;key&gt;</option>
+              <option value="x-api-key">x-api-key: &lt;key&gt; (Anthropic direct)</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="rpp-api-key">API Key (write-only, AES-256-GCM encrypted in D1 — leave blank to keep existing key when updating URL)</label>
+          <input id="rpp-api-key" type="password" placeholder="sk-ant-... / sk-or-... / ci_live_..." autocomplete="off" />
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="submit" id="rpp-add-submit" class="primary">💾 Save Provider</button>
+        </div>
+      </form>
+
+      <form id="rpp-routes-form" style="display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid #21262d">
+        <strong style="font-size:12.5px;color:#f0f6fc">3. Project 3-Tier Fore Routing Defaults (<code>/model opus</code> · <code>sonnet</code> · <code>haiku</code>)</strong>
+        <div style="font-size:11.5px;color:#8b949e">Leave Upstream Model ID blank to pass Fore's requested Claude model ID through unchanged.</div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="rpp-route-opus-prov">🧠 Opus Tier — Provider</label>
+            <select id="rpp-route-opus-prov"></select>
+          </div>
+          <div class="field">
+            <label for="rpp-route-opus-model">🧠 Opus Tier — Upstream Model ID (optional)</label>
+            <input id="rpp-route-opus-model" type="text" placeholder="e.g. anthropic/claude-opus-4-6" autocomplete="off" />
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="rpp-route-sonnet-prov">⚡ Sonnet Tier — Provider</label>
+            <select id="rpp-route-sonnet-prov"></select>
+          </div>
+          <div class="field">
+            <label for="rpp-route-sonnet-model">⚡ Sonnet Tier — Upstream Model ID (optional)</label>
+            <input id="rpp-route-sonnet-model" type="text" placeholder="e.g. anthropic/claude-sonnet-4-6" autocomplete="off" />
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="rpp-route-haiku-prov">💨 Haiku Tier — Provider</label>
+            <select id="rpp-route-haiku-prov"></select>
+          </div>
+          <div class="field">
+            <label for="rpp-route-haiku-model">💨 Haiku Tier — Upstream Model ID (optional)</label>
+            <input id="rpp-route-haiku-model" type="text" placeholder="e.g. anthropic/claude-haiku-4-5" autocomplete="off" />
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" data-close-modal="rp-providers-modal">Close</button>
+          <button type="submit" id="rpp-routes-submit" class="primary">💾 Save 3-Tier Routes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Crew-Level Billing & 3-Tier Override Modal -->
+  <div id="crew-billing-modal" class="modal-backdrop">
+    <div class="modal" style="max-width:660px;max-height:90vh;overflow-y:auto">
+      <div class="modal-head">
+        <h2 id="cb-title">💳 Crew Billing &amp; Fore Routing</h2>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button type="button" id="cb-open-proj-btn" style="padding:4px 10px;font-size:11.5px">🔑 Project API Keys</button>
+          <button type="button" data-close-modal="crew-billing-modal">✕</button>
+        </div>
+      </div>
+      <div id="cb-subtitle" style="font-size:12px;color:#8b949e;line-height:1.45">
+        Switch this Crew between <strong>Claude Sub (OAuth)</strong> and <strong>Project Broker (3-Tier Vault)</strong> with zero Railway restarts (run <code>/exit</code> + <strong>Resume Session</strong> to apply to a running session).
+      </div>
+      <div id="cb-status" class="nw-status" role="status"></div>
+      <form id="cb-form" style="display:flex;flex-direction:column;gap:10px">
+        <div class="field">
+          <label for="cb-mode">Billing Mode</label>
+          <select id="cb-mode">
+            <option value="claude-sub">🔑 Claude Sub (Interactive OAuth)</option>
+            <option value="broker">🔀 Project Broker (3-Tier Vault — zero raw keys on Crew)</option>
+          </select>
+        </div>
+        <div id="cb-overrides-wrap" style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:8px;background:#0d1117;border:1px solid #30363d">
+          <strong style="font-size:12px;color:#e6edf3">Optional Per-Crew Tier Overrides (leave blank to inherit Project defaults)</strong>
+          <div class="form-grid">
+            <div class="field"><label for="cb-opus-prov">🧠 Opus Provider</label><select id="cb-opus-prov"></select></div>
+            <div class="field"><label for="cb-opus-model">🧠 Opus Model Override</label><input id="cb-opus-model" type="text" placeholder="(inherit project)" autocomplete="off" /></div>
+          </div>
+          <div class="form-grid">
+            <div class="field"><label for="cb-sonnet-prov">⚡ Sonnet Provider</label><select id="cb-sonnet-prov"></select></div>
+            <div class="field"><label for="cb-sonnet-model">⚡ Sonnet Model Override</label><input id="cb-sonnet-model" type="text" placeholder="(inherit project)" autocomplete="off" /></div>
+          </div>
+          <div class="form-grid">
+            <div class="field"><label for="cb-haiku-prov">💨 Haiku Provider</label><select id="cb-haiku-prov"></select></div>
+            <div class="field"><label for="cb-haiku-model">💨 Haiku Model Override</label><input id="cb-haiku-model" type="text" placeholder="(inherit project)" autocomplete="off" /></div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" data-close-modal="crew-billing-modal">Close</button>
+          <button type="submit" id="cb-submit" class="primary">💾 Save &amp; Sync to Crew</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Works Guidebook Templates Modal -->
   <div id="guidebooks-modal" class="modal-backdrop">
     <div class="modal" style="max-width:680px">
@@ -4368,8 +4654,9 @@ function renderDashboardHtml(env) {
           <label for="nw-billing">Billing Mode</label>
           <select id="nw-billing" name="billingMode">
             <option value="interactive" selected>🔑 Claude Sub (Interactive OAuth)</option>
-            <option value="anthropic-api">💳 Anthropic API Key</option>
-            <option value="openrouter">🔀 OpenRouter</option>
+            <option value="broker">🔀 Project Broker (3-Tier Vault — zero raw keys on Crew)</option>
+            <option value="anthropic-api">💳 Anthropic API Key (direct)</option>
+            <option value="openrouter">🔀 OpenRouter (direct)</option>
           </select>
         </div>
         <div id="nw-preview" class="nw-preview">Railway: cc-&lt;slug&gt; (Roadwork) · URL: https://&lt;slug&gt;.${escapeHtml(domain)}/terminal</div>
@@ -5160,7 +5447,9 @@ function renderDashboardHtml(env) {
         const acctTier = String(acct.tier || '').trim();
         let billingBadgeHtml = '';
         if (w.fullStatusAvailable) {
-          if (bil.mode === 'openrouter') {
+          if (bil.mode === 'broker') {
+            billingBadgeHtml = '<span class="badge purple" data-tip="Billing: Project Broker (3-Tier Vault via Dispatch — zero raw API keys on Crew). Click 💳 Billing to edit.">🔀 Broker (3-Tier)' + esc(costStr) + '</span>';
+          } else if (bil.mode === 'openrouter') {
             billingBadgeHtml = '<span class="badge purple" data-tip="Billing: Pay-as-you-go via OpenRouter (' + esc(bil.providerHost || 'openrouter.ai') + (bil.defaultModel ? ' · ' + bil.defaultModel : '') + '). Consumer OAuth is parked.">🔀 ' + esc(acctLabel || 'OpenRouter') + esc(costStr) + '</span>';
           } else if (bil.mode === 'anthropic-api' || bil.mode === 'custom-api') {
             billingBadgeHtml = '<span class="badge warn" data-tip="Billing: Pay-as-you-go API (' + esc(bil.providerHost || 'api.anthropic.com') + '). Consumer OAuth is parked.">💳 ' + esc(acctLabel || (bil.mode === 'anthropic-api' ? 'Anthropic API' : (bil.providerHost || 'Custom API'))) + esc(costStr) + '</span>';
@@ -5627,6 +5916,7 @@ function renderDashboardHtml(env) {
               '<div class="actions-row">' +
                 (w.urls.secrets ? '<a class="btn" href="' + esc(w.urls.secrets) + '" target="_blank" rel="noopener noreferrer" data-tip="Open password-masked /tooling-secrets form (dev/CLI tooling keys only; zero restart).">🔑 Secrets</a>' : '') +
                 (w.projectSlug ? '<button type="button" data-crew-repos="' + esc(w.slug) + '" data-crew-project="' + esc(w.projectSlug) + '" data-tip="Assign Target (R/W) or Reference (RO) repos from ' + esc(w.projectSlug) + ' to ' + esc(w.slug) + '.">📦 Repos</button>' : '') +
+                (w.projectSlug ? '<button type="button" data-crew-billing="' + esc(w.slug) + '" data-crew-project="' + esc(w.projectSlug) + '" data-tip="Switch ' + esc(w.slug) + ' between Claude Sub (OAuth) and Project Broker (3-Tier Vault) or set per-tier overrides.">💳 Billing</button>' : '') +
                 (attachedRepos.length > 0 ? '<button type="button" data-sync-crew-repos="' + esc(w.slug) + '" data-tip="Push encrypted repo FGTs, configure URL-scoped git auth, and auto-clone missing repos into /workspace/<repo> on ' + esc(w.slug) + '.">🔄 Sync Repos</button>' : '') +
                 prioSelectHtml +
               '</div>' +
@@ -5818,6 +6108,7 @@ function renderDashboardHtml(env) {
                 + '<div class="rp-docs">' + statusBadge + combinedRpDocsHtml + '</div>'
               + '</div>'
               + '<div class="rp-actions">'
+                + '<button type="button" data-rp-providers="' + esc(rp.slug) + '" data-tip="Manage project-wide API provider keys (Anthropic, OpenRouter, CheaperInference, OpenScale) & 3-tier Fore routing on ' + esc(rp.slug) + '.">🔑 API Keys' + ((Array.isArray(rp.apiProviders) && rp.apiProviders.filter((p) => p.hasApiKey).length > 0) ? (' (' + rp.apiProviders.filter((p) => p.hasApiKey).length + ')') : '') + '</button>'
                 + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Chats" data-tip="Open live chats for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Chats</a>'
                 + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
                 + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Revise this Road Project brief / docs via Voice Stand-Up.">✏️ Brief</button>'
@@ -6024,6 +6315,18 @@ function renderDashboardHtml(env) {
       const rpReposBtn = e.target.closest('button[data-rp-repos]');
       if (rpReposBtn) {
         openRpReposModal(rpReposBtn.dataset.rpRepos, rpReposBtn.dataset.rpReposMode || '');
+        return;
+      }
+
+      const rpProvidersBtn = e.target.closest('button[data-rp-providers]');
+      if (rpProvidersBtn) {
+        openRpProvidersModal(rpProvidersBtn.dataset.rpProviders);
+        return;
+      }
+
+      const crewBillingBtn = e.target.closest('button[data-crew-billing]');
+      if (crewBillingBtn) {
+        openCrewBillingModal(crewBillingBtn.dataset.crewBilling, crewBillingBtn.dataset.crewProject || '');
         return;
       }
 
@@ -8460,6 +8763,298 @@ function renderDashboardHtml(env) {
       });
     }
 
+    // Project-Wide API Providers & 3-Tier Fore Routing Modal
+    const rpProvidersModal = document.getElementById('rp-providers-modal');
+    const rppTitle = document.getElementById('rpp-title');
+    const rppStatus = document.getElementById('rpp-status');
+    const rppList = document.getElementById('rpp-list');
+    const rppAddForm = document.getElementById('rpp-add-form');
+    const rppPreset = document.getElementById('rpp-preset');
+    const rppSlug = document.getElementById('rpp-slug');
+    const rppBaseUrl = document.getElementById('rpp-base-url');
+    const rppAuthScheme = document.getElementById('rpp-auth-scheme');
+    const rppApiKey = document.getElementById('rpp-api-key');
+    const rppAddSubmit = document.getElementById('rpp-add-submit');
+    const rppRoutesForm = document.getElementById('rpp-routes-form');
+    const rppRoutesSubmit = document.getElementById('rpp-routes-submit');
+    const RPP_PRESET_DEFAULTS = {
+      anthropic: { slug: 'anthropic', baseUrl: 'https://api.anthropic.com', authScheme: 'x-api-key' },
+      openrouter: { slug: 'openrouter', baseUrl: 'https://openrouter.ai/api', authScheme: 'bearer' },
+      cheaperinference: { slug: 'cheaperinference', baseUrl: 'https://api.cheaperinference.com', authScheme: 'bearer' },
+      openscale: { slug: 'openscale', baseUrl: 'https://api.openscale.so', authScheme: 'bearer' },
+      custom: { slug: '', baseUrl: '', authScheme: 'bearer' },
+    };
+    let activeProvidersProjectSlug = '';
+    let activeProvidersCache = [];
+
+    function setRppStatus(kind, msg) {
+      if (!rppStatus) return;
+      rppStatus.className = 'nw-status' + (kind ? (' ' + kind) : '');
+      rppStatus.textContent = msg || '';
+    }
+    function applyRppPreset(key) {
+      const p = RPP_PRESET_DEFAULTS[key] || RPP_PRESET_DEFAULTS.custom;
+      if (rppSlug) rppSlug.value = p.slug;
+      if (rppBaseUrl) rppBaseUrl.value = p.baseUrl;
+      if (rppAuthScheme) rppAuthScheme.value = p.authScheme;
+    }
+    if (rppPreset) {
+      rppPreset.addEventListener('change', () => applyRppPreset(rppPreset.value));
+    }
+    function populateProviderSelect(sel, providers, selectedVal, emptyLabel) {
+      if (!sel) return;
+      const opts = ['<option value="">' + esc(emptyLabel) + '</option>'];
+      for (const p of providers) {
+        if (!p.enabled || !p.hasApiKey) continue;
+        opts.push('<option value="' + esc(p.provider_slug) + '"' + (p.provider_slug === selectedVal ? ' selected' : '') + '>' + esc(p.display_name || p.provider_slug) + ' (' + esc(p.provider_slug) + ')</option>');
+      }
+      sel.innerHTML = opts.join('');
+    }
+    function renderRpProvidersList(providers, routes) {
+      if (!rppList) return;
+      if (!providers.length) {
+        rppList.innerHTML = '<div style="padding:10px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px">No API providers configured on <strong>' + esc(activeProvidersProjectSlug) + '</strong> yet. Add one below (Anthropic, OpenRouter, CheaperInference, OpenScale, or custom).</div>';
+      } else {
+        rppList.innerHTML = providers.map((p) => {
+          return '<div style="padding:8px 10px;border-radius:8px;background:#0d1117;border:1px solid #30363d;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
+            + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'
+              + '<strong style="color:#f0f6fc;font-size:12.5px">' + esc(p.display_name || p.provider_slug) + '</strong>'
+              + '<code style="font-size:11px;color:#8b949e">' + esc(p.base_url) + '</code>'
+              + '<span class="badge ' + (p.hasApiKey ? 'ok' : 'warn') + '" style="font-size:10.5px">' + (p.hasApiKey ? '🔑 Key set' : '⚠ No key') + '</span>'
+              + '<span class="pill" style="font-size:10.5px">' + esc(p.auth_scheme) + '</span>'
+            + '</div>'
+            + '<div style="display:flex;gap:6px">'
+              + '<button type="button" data-rpp-edit="' + esc(p.provider_slug) + '" style="padding:3px 8px;font-size:11px">Edit</button>'
+              + '<button type="button" class="danger" data-rpp-del="' + esc(p.provider_slug) + '" style="padding:3px 8px;font-size:11px">Remove</button>'
+            + '</div>'
+          + '</div>';
+        }).join('');
+      }
+      const r = routes || {};
+      populateProviderSelect(document.getElementById('rpp-route-opus-prov'), providers, r.opus?.provider_slug || '', '— auto / fallback —');
+      populateProviderSelect(document.getElementById('rpp-route-sonnet-prov'), providers, r.sonnet?.provider_slug || '', '— auto / fallback —');
+      populateProviderSelect(document.getElementById('rpp-route-haiku-prov'), providers, r.haiku?.provider_slug || '', '— auto / fallback —');
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+      setVal('rpp-route-opus-model', r.opus?.model_id || '');
+      setVal('rpp-route-sonnet-model', r.sonnet?.model_id || '');
+      setVal('rpp-route-haiku-model', r.haiku?.model_id || '');
+    }
+    async function loadRpProviders(slug) {
+      const res = await fetch('/api/projects/' + encodeURIComponent(slug) + '/providers', { headers: { 'X-Requested-With': 'fetch' } });
+      const data = await res.json().catch(() => ({ ok: false }));
+      if (!res.ok || !data.ok) {
+        setRppStatus('err', data.error || 'Failed to load providers');
+        return;
+      }
+      activeProvidersCache = Array.isArray(data.providers) ? data.providers : [];
+      renderRpProvidersList(activeProvidersCache, data.routes || {});
+    }
+    async function openRpProvidersModal(slug) {
+      if (!rpProvidersModal) return;
+      activeProvidersProjectSlug = slug;
+      if (rppTitle) rppTitle.textContent = '🔑 Project API Providers & 3-Tier Fore Routing — ' + slug;
+      setRppStatus('', '');
+      if (rppAddForm) rppAddForm.reset();
+      if (rppPreset) rppPreset.value = 'anthropic';
+      applyRppPreset('anthropic');
+      if (rppList) rppList.innerHTML = '<div style="color:#8b949e;font-size:12px">Loading providers...</div>';
+      rpProvidersModal.classList.add('open');
+      await loadRpProviders(slug);
+    }
+    if (rpProvidersModal) {
+      rpProvidersModal.addEventListener('click', (e) => { if (e.target === rpProvidersModal) rpProvidersModal.classList.remove('open'); });
+    }
+    if (rppList) {
+      rppList.addEventListener('click', async (e) => {
+        const editBtn = e.target.closest('button[data-rpp-edit]');
+        if (editBtn) {
+          const p = activeProvidersCache.find((x) => x.provider_slug === editBtn.dataset.rppEdit);
+          if (p) {
+            if (rppPreset) rppPreset.value = RPP_PRESET_DEFAULTS[p.provider_slug] ? p.provider_slug : 'custom';
+            if (rppSlug) rppSlug.value = p.provider_slug;
+            if (rppBaseUrl) rppBaseUrl.value = p.base_url;
+            if (rppAuthScheme) rppAuthScheme.value = p.auth_scheme || 'bearer';
+            if (rppApiKey) { rppApiKey.value = ''; rppApiKey.focus(); }
+          }
+          return;
+        }
+        const delBtn = e.target.closest('button[data-rpp-del]');
+        if (delBtn && activeProvidersProjectSlug) {
+          const pSlug = delBtn.dataset.rppDel;
+          if (!confirm('Remove provider "' + pSlug + '" from ' + activeProvidersProjectSlug + '?')) return;
+          const res = await fetch('/api/projects/' + encodeURIComponent(activeProvidersProjectSlug) + '/providers/' + encodeURIComponent(pSlug), {
+            method: 'DELETE',
+            headers: { 'X-Requested-With': 'fetch' },
+          });
+          if (res.ok) {
+            setRppStatus('ok', '✓ Removed provider ' + pSlug + '.');
+            await loadRpProviders(activeProvidersProjectSlug);
+            await loadFleet(true);
+          }
+        }
+      });
+    }
+    if (rppAddForm) {
+      rppAddForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!activeProvidersProjectSlug) return;
+        if (rppAddSubmit) rppAddSubmit.disabled = true;
+        setRppStatus('info', 'Encrypting & saving provider...');
+        try {
+          const res = await fetch('/api/projects/' + encodeURIComponent(activeProvidersProjectSlug) + '/providers', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({
+              providerSlug: (rppSlug?.value || '').trim().toLowerCase(),
+              baseUrl: (rppBaseUrl?.value || '').trim(),
+              authScheme: rppAuthScheme?.value || 'bearer',
+              apiKey: (rppApiKey?.value || '').trim(),
+              enabled: true,
+            }),
+          });
+          const data = await res.json().catch(() => ({ ok: false }));
+          if (!res.ok || !data.ok) {
+            setRppStatus('err', data.error || 'Failed to save provider');
+            return;
+          }
+          if (rppApiKey) rppApiKey.value = '';
+          setRppStatus('ok', '✓ Saved provider ' + (data.provider?.provider_slug || '') + ' (encrypted in D1).');
+          await loadRpProviders(activeProvidersProjectSlug);
+          await loadFleet(true);
+        } finally {
+          if (rppAddSubmit) rppAddSubmit.disabled = false;
+        }
+      });
+    }
+    if (rppRoutesForm) {
+      rppRoutesForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!activeProvidersProjectSlug) return;
+        if (rppRoutesSubmit) rppRoutesSubmit.disabled = true;
+        setRppStatus('info', 'Saving 3-tier Fore routing defaults...');
+        try {
+          const val = (id) => (document.getElementById(id)?.value || '').trim();
+          const res = await fetch('/api/projects/' + encodeURIComponent(activeProvidersProjectSlug) + '/model-routes', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({
+              routes: {
+                opus: { provider_slug: val('rpp-route-opus-prov'), model_id: val('rpp-route-opus-model') },
+                sonnet: { provider_slug: val('rpp-route-sonnet-prov'), model_id: val('rpp-route-sonnet-model') },
+                haiku: { provider_slug: val('rpp-route-haiku-prov'), model_id: val('rpp-route-haiku-model') },
+              },
+            }),
+          });
+          const data = await res.json().catch(() => ({ ok: false }));
+          if (!res.ok || !data.ok) {
+            setRppStatus('err', data.error || 'Failed to save routes');
+            return;
+          }
+          setRppStatus('ok', '✓ Saved 3-tier Fore routing defaults for ' + activeProvidersProjectSlug + '.');
+          await loadFleet(true);
+        } finally {
+          if (rppRoutesSubmit) rppRoutesSubmit.disabled = false;
+        }
+      });
+    }
+
+    // Crew-Level Billing & 3-Tier Override Modal
+    const crewBillingModal = document.getElementById('crew-billing-modal');
+    const cbTitle = document.getElementById('cb-title');
+    const cbStatus = document.getElementById('cb-status');
+    const cbForm = document.getElementById('cb-form');
+    const cbMode = document.getElementById('cb-mode');
+    const cbOverridesWrap = document.getElementById('cb-overrides-wrap');
+    const cbSubmit = document.getElementById('cb-submit');
+    const cbOpenProjBtn = document.getElementById('cb-open-proj-btn');
+    let activeBillingCrewSlug = '';
+    let activeBillingProjectSlug = '';
+
+    function setCbStatus(kind, msg) {
+      if (!cbStatus) return;
+      cbStatus.className = 'nw-status' + (kind ? (' ' + kind) : '');
+      cbStatus.textContent = msg || '';
+    }
+    function syncCbOverridesVis() {
+      if (cbOverridesWrap && cbMode) {
+        cbOverridesWrap.style.display = cbMode.value === 'broker' ? 'flex' : 'none';
+      }
+    }
+    if (cbMode) cbMode.addEventListener('change', syncCbOverridesVis);
+    if (cbOpenProjBtn) {
+      cbOpenProjBtn.addEventListener('click', () => {
+        if (crewBillingModal) crewBillingModal.classList.remove('open');
+        if (activeBillingProjectSlug) openRpProvidersModal(activeBillingProjectSlug);
+      });
+    }
+    if (crewBillingModal) {
+      crewBillingModal.addEventListener('click', (e) => { if (e.target === crewBillingModal) crewBillingModal.classList.remove('open'); });
+    }
+    async function openCrewBillingModal(crewSlug, projectSlug) {
+      if (!crewBillingModal) return;
+      activeBillingCrewSlug = crewSlug;
+      activeBillingProjectSlug = projectSlug;
+      if (cbTitle) cbTitle.textContent = '💳 Crew Billing — ' + crewSlug;
+      setCbStatus('info', 'Loading billing configuration...');
+      crewBillingModal.classList.add('open');
+      const res = await fetch('/api/crews/' + encodeURIComponent(crewSlug) + '/billing', { headers: { 'X-Requested-With': 'fetch' } });
+      const data = await res.json().catch(() => ({ ok: false }));
+      if (!res.ok || !data.ok) {
+        setCbStatus('err', data.error || 'Failed to load crew billing');
+        return;
+      }
+      setCbStatus('', '');
+      const cfg = data.config || {};
+      const providers = Array.isArray(data.projectProviders) ? data.projectProviders : [];
+      if (cbMode) cbMode.value = cfg.mode === 'broker' ? 'broker' : 'claude-sub';
+      populateProviderSelect(document.getElementById('cb-opus-prov'), providers, cfg.opus_provider || '', '— inherit project —');
+      populateProviderSelect(document.getElementById('cb-sonnet-prov'), providers, cfg.sonnet_provider || '', '— inherit project —');
+      populateProviderSelect(document.getElementById('cb-haiku-prov'), providers, cfg.haiku_provider || '', '— inherit project —');
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+      setVal('cb-opus-model', cfg.opus_model || '');
+      setVal('cb-sonnet-model', cfg.sonnet_model || '');
+      setVal('cb-haiku-model', cfg.haiku_model || '');
+      syncCbOverridesVis();
+    }
+    if (cbForm) {
+      cbForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!activeBillingCrewSlug) return;
+        if (cbSubmit) cbSubmit.disabled = true;
+        setCbStatus('info', 'Saving billing config & syncing to ' + activeBillingCrewSlug + '...');
+        try {
+          const val = (id) => (document.getElementById(id)?.value || '').trim();
+          const res = await fetch('/api/crews/' + encodeURIComponent(activeBillingCrewSlug) + '/billing', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({
+              mode: cbMode?.value || 'claude-sub',
+              opus_provider: val('cb-opus-prov'),
+              opus_model: val('cb-opus-model'),
+              sonnet_provider: val('cb-sonnet-prov'),
+              sonnet_model: val('cb-sonnet-model'),
+              haiku_provider: val('cb-haiku-prov'),
+              haiku_model: val('cb-haiku-model'),
+              syncNow: true,
+            }),
+          });
+          const data = await res.json().catch(() => ({ ok: false }));
+          if (!res.ok || !data.ok) {
+            setCbStatus('err', data.error || 'Failed to save crew billing');
+            return;
+          }
+          if (data.sync && data.sync.ok) {
+            setCbStatus('ok', '✓ Synced ' + (data.config?.mode || '') + ' mode to ' + activeBillingCrewSlug + '. Run /exit + Resume Session to apply to an active Claude session.');
+          } else {
+            setCbStatus('info', 'Saved in D1 (Crew offline or not yet updated: ' + (data.sync?.error || 'pending') + ').');
+          }
+          await loadFleet(true);
+        } finally {
+          if (cbSubmit) cbSubmit.disabled = false;
+        }
+      });
+    }
+
     const monitorModalEl = document.getElementById('monitor-modal');
     const monitorModalTitleEl = document.getElementById('monitor-modal-title');
     const monitorModalTabLinkEl = document.getElementById('monitor-modal-tab-link');
@@ -8645,6 +9240,14 @@ export default {
         const status = err && typeof err.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 400;
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
       }
+    }
+
+    // Bearer-only Anthropic-compatible LLM Broker Proxy for Crews (/api/llm/:crewSlug/*).
+    // Safe behind a path-scoped Cloudflare Access Bypass on /api/llm/* — ignores CF Access headers
+    // and strictly requires the Crew's deterministic per-crew MCP_BEARER_TOKEN.
+    const llmProxyMatch = url.pathname.match(/^\/api\/llm\/([a-z0-9][a-z0-9-]{0,62})(\/.*)$/);
+    if (llmProxyMatch) {
+      return handleCrewLlmBrokerProxy(request, env, llmProxyMatch[1], llmProxyMatch[2] + (url.search || ''));
     }
 
     // Public-facing Bearer-token-only Guidebook Templates Store for Roadwork Crews.
@@ -9323,6 +9926,116 @@ export default {
         autoClone: false,
       });
       return jsonResponse({ ok: true, removed, revokeSync });
+    }
+
+    // Project-Wide Anthropic-Compatible API Provider Vault + 3-Tier Fore Routing
+    const projectProvidersMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/providers$/);
+    if (projectProvidersMatch && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const projectSlug = projectProvidersMatch[1];
+      const [providers, routes] = await Promise.all([
+        listProjectApiProviders(env.DB, projectSlug),
+        getProjectModelRoutes(env.DB, projectSlug),
+      ]);
+      return jsonResponse({
+        ok: true,
+        project_slug: projectSlug,
+        vaultReady: Boolean(resolveRepoVaultSecret(env)),
+        presets: PROVIDER_PRESETS,
+        providers,
+        routes,
+      });
+    }
+
+    if (projectProvidersMatch && request.method === 'POST') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const projectSlug = projectProvidersMatch[1];
+        const body = await parseJsonRequest(request);
+        const provider = await upsertProjectApiProvider(env.DB, resolveRepoVaultSecret(env), {
+          projectSlug,
+          providerSlug: body.providerSlug || body.provider_slug,
+          displayName: body.displayName || body.display_name || '',
+          baseUrl: body.baseUrl || body.base_url || '',
+          authScheme: body.authScheme || body.auth_scheme || '',
+          apiKey: body.apiKey || body.api_key || '',
+          clearApiKey: body.clearApiKey === true,
+          enabled: body.enabled !== false,
+        });
+        return jsonResponse({ ok: true, provider });
+      } catch (err) {
+        const status = err && typeof err.status === 'number' ? err.status : 400;
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
+      }
+    }
+
+    const projectProviderItemMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/providers\/([a-z0-9][a-z0-9-]{0,62})$/);
+    if (projectProviderItemMatch && request.method === 'DELETE') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      await deleteProjectApiProvider(env.DB, projectProviderItemMatch[1], projectProviderItemMatch[2]);
+      return jsonResponse({ ok: true });
+    }
+
+    const projectRoutesMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/model-routes$/);
+    if (projectRoutesMatch && (request.method === 'PUT' || request.method === 'POST')) {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const routes = await upsertProjectModelRoutes(env.DB, projectRoutesMatch[1], body.routes || body);
+        return jsonResponse({ ok: true, project_slug: projectRoutesMatch[1], routes });
+      } catch (err) {
+        const status = err && typeof err.status === 'number' ? err.status : 400;
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
+      }
+    }
+
+    const crewBillingMatch = url.pathname.match(/^\/api\/crews\/([a-z0-9][a-z0-9-]{0,62})\/billing$/);
+    if (crewBillingMatch && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const crewSlug = crewBillingMatch[1];
+      const crewMap = await getCrewProjectMap(env.DB);
+      const projectSlug = crewMap?.[crewSlug]?.project_slug || '';
+      const [config, projectProviders, projectRoutes] = await Promise.all([
+        getCrewBillingConfig(env.DB, crewSlug),
+        projectSlug ? listProjectApiProviders(env.DB, projectSlug) : Promise.resolve([]),
+        projectSlug ? getProjectModelRoutes(env.DB, projectSlug) : Promise.resolve({ opus: { provider_slug: '', model_id: '' }, sonnet: { provider_slug: '', model_id: '' }, haiku: { provider_slug: '', model_id: '' } }),
+      ]);
+      return jsonResponse({ ok: true, crew_slug: crewSlug, project_slug: projectSlug, config, projectProviders, projectRoutes });
+    }
+
+    if (crewBillingMatch && request.method === 'POST') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const crewSlug = crewBillingMatch[1];
+        const body = await parseJsonRequest(request);
+        const config = await upsertCrewBillingConfig(env.DB, {
+          crewSlug,
+          mode: body.mode || 'claude-sub',
+          opusProvider: body.opus_provider ?? body.opusProvider ?? '',
+          opusModel: body.opus_model ?? body.opusModel ?? '',
+          sonnetProvider: body.sonnet_provider ?? body.sonnetProvider ?? '',
+          sonnetModel: body.sonnet_model ?? body.sonnetModel ?? '',
+          haikuProvider: body.haiku_provider ?? body.haikuProvider ?? '',
+          haikuModel: body.haiku_model ?? body.haikuModel ?? '',
+        });
+        const sync = body.syncNow !== false ? await syncCrewBillingToContainer(env, crewSlug, config.mode) : null;
+        return jsonResponse({ ok: true, config, sync });
+      } catch (err) {
+        const status = err && typeof err.status === 'number' ? err.status : 400;
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
+      }
     }
 
     const crewAssignMatch = url.pathname.match(/^\/api\/crews\/([a-z0-9][a-z0-9-]{0,62})\/assign-project$/);

@@ -6780,4 +6780,183 @@ try {
 NODE_EOF
 echo "Claude autoMode.environment sync tests passed!"
 
+# 48. Project-Wide API Provider Vault + 3-Tier Fore LLM Broker Proxy (Option A)
+echo "48. Testing Project API Provider Vault, 3-Tier Fore Routing, & LLM Broker Proxy (/api/llm/:slug/*)..."
+node --no-warnings --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const { default: worker, deriveWorkerToken } = await import('./templates/fleet-dashboard/worker.mjs');
+const obMod = await import('./templates/fleet-dashboard/orderbook.mjs');
+const { detectWorkerBilling } = await import('./templates/railway-worker/orchestration-control.mjs');
+
+const sqlite = new DatabaseSync(':memory:');
+sqlite.exec(fs.readFileSync('./templates/fleet-dashboard/schema.sql', 'utf8'));
+const db = {
+  prepare(sql) {
+    let bound = [];
+    const stmt = {
+      bind(...args) { bound = args; return stmt; },
+      async first() { return sqlite.prepare(sql).get(...bound) ?? null; },
+      async all() { return { results: sqlite.prepare(sql).all(...bound) }; },
+      async run() {
+        const info = sqlite.prepare(sql).run(...bound);
+        return { success: true, meta: { changes: Number(info.changes || 0) } };
+      },
+    };
+    return stmt;
+  },
+};
+
+const env = {
+  DB: db,
+  CF_DOMAIN: 'mytunnels.fyi',
+  ORG_NAME: '2ndcortex-labs',
+  MCP_BASE_SECRET: 'test-broker-base-secret-48',
+};
+
+await obMod.upsertRoadProject(db, { slug: 'proj-broker', name: 'Broker Proj', status: 'active' });
+await obMod.assignCrewToRoadProject(db, { crewSlug: 'crew-alpha', projectSlug: 'proj-broker', crewType: 'roadwork' });
+
+// 1. Add 3 providers via Admin API
+const addProv = async (payload) => {
+  const r = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/proj-broker/providers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Cf-Access-Jwt-Assertion': 'fake', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify(payload),
+  }), env);
+  assert.equal(r.status, 200);
+  return r.json();
+};
+
+const pAnt = await addProv({ providerSlug: 'anthropic', baseUrl: 'https://api.anthropic.com', authScheme: 'x-api-key', apiKey: 'sk-ant-secret-111' });
+const pCi = await addProv({ providerSlug: 'cheaperinference', baseUrl: 'https://api.cheaperinference.com', authScheme: 'bearer', apiKey: 'ci_live_secret_222' });
+const pOr = await addProv({ providerSlug: 'openrouter', baseUrl: 'https://openrouter.ai/api', authScheme: 'bearer', apiKey: 'sk-or-secret-333' });
+assert.equal(pAnt.provider.hasApiKey, true);
+assert.equal(pCi.provider.hasApiKey, true);
+assert.equal(pOr.provider.hasApiKey, true);
+
+// Verify raw keys are encrypted in SQLite and never leaked in GET
+const rawDbRows = sqlite.prepare('SELECT api_key_enc FROM project_api_providers').all();
+for (const row of rawDbRows) {
+  assert.ok(!row.api_key_enc.includes('sk-ant-secret-111') && !row.api_key_enc.includes('ci_live_secret_222') && !row.api_key_enc.includes('sk-or-secret-333'));
+}
+const listRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/proj-broker/providers', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'fake' },
+}), env);
+const listText = await listRes.text();
+assert.ok(!listText.includes('sk-ant-secret-111') && !listText.includes('ci_live_secret_222'));
+
+// 2. Configure 3-tier project defaults (opus -> anthropic, sonnet -> cheaperinference, haiku -> openrouter)
+const routeRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/proj-broker/model-routes', {
+  method: 'PUT',
+  headers: { 'Content-Type': 'application/json', 'Cf-Access-Jwt-Assertion': 'fake', 'X-Requested-With': 'fetch' },
+  body: JSON.stringify({
+    routes: {
+      opus: { provider_slug: 'anthropic', model_id: 'claude-opus-4-6' },
+      sonnet: { provider_slug: 'cheaperinference', model_id: 'ci-sonnet-4-6' },
+      haiku: { provider_slug: 'openrouter', model_id: 'anthropic/claude-haiku-4-5' },
+    },
+  }),
+}), env);
+assert.equal(routeRes.status, 200);
+
+// 3. Test Broker Proxy auth + 3-tier routing + key injection + model rewrite
+const crewTok = await deriveWorkerToken(env.MCP_BASE_SECRET, 'crew-alpha');
+
+// Unauthorized rejected
+const unauthRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/llm/crew-alpha/v1/messages', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', Authorization: 'Bearer wrong-token' },
+  body: JSON.stringify({ model: 'claude-sonnet-4-6', messages: [] }),
+}), env);
+assert.equal(unauthRes.status, 401);
+
+const captured = [];
+const origFetch48 = globalThis.fetch;
+globalThis.fetch = async (url, init) => {
+  const hdrs = {};
+  for (const [k, v] of new Headers(init?.headers).entries()) hdrs[k.toLowerCase()] = v;
+  captured.push({ url: String(url), headers: hdrs, body: init?.body ? JSON.parse(String(init.body)) : null });
+  return new Response(JSON.stringify({ id: 'msg_1', type: 'message', content: [] }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+};
+try {
+  // Opus -> Anthropic (x-api-key)
+  const rOpus = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/llm/crew-alpha/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${crewTok}` },
+    body: JSON.stringify({ model: 'claude-opus-4-6', messages: [{ role: 'user', content: 'hi' }] }),
+  }), env);
+  assert.equal(rOpus.status, 200);
+  assert.equal(rOpus.headers.get('x-cc-broker-provider'), 'anthropic');
+  assert.equal(rOpus.headers.get('x-cc-broker-tier'), 'opus');
+  assert.equal(captured[0].url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(captured[0].headers['x-api-key'], 'sk-ant-secret-111');
+  assert.equal(captured[0].body.model, 'claude-opus-4-6');
+
+  // Sonnet -> CheaperInference (Bearer + model rewrite)
+  const rSonnet = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/llm/crew-alpha/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${crewTok}` },
+    body: JSON.stringify({ model: 'claude-sonnet-4-6', messages: [{ role: 'user', content: 'hi' }] }),
+  }), env);
+  assert.equal(rSonnet.status, 200);
+  assert.equal(rSonnet.headers.get('x-cc-broker-provider'), 'cheaperinference');
+  assert.equal(rSonnet.headers.get('x-cc-broker-tier'), 'sonnet');
+  assert.equal(captured[1].url, 'https://api.cheaperinference.com/v1/messages');
+  assert.equal(captured[1].headers['authorization'], 'Bearer ci_live_secret_222');
+  assert.equal(captured[1].body.model, 'ci-sonnet-4-6');
+
+  // Haiku -> OpenRouter (Bearer + model rewrite)
+  const rHaiku = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/llm/crew-alpha/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${crewTok}` },
+    body: JSON.stringify({ model: 'claude-haiku-4-5', messages: [{ role: 'user', content: 'hi' }] }),
+  }), env);
+  assert.equal(rHaiku.status, 200);
+  assert.equal(rHaiku.headers.get('x-cc-broker-provider'), 'openrouter');
+  assert.equal(captured[2].url, 'https://openrouter.ai/api/v1/messages');
+  assert.equal(captured[2].headers['authorization'], 'Bearer sk-or-secret-333');
+  assert.equal(captured[2].body.model, 'anthropic/claude-haiku-4-5');
+} finally {
+  globalThis.fetch = origFetch48;
+}
+
+// 4. Container detectWorkerBilling recognizes billing-broker.env as mode === 'broker'
+const tmp48 = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-broker-env-'));
+try {
+  const claudeDir = path.join(tmp48, 'claude');
+  fs.mkdirSync(claudeDir, { recursive: true });
+  fs.writeFileSync(path.join(tmp48, 'billing-broker.env'), [
+    "export CC_BILLING_MODE='broker'",
+    "export ANTHROPIC_BASE_URL='https://cc-dispatch-works.mytunnels.fyi/api/llm/crew-alpha'",
+    "export ANTHROPIC_AUTH_TOKEN='tok123'",
+    "export ANTHROPIC_API_KEY=''",
+  ].join('\n'));
+  const bil = detectWorkerBilling({ XDG_CONFIG_HOME: tmp48 }, claudeDir);
+  assert.equal(bil.mode, 'broker');
+  assert.equal(bil.isApiBilled, true);
+} finally {
+  fs.rmSync(tmp48, { recursive: true, force: true });
+}
+
+// 5. Dashboard HTML includes modals, buttons, and valid JS
+const dRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'fake' },
+}), env);
+const dHtml = await dRes.text();
+assert.ok(dHtml.includes('id="rp-providers-modal"') && dHtml.includes('id="crew-billing-modal"'));
+assert.ok(dHtml.includes('value="broker"') && dHtml.includes('🔑 API Keys') && dHtml.includes('💳 Billing'));
+const dScript = dHtml.match(/<script>([\s\S]*?)<\/script>/);
+assert.ok(dScript);
+new Function(dScript[1]);
+NODE_EOF
+echo "Project API Provider Vault & 3-Tier Fore LLM Broker Proxy tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."
