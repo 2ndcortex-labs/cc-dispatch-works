@@ -225,16 +225,16 @@ function buildSuperKickoffPrompt(env = {}, { projectSlug = '', machine = 'same',
 
   if (machine === 'other') {
     return {
-      stepsHint: `Create a new empty project named CC Dispatch Works → new chat renamed to ${projectSlug} → paste:`,
+      stepsHint: `Create a new empty project named cc-super → new chat renamed to ${projectSlug} → paste:`,
       kickoffPrompt:
         `Set up this workspace as a Superintendent: clone ${cloneUrl} into this project folder (walk me through GitHub sign-in first if needed). `
         + `Once ready, read AGENTS.md, run ./scripts/super-preflight.sh to walk me through any missing machine setup, and then guide me step by step to set up or lead ${targetText}.${idNote}`,
     };
   }
   return {
-    stepsHint: `Open your CC Dispatch Works project → new chat renamed to ${projectSlug} → paste:`,
+    stepsHint: `Open your cc-super project → new chat renamed to ${projectSlug} → paste:`,
     kickoffPrompt:
-      `Start a Superintendent session in this project. Read templates/super-runtime/AGENTS.md (or AGENTS.md) and guide me step by step to set up or lead ${targetText}.${idNote}`,
+      `Start a Superintendent session in this cc-super workspace. Run git pull --ff-only, read AGENTS.md, and guide me step by step to set up or lead ${targetText}.${idNote}`,
   };
 }
 
@@ -4010,8 +4010,8 @@ function renderDashboardHtml(env) {
           <div class="field">
             <label for="ns-machine-select">Machine Setup</label>
             <select id="ns-machine-select">
-              <option value="same">Same Machine (CC Dispatch Works exists)</option>
-              <option value="other">Another Machine (clone cc-super)</option>
+              <option value="same">Same Machine (cc-super already cloned)</option>
+              <option value="other">Another Machine / First Time (clone cc-super)</option>
             </select>
           </div>
         </div>
@@ -7429,7 +7429,7 @@ function renderDashboardHtml(env) {
       const idNote = superId ? (' Use source_id "' + superId + '" for any Super-to-Super Dispatch orders.') : '';
       if (machine === 'other') {
         if (nsStepsLabel) {
-          nsStepsLabel.innerHTML = 'Create a new empty project named <strong>CC Dispatch Works</strong> → new chat renamed to <strong>' + esc(proj) + '</strong> → paste:';
+          nsStepsLabel.innerHTML = 'Create a new empty project named <strong>cc-super</strong> → new chat renamed to <strong>' + esc(proj) + '</strong> → paste:';
         }
         return (
           'Set up this workspace as a Superintendent: clone ' + cloneUrl + ' into this project folder (walk me through GitHub sign-in first if needed). '
@@ -7437,10 +7437,10 @@ function renderDashboardHtml(env) {
         );
       }
       if (nsStepsLabel) {
-        nsStepsLabel.innerHTML = 'Open your <strong>CC Dispatch Works</strong> project → new chat renamed to <strong>' + esc(proj) + '</strong> → paste:';
+        nsStepsLabel.innerHTML = 'Open your <strong>cc-super</strong> project → new chat renamed to <strong>' + esc(proj) + '</strong> → paste:';
       }
       return (
-        'Start a Superintendent session in this project. Read templates/super-runtime/AGENTS.md (or AGENTS.md) and guide me step by step to set up or lead ' + targetText + '.' + idNote
+        'Start a Superintendent session in this cc-super workspace. Run git pull --ff-only, read AGENTS.md, and guide me step by step to set up or lead ' + targetText + '.' + idNote
       );
     }
 

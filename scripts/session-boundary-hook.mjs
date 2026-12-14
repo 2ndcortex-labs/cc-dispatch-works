@@ -101,7 +101,30 @@ function isAdminMutationCommand(cmd) {
     /(?:^|[\s"'/])deploy-dispatch\.sh(?:\s|$|["'])/.test(s) ||
     /(?:^|[\s"'/])org-setup-gsm\.sh(?:\s|$|["'])/.test(s) ||
     /(?:^|[\s"'/])provision-cf-tunnel\.sh(?:\s|$|["'])/.test(s) ||
-    /(?:^|[\s"'/])project-factory\.sh(?:\s|$|["'])/.test(s)
+    /(?:^|[\s"'/])project-factory\.sh(?:\s|$|["'])/.test(s) ||
+    (/\bgit\b/.test(s) && /\b(?:commit|push)\b/.test(s) && !/super-docs/.test(s))
+  );
+}
+
+function isWriteTool(name) {
+  return (
+    name === 'write_file' ||
+    name === 'edit_file' ||
+    name === 'Write' ||
+    name === 'Edit' ||
+    name === 'MultiEdit' ||
+    name === 'replace_file_content' ||
+    name === 'multi_replace_file_content'
+  );
+}
+
+function isAllowedSuperWritePath(filePath) {
+  const norm = String(filePath || '').replace(/\\/g, '/');
+  if (!norm) return true;
+  return (
+    /\/\.local\/share\/cc-super\/super-docs\//.test(norm) ||
+    /^\/tmp\//.test(norm) ||
+    /\/\.gemini\/antigravity\/brain\//.test(norm)
   );
 }
 
@@ -212,6 +235,13 @@ if (role === 'super') {
   }
   if (toolName === 'Skill' && isAdminSkillName(skillName)) {
     respond(isClaude, superDeny);
+    process.exit(0);
+  }
+  if (isWriteTool(toolName) && !isAllowedSuperWritePath(targetPath)) {
+    respond(
+      isClaude,
+      'Blocked: this session is locked to Superintendent and cannot edit cc-dispatch-works repository files. Run Supers from your dedicated cc-super workspace (only super-docs writes under ~/.local/share/cc-super/super-docs/ are allowed).'
+    );
     process.exit(0);
   }
 }

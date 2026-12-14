@@ -3866,6 +3866,42 @@ try {
     }).decision,
     'deny'
   );
+  assert.equal(
+    runHook({
+      conversationId: agSuperId,
+      hookEventName: 'PreToolUse',
+      lastUserInput: 'edit script',
+      toolCall: { name: 'edit_file', args: { Path: '/repo/scripts/send-and-wait.sh' } },
+    }).decision,
+    'deny'
+  );
+  assert.equal(
+    runHook({
+      conversationId: agSuperId,
+      hookEventName: 'PreToolUse',
+      lastUserInput: 'commit repo',
+      toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "bad" && git push origin main' } },
+    }).decision,
+    'deny'
+  );
+  assert.equal(
+    runHook({
+      conversationId: agSuperId,
+      hookEventName: 'PreToolUse',
+      lastUserInput: 'update handoff',
+      toolCall: { name: 'write_file', args: { Path: '/Users/op/.local/share/cc-super/super-docs/2ndcortex-labs/test-worker/projects/test/crews/test-worker/HANDOFF.md' } },
+    }).decision,
+    'allow'
+  );
+  assert.equal(
+    runHook({
+      conversationId: agSuperId,
+      hookEventName: 'PreToolUse',
+      lastUserInput: 'save super-docs',
+      toolCall: { name: 'run_command', args: { CommandLine: './scripts/super-docs.sh save test-worker "handoff"' } },
+    }).decision,
+    'allow'
+  );
 
   // 3c. Claude Code: latches admin via session-role.sh lock-admin, denies Read/Skill/Bash Super calls
   const ccAdminId = 'cc-admin-session-1';
