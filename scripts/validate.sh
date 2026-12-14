@@ -254,7 +254,7 @@ for arg in "$@"; do
     --secret=*)  sec="${arg#--secret=}" ;;
   esac
 done
-if [ "${sec}" = "cce-orchestrator-shared" ]; then
+if [ "${sec}" = "cc-dispatch-shared" ] || [ "${sec}" = "cce-orchestrator-shared" ]; then
   printf 'SCL_CF_DOMAIN=%s.example.com\nSCL_CF_ACCESS_CLIENT_ID=cid-%s\nSCL_CF_ACCESS_CLIENT_SECRET=csec-%s\n' "${proj}" "${CLOUDSDK_ACTIVE_CONFIG_NAME:-default}" "${proj}"
   exit 0
 fi
@@ -7145,6 +7145,14 @@ assert.ok(orgSetupSh.includes('PREFILL_CF_DOMAIN') && orgSetupSh.includes('PREFI
 
 const deploySh = fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8');
 assert.ok(deploySh.includes('--namespace|--multi-works') && deploySh.includes('cc-dispatch-${WORKS_SAFE}') && deploySh.includes('cc-orders-${WORKS_SAFE}-db'));
+
+const newWorksSkill = fs.readFileSync('./.agents/skills/new-works/SKILL.md', 'utf8');
+assert.ok(newWorksSkill.includes('cc-dispatch-gcp-setup') && newWorksSkill.includes('cc-dispatch-org-setup') && newWorksSkill.includes('deploy-dispatch.sh'), 'new-works skill must orchestrate gcp-setup, org-setup, and deploy-dispatch');
+
+const orgProfileSh = fs.readFileSync('./scripts/org-profile.sh', 'utf8');
+assert.ok(orgProfileSh.includes('SHARED_SECRET="cc-dispatch-shared"') && orgProfileSh.includes('ADMIN_SECRET="cc-dispatch-admin"'), 'org-profile.sh must default to cc-dispatch-* secrets');
+const loadEnvSh = fs.readFileSync('./scripts/load-env.sh', 'utf8');
+assert.ok(loadEnvSh.includes('"cc-dispatch-shared" "cce-orchestrator-shared"'), 'load-env.sh must support cc-dispatch-* with legacy cce-orchestrator-* fallback');
 NODE_EOF
 echo "Multi-Works per CF Account & Cloudflare Domain Auto-Picker tests passed!"
 

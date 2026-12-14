@@ -144,7 +144,7 @@ source "${SCRIPT_DIR}/load-env.sh"
 
 RAW_REPO="${SCL_SUPER_DOCS_REPO:-}"
 if [ -z "${RAW_REPO}" ]; then
-  echo "ERROR: SCL_SUPER_DOCS_REPO is not configured (set in GSM 'cce-orchestrator-shared' or env, e.g. 2ndcortex-labs/super-docs)." >&2
+  echo "ERROR: SCL_SUPER_DOCS_REPO is not configured (set in GSM 'cc-dispatch-shared' or env, e.g. 2ndcortex-labs/super-docs)." >&2
   exit 1
 fi
 

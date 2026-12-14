@@ -152,10 +152,11 @@ _scl_load_env_main() {
   # 2. Direct Secret Manager REST API via Node.js (Codex Cloud / containers without gcloud)
   if { [ "${provider}" = "auto" ] || [ "${provider}" = "gcp-sm-rest" ]; } && [ "${has_sa_cred}" -eq 1 ]; then
     if command -v node >/dev/null 2>&1 && [ -f "${load_dir}/gsm-fetch.mjs" ]; then
-      if payload="$(node "${load_dir}/gsm-fetch.mjs" "${gcp_project:--}" \
-        "${SCL_GSM_SHARED_SECRET:-cce-orchestrator-shared}" \
-        "${SCL_GSM_ADMIN_SECRET:-cce-orchestrator-admin}" \
-        "${SCL_GSM_OPERATOR_SECRET:-cce-orchestrator-operator}" 2>/dev/null)"; then
+      local -a rest_secrets=()
+      if [ -n "${SCL_GSM_SHARED_SECRET:-}" ]; then rest_secrets+=("${SCL_GSM_SHARED_SECRET}"); else rest_secrets+=("cc-dispatch-shared" "cce-orchestrator-shared"); fi
+      if [ -n "${SCL_GSM_ADMIN_SECRET:-}" ]; then rest_secrets+=("${SCL_GSM_ADMIN_SECRET}"); else rest_secrets+=("cc-dispatch-admin" "cce-orchestrator-admin"); fi
+      if [ -n "${SCL_GSM_OPERATOR_SECRET:-}" ]; then rest_secrets+=("${SCL_GSM_OPERATOR_SECRET}"); else rest_secrets+=("cc-dispatch-operator" "cce-orchestrator-operator"); fi
+      if payload="$(node "${load_dir}/gsm-fetch.mjs" "${gcp_project:--}" "${rest_secrets[@]}" 2>/dev/null)"; then
         _scl_parse_dotenv_stream <<< "${payload}"
         loaded_gsm=1
         raw_source="gcp-secret-manager-rest:${gcp_project:-sa-default}"
@@ -176,10 +177,11 @@ _scl_load_env_main() {
       if ! command -v gcloud >/dev/null 2>&1; then
         echo "[load-env] WARN: SCL_GCP_PROJECT=${gcp_project} is set, but 'gcloud' is not on PATH (and no SA key for gsm-fetch.mjs)." >&2
       else
-        for secret_name in \
-          "${SCL_GSM_SHARED_SECRET:-cce-orchestrator-shared}" \
-          "${SCL_GSM_ADMIN_SECRET:-cce-orchestrator-admin}" \
-          "${SCL_GSM_OPERATOR_SECRET:-cce-orchestrator-operator}"; do
+        local -a cli_secrets=()
+        if [ -n "${SCL_GSM_SHARED_SECRET:-}" ]; then cli_secrets+=("${SCL_GSM_SHARED_SECRET}"); else cli_secrets+=("cc-dispatch-shared" "cce-orchestrator-shared"); fi
+        if [ -n "${SCL_GSM_ADMIN_SECRET:-}" ]; then cli_secrets+=("${SCL_GSM_ADMIN_SECRET}"); else cli_secrets+=("cc-dispatch-admin" "cce-orchestrator-admin"); fi
+        if [ -n "${SCL_GSM_OPERATOR_SECRET:-}" ]; then cli_secrets+=("${SCL_GSM_OPERATOR_SECRET}"); else cli_secrets+=("cc-dispatch-operator" "cce-orchestrator-operator"); fi
+        for secret_name in "${cli_secrets[@]}"; do
           [ -n "${secret_name}" ] || continue
           if payload="$(gcloud secrets versions access latest --project="${gcp_project}" --secret="${secret_name}" 2>/dev/null)"; then
             _scl_parse_dotenv_stream <<< "${payload}"

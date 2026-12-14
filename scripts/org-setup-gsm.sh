@@ -167,9 +167,17 @@ if [ -n "${SET_ADMIN_KEY}" ]; then
     echo "ERROR: Could not resolve GCP project for gcloud config '${GCLOUD_CFG}'. Pass --gcp-project <id>." >&2
     exit 1
   fi
-  echo "Updating single key '${SET_ADMIN_KEY}' in 'cce-orchestrator-admin' (org: ${ORG}, project: ${GCP_PROJECT})..."
+  SHARED_SECRET_NAME="${SCL_GSM_SHARED_SECRET:-cc-dispatch-shared}"
+  ADMIN_SECRET_NAME="${SCL_GSM_ADMIN_SECRET:-cc-dispatch-admin}"
+  # Preserve legacy secret name when updating an existing Works whose GSM secret is still cce-orchestrator-admin
+  if [ -z "${SCL_GSM_ADMIN_SECRET:-}" ] \
+    && ! gcloud secrets describe "${ADMIN_SECRET_NAME}" --project="${GCP_PROJECT}" --configuration="${GCLOUD_CFG}" >/dev/null 2>&1 \
+    && gcloud secrets describe "cce-orchestrator-admin" --project="${GCP_PROJECT}" --configuration="${GCLOUD_CFG}" >/dev/null 2>&1; then
+    ADMIN_SECRET_NAME="cce-orchestrator-admin"
+  fi
+  echo "Updating single key '${SET_ADMIN_KEY}' in '${ADMIN_SECRET_NAME}' (works: ${ORG}, project: ${GCP_PROJECT})..."
   NEW_VAL="$(prompt_secret "${SET_ADMIN_KEY}")"
-  EXISTING_ADMIN="$(gcloud secrets versions access latest --secret="cce-orchestrator-admin" --project="${GCP_PROJECT}" --configuration="${GCLOUD_CFG}" 2>/dev/null || true)"
+  EXISTING_ADMIN="$(gcloud secrets versions access latest --secret="${ADMIN_SECRET_NAME}" --project="${GCP_PROJECT}" --configuration="${GCLOUD_CFG}" 2>/dev/null || true)"
   MERGED_ADMIN="$(EXISTING_ADMIN="${EXISTING_ADMIN}" KEY_NAME="${SET_ADMIN_KEY}" NEW_VAL="${NEW_VAL}" node - << 'NODE_EOF'
 const existing = String(process.env.EXISTING_ADMIN || '').replace(/\r\n?/g, '\n');
 const key = String(process.env.KEY_NAME || '');
@@ -187,7 +195,7 @@ if (!replaced) next.push(`${key}=${val}`);
 process.stdout.write(next.join('\n'));
 NODE_EOF
   )"
-  upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "cce-orchestrator-admin" "${MERGED_ADMIN}"
+  upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "${ADMIN_SECRET_NAME}" "${MERGED_ADMIN}"
   unset NEW_VAL EXISTING_ADMIN MERGED_ADMIN
   echo "Done! Re-run './scripts/deploy-dispatch.sh --works ${ORG}' if this secret should be synced to CC Dispatch Works."
   exit 0
@@ -305,12 +313,15 @@ if [ -n "${PREFILL_CF_API_TOK}" ]; then
   pick_cf_domain_from_token "${PREFILL_CF_API_TOK}"
 fi
 
+SHARED_SECRET_NAME="${SCL_GSM_SHARED_SECRET:-cc-dispatch-shared}"
+ADMIN_SECRET_NAME="${SCL_GSM_ADMIN_SECRET:-cc-dispatch-admin}"
+
 echo ""
-echo "--- Step 3: Shared Operator Secret (cce-orchestrator-shared) ---"
-DO_SHARED="$(prompt_plain "Create/update 'cce-orchestrator-shared'? (Y/n)" "Y")"
+echo "--- Step 3: Shared Operator Secret (${SHARED_SECRET_NAME}) ---"
+DO_SHARED="$(prompt_plain "Create/update '${SHARED_SECRET_NAME}'? (Y/n)" "Y")"
 case "${DO_SHARED}" in
   n|N|no|NO)
-    echo "[SKIP] Skipping cce-orchestrator-shared."
+    echo "[SKIP] Skipping ${SHARED_SECRET_NAME}."
     ;;
   *)
     CF_DOMAIN="$(prompt_plain "SCL_CF_DOMAIN (bare Cloudflare domain, e.g. mytunnels.fyi)" "${PREFILL_CF_DOMAIN}")"
@@ -325,18 +336,18 @@ case "${DO_SHARED}" in
     if [ -n "${SUPER_DOCS_REPO}" ]; then
       SHARED_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_REPO=%s' "${SHARED_PAYLOAD}" "${SUPER_DOCS_REPO}")"
     fi
-    upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "cce-orchestrator-shared" "${SHARED_PAYLOAD}"
+    upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "${SHARED_SECRET_NAME}" "${SHARED_PAYLOAD}"
     unset CF_DOMAIN CF_ACCESS_ID CF_ACCESS_SECRET SUPER_DOCS_REPO SHARED_PAYLOAD
     ;;
 esac
 
 echo ""
-echo "--- Step 4: Admin Bootstrap Secret (cce-orchestrator-admin) ---"
-DO_ADMIN="$(prompt_plain "Create/update 'cce-orchestrator-admin'? (Y/n)" "Y")"
+echo "--- Step 4: Admin Bootstrap Secret (${ADMIN_SECRET_NAME}) ---"
+DO_ADMIN="$(prompt_plain "Create/update '${ADMIN_SECRET_NAME}'? (Y/n)" "Y")"
 VERIFY_MODE="operate"
 case "${DO_ADMIN}" in
   n|N|no|NO)
-    echo "[SKIP] Skipping cce-orchestrator-admin."
+    echo "[SKIP] Skipping ${ADMIN_SECRET_NAME}."
     ;;
   *)
     VERIFY_MODE="bootstrap"
@@ -414,7 +425,7 @@ case "${DO_ADMIN}" in
     if [ -n "${HIPPO_TOK}" ]; then
       ADMIN_PAYLOAD="$(printf '%s\nSCL_HIPPOCAMPUS_TOKEN=%s' "${ADMIN_PAYLOAD}" "${HIPPO_TOK}")"
     fi
-    upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "cce-orchestrator-admin" "${ADMIN_PAYLOAD}"
+    upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "${ADMIN_SECRET_NAME}" "${ADMIN_PAYLOAD}"
     unset RAILWAY_TOK CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE INGEST_TOK GB_TEMPLATES_TOK HIPPO_URL HIPPO_TOK CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RW_TOK SUPER_DOCS_RO_TOK GITHUB_ADMIN_TOK ADMIN_PAYLOAD
     ;;
 esac

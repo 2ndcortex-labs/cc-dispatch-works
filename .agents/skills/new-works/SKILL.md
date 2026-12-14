@@ -1,0 +1,54 @@
+---
+name: new-works
+description: Top-level interactive walkthrough to stand up a brand-new CC Dispatch Works from scratch — orchestrates GCP project setup (cc-dispatch-gcp-setup), isolated GSM vault & Cloudflare domain setup (cc-dispatch-org-setup), and deploying the Works Dashboard + D1 Orderbook (deploy-dispatch.sh). Use when the user asks to create a new Works, onboard a new org/Works, or invokes /new-works.
+---
+
+# `/new-works` — Stand Up a New CC Dispatch Works
+
+End-to-end interactive router for provisioning a brand-new **CC Dispatch Works** (isolated GCP Secret Manager store, Cloudflare domain/Access, GitHub Ops Org, and Cloudflare Worker + D1 Dashboard).
+
+## Session Boundary (Works Admin Only)
+- This skill is strictly a **Works Admin** operation — run it from the `labs-cc-dispatch` Works Admin workspace, never from a Superintendent (`cc-super`) session.
+- Never print raw secret values or commit secret files to any repository.
+
+## Step 0 — Quick Discovery
+Ask the operator 3 short questions (or confirm if already provided):
+1. **Works slug** (lowercase, e.g. `acme-works`, `client-alpha`) — also used as the default Ops GitHub Org (`<works>/super-docs` & `nexus-*`).
+2. **Do you already have a dedicated GCP Project ID with Billing enabled for this Works?**
+   - **No / unsure** → run **Stage 1 (`cc-dispatch-gcp-setup`)** first.
+   - **Yes** → skip straight to **Stage 2 (`cc-dispatch-org-setup`)**.
+3. **Will this Works share an existing Cloudflare account with another Works?**
+   - **Yes** → remember to pick a **distinct domain (zone)** in Stage 2 and pass `--multi-works` to `deploy-dispatch.sh` in Stage 3 so Worker & D1 names (`cc-dispatch-<works>`, `cc-orders-<works>-db`) stay isolated (tunnel discovery is automatically zone-filtered).
+   - **No (dedicated Cloudflare account)** → standard `deploy-dispatch.sh` defaults work out of the box.
+
+## Stage 1 — Dedicated GCP Project & Billing (`cc-dispatch-gcp-setup`)
+If the operator does not yet have a GCP Project ID with Billing enabled:
+- Read and follow [cc-dispatch-gcp-setup/SKILL.md](../cc-dispatch-gcp-setup/SKILL.md) step-by-step until `gcloud` is authenticated, the GCP project exists, billing is linked, and Secret Manager can be enabled.
+
+## Stage 2 — Isolated GSM Vault & Cloudflare / Railway / GitHub Secrets (`cc-dispatch-org-setup`)
+Once the GCP Project ID is ready:
+- Read and follow [cc-dispatch-org-setup/SKILL.md](../cc-dispatch-org-setup/SKILL.md) (which runs `./scripts/org-setup-gsm.sh --org <works> --gcp-project <project-id>`).
+- Note the built-in conveniences:
+  - **Cloudflare Domain Auto-Picker (Step 2b):** Entering `SCL_CF_API_TOKEN` lists active domains via `GET /zones` and auto-fills `SCL_CF_DOMAIN`, `SCL_CF_ZONE_ID`, and `SCL_CF_ACCOUNT_ID`.
+  - **Default GSM secret names:** `cc-dispatch-shared` (Supers / read-only) and `cc-dispatch-admin` (Works Admins only).
+  - **Local profile:** Saved to `~/.config/cc-dispatch/orgs/<works>.env` with its own isolated `gcloud` configuration (`cc-org-<works>`).
+
+## Stage 3 — Deploy CC Dispatch Works Dashboard & Verify
+1. Verify operator + admin credentials:
+   ```bash
+   SCL_ORG=<works> ./scripts/cc-init.sh --mode bootstrap
+   ```
+2. Deploy the Cloudflare Worker + D1 database + encrypted Worker secrets:
+   - Dedicated CF account:
+     ```bash
+     ./scripts/deploy-dispatch.sh --works <works>
+     ```
+   - Shared CF account (multiple Works on one CF account):
+     ```bash
+     ./scripts/deploy-dispatch.sh --works <works> --multi-works
+     ```
+3. Confirm the Cloudflare Access path-scoped Bypass app includes:
+   - `/mcp/standup`, `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates`, `/api/guidebook-templates/*`, and `/api/llm/*`.
+4. Confirm the live Dashboard opens at `https://<subdomain>.<SCL_CF_DOMAIN>`, then offer to:
+   - Configure Project-wide API Provider Keys (`🔑 API Keys`) and Target GitHub Org (`+ Target → ⚙️ Change Target Org`), or
+   - Provision the first Road Project & Crew (`/cc-dispatch-bootstrap`).

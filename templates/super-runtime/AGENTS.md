@@ -62,8 +62,8 @@ Every Works uses its own isolated GCP project (`SCL_GCP_PROJECT`) with **strict 
 
 | Tier / Store | Scope & Owner | What Belongs Here | Super Access Rule |
 |---|---|---|---|
-| **`cce-orchestrator-shared`** (GSM) | Works-wide runtime config (Operator-managed) | `SCL_CF_DOMAIN`, CF Access service token, `SCL_SUPER_DOCS_REPO` | Auto-loaded by `load-env.sh`. Read-only; never copy to crews. |
-| **`cce-orchestrator-admin`** (GSM) | Works admin infra (Operator-only) | Railway API token, CF API token, MCP base secret, `SUPER_DOCS_RO_TOKEN` | **Protected.** Never copied to crews (`crew-secrets.sh copy-from` hard-blocks it). |
+| **`cc-dispatch-shared`** (GSM) | Works-wide runtime config (Operator-managed) | `SCL_CF_DOMAIN`, CF Access service token, `SCL_SUPER_DOCS_REPO` | Auto-loaded by `load-env.sh`. Read-only; never copy to crews. |
+| **`cc-dispatch-admin`** (GSM) | Works admin infra (Operator-only) | Railway API token, CF API token, MCP base secret, `SUPER_DOCS_RO_TOKEN` | **Protected.** Never copied to crews (`crew-secrets.sh copy-from` hard-blocks it). |
 | **`cce-tooling-pool`** (GSM, optional) | Shared approved dev/CLI tooling pool (Operator-managed) | Org-wide dev tokens (e.g., npm read token, GHCR read token, dev MCP keys) | Super may **copy** keys into a crew via `crew-secrets.sh copy-from <slug> cce-tooling-pool <KEY>` without viewing values. |
 | **`crew-tooling-<slug>`** (GSM) | **Isolated per-Crew dev/CLI tooling store** (Super & Operator) | Scoped preview deploy tokens, registry tokens, test/browser/MCP keys needed by `<slug>`'s toolchain | Super manages via `./scripts/crew-secrets.sh list\|set\|copy-from\|unset\|sync <slug>` (key names only; hot-synced zero-restart to persistent `0600` `/workspace/.config/crew-secrets.env` + `tmux` + Railway vars). |
 | **App / Prod Operational Secret Stores** | **External** (Cloudflare Workers prod secrets, prod Vault, prod DB) | Customer/live production credentials, live billing keys, prod DB passwords | **Strictly separate.** Never put prod operational secrets into `crew-tooling-<slug>` or `super-docs`. |

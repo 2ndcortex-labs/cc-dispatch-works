@@ -91,8 +91,12 @@ const args = process.argv.slice(2);
 
 const VALID_KEY_RE = /^[A-Z][A-Z0-9_]{1,63}$/;
 const BLOCKED_SOURCE_SECRETS = new Set([
+  'cc-dispatch-admin',
+  'cc-dispatch-shared',
+  'cc-dispatch-operator',
   'cce-orchestrator-admin',
   'cce-orchestrator-shared',
+  'cce-orchestrator-operator',
 ]);
 const RESERVED_KEYS = new Set([
   'MCP_BEARER_TOKEN', 'CF_TUNNEL_TOKEN', 'CF_DOMAIN', 'RAILWAY_API_TOKEN',

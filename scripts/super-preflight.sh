@@ -69,7 +69,15 @@ for bin in git curl; do
 done
 
 # 2. Ensure non-secret org pointer profile exists if --org and --gcp-project were supplied
-CONFIG_HOME="${CCE_ORCHESTRATOR_CONFIG_DIR:-${HOME}/.config/cce-orchestrator}"
+if [ -n "${CC_DISPATCH_CONFIG_DIR:-${CCE_ORCHESTRATOR_CONFIG_DIR:-}}" ]; then
+  CONFIG_HOME="${CC_DISPATCH_CONFIG_DIR:-${CCE_ORCHESTRATOR_CONFIG_DIR}}"
+elif [ -d "${HOME}/.config/cc-dispatch/orgs" ]; then
+  CONFIG_HOME="${HOME}/.config/cc-dispatch"
+elif [ -d "${HOME}/.config/cce-orchestrator/orgs" ]; then
+  CONFIG_HOME="${HOME}/.config/cce-orchestrator"
+else
+  CONFIG_HOME="${HOME}/.config/cc-dispatch"
+fi
 if [ -n "${ORG_ARG}" ]; then
   export SCL_ORG="${ORG_ARG}"
   ORG_PROFILE_FILE="${CONFIG_HOME}/orgs/${ORG_ARG}.env"

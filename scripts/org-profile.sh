@@ -11,9 +11,9 @@
 #     --provider <auto|gcp-sm|gcp-sm-rest|dotenv|shell>  (default: gcp-sm)
 #     --gcp-project <gcp-project-id>
 #     --gcloud-config <gcloud-config-name>               (sets CLOUDSDK_ACTIVE_CONFIG_NAME)
-#     --shared-secret <name>                             (default: cce-orchestrator-shared)
-#     --admin-secret <name>                              (default: cce-orchestrator-admin)
-#     --operator-secret <name>                           (default: cce-orchestrator-operator)
+#     --shared-secret <name>                             (default: cc-dispatch-shared)
+#     --admin-secret <name>                              (default: cc-dispatch-admin)
+#     --operator-secret <name>                           (default: cc-dispatch-operator)
 #     --env-file <path>                                  (only for --provider dotenv)
 set -euo pipefail
 
@@ -85,9 +85,9 @@ case "${CMD}" in
     PROVIDER="gcp-sm"
     GCP_PROJECT=""
     GCLOUD_CONFIG=""
-    SHARED_SECRET="cce-orchestrator-shared"
-    ADMIN_SECRET="cce-orchestrator-admin"
-    OPERATOR_SECRET="cce-orchestrator-operator"
+    SHARED_SECRET="cc-dispatch-shared"
+    ADMIN_SECRET="cc-dispatch-admin"
+    OPERATOR_SECRET="cc-dispatch-operator"
     ENV_FILE=""
 
     while [ $# -gt 0 ]; do

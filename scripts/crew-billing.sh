@@ -129,7 +129,7 @@ case "${CMD}" in
       anthropic-api)
         API_KEY="${SCL_ANTHROPIC_API_KEY:-}"
         if [ -z "${API_KEY}" ]; then
-          echo "ERROR: SCL_ANTHROPIC_API_KEY is not set (add to GSM 'cce-orchestrator-admin' or export it in your shell)." >&2
+          echo "ERROR: SCL_ANTHROPIC_API_KEY is not set (add to GSM 'cc-dispatch-admin' or export it in your shell)." >&2
           exit 1
         fi
         echo "[crew-billing] Switching '${RAILWAY_PROJ}' -> anthropic-api (pay-as-you-go; Remote Control disabled; consumer OAuth parked)..."
@@ -148,7 +148,7 @@ case "${CMD}" in
       openrouter)
         OR_KEY="${SCL_OPENROUTER_API_KEY:-}"
         if [ -z "${OR_KEY}" ]; then
-          echo "ERROR: SCL_OPENROUTER_API_KEY is not set (add to GSM 'cce-orchestrator-admin' or export it in your shell)." >&2
+          echo "ERROR: SCL_OPENROUTER_API_KEY is not set (add to GSM 'cc-dispatch-admin' or export it in your shell)." >&2
           exit 1
         fi
         echo "[crew-billing] Switching '${RAILWAY_PROJ}' -> openrouter (${BASE_URL}; Remote Control disabled; consumer OAuth parked)..."

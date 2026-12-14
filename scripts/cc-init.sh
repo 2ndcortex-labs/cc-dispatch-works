@@ -148,15 +148,15 @@ check_var() {
   fi
 }
 
-check_var "SCL_CF_DOMAIN"               "shared" "GSM 'cce-orchestrator-shared' or Codex Shared Env (e.g. mytunnels.fyi)"
-check_var "SCL_CF_ACCESS_CLIENT_ID"     "shared" "GSM 'cce-orchestrator-shared' or Codex Shared Env"
-check_var "SCL_CF_ACCESS_CLIENT_SECRET" "shared" "GSM 'cce-orchestrator-shared' or Codex Shared Env"
+check_var "SCL_CF_DOMAIN"               "shared" "GSM 'cc-dispatch-shared' or Codex Shared Env (e.g. mytunnels.fyi)"
+check_var "SCL_CF_ACCESS_CLIENT_ID"     "shared" "GSM 'cc-dispatch-shared' or Codex Shared Env"
+check_var "SCL_CF_ACCESS_CLIENT_SECRET" "shared" "GSM 'cc-dispatch-shared' or Codex Shared Env"
 
-check_var "SCL_MCP_BASE_SECRET"         "admin"  "GSM 'cce-orchestrator-admin' or Codex Personal Vault (openssl rand -hex 32)"
-check_var "SCL_CF_ACCOUNT_ID"           "admin"  "GSM 'cce-orchestrator-admin' or Codex Personal Vault"
-check_var "SCL_CF_ZONE_ID"              "admin"  "GSM 'cce-orchestrator-admin' or Codex Personal Vault"
-check_var "SCL_CF_API_TOKEN"            "admin"  "GSM 'cce-orchestrator-admin' or Codex Personal Vault (Cloudflare API Token)"
-check_var "SCL_RAILWAY_API_TOKEN"       "admin"  "GSM 'cce-orchestrator-admin' or Codex Personal Vault (Railway API Token)"
+check_var "SCL_MCP_BASE_SECRET"         "admin"  "GSM 'cc-dispatch-admin' or Codex Personal Vault (openssl rand -hex 32)"
+check_var "SCL_CF_ACCOUNT_ID"           "admin"  "GSM 'cc-dispatch-admin' or Codex Personal Vault"
+check_var "SCL_CF_ZONE_ID"              "admin"  "GSM 'cc-dispatch-admin' or Codex Personal Vault"
+check_var "SCL_CF_API_TOKEN"            "admin"  "GSM 'cc-dispatch-admin' or Codex Personal Vault (Cloudflare API Token)"
+check_var "SCL_RAILWAY_API_TOKEN"       "admin"  "GSM 'cc-dispatch-admin' or Codex Personal Vault (Railway API Token)"
 
 if [[ "${SCL_CLAUDE_CODE_OAUTH_TOKEN:-}" == CODEX_NET_SECRET* ]]; then
   missing_admin+=("  - SCL_CLAUDE_CODE_OAUTH_TOKEN: Set as 'Network secret' placeholder; move to 'Environment variable' or unset to use default persistent interactive login")
@@ -180,7 +180,7 @@ echo "------------------------------------------------------------------------"
 if [ ${#missing_admin[@]} -eq 0 ]; then
   echo "[OK] Admin Bootstrap Secrets: READY"
 else
-  echo "[MISSING/MISCONFIGURED] Admin Bootstrap Settings (GSM 'cce-orchestrator-admin' or Codex Personal Vault):"
+  echo "[MISSING/MISCONFIGURED] Admin Bootstrap Settings (GSM 'cc-dispatch-admin' or Codex Personal Vault):"
   printf '%s\n' "${missing_admin[@]}"
 fi
 echo "========================================================================"
