@@ -130,7 +130,8 @@ CREATE TABLE IF NOT EXISTS standup_sessions (
   created_by TEXT NOT NULL DEFAULT 'operator',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  last_posted_at TEXT NOT NULL DEFAULT ''
+  last_posted_at TEXT NOT NULL DEFAULT '',
+  expires_at TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_standup_sessions_project

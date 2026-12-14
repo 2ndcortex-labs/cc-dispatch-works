@@ -358,16 +358,16 @@ function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', s
   const cleanNotes = String(notes || '').trim();
 
   const opener = isRevision
-    ? 'Revise or expand docs for existing Project "' + projectSlug + '" in CC Dispatch Works using the notes below. Confirm what we are revising in one short sentence and interview me one question at a time (voice or typed).'
-    : 'Stand up a new Project in CC Dispatch Works using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed).';
+    ? 'Run a follow-up review and doc-update Stand-Up for existing Project "' + projectSlug + '". First call `get_project_standup_context` with `standup_token` to read current docs, recent progress, work orders, and open blockers, give me a crisp 20-second briefing on what shipped and what is blocked, and then interview me one question at a time on what needs updating.'
+    : 'Stand up a new Project using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed).';
 
   const lines = [
     postUrl
-      ? opener + ' Whenever docs are ready — and anytime I later ask you to revise or update them — call the `post_standup_docs` MCP tool with `standup_token` (or HTTP POST to `STANDUP_POST_URL`) so they are saved directly to this Project (existing docs are automatically preserved with .r1.md/.r2.md revision suffixes). If neither the MCP tool nor outbound HTTP is available, output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.'
+      ? opener + ' Whenever docs are ready — and anytime I later ask you to revise or update them — call `post_standup_docs` with `standup_token` (or HTTP POST to `STANDUP_POST_URL`) so they are saved directly to this Project (existing docs are automatically preserved with .r1.md/.r2.md revision suffixes). If neither the MCP tool nor outbound HTTP is available, output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.'
       : opener + ' When I later send "generate bundle", output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.',
     '',
     '- Project slug: ' + projectSlug,
-    ...(isRevision ? ['- Mode: Revise existing Project docs (only post new or updated files)'] : []),
+    ...(isRevision ? ['- Mode: Follow-up review & doc update (call `get_project_standup_context` first; only post new or updated files)'] : []),
     ...(standupToken ? ['- STANDUP_TOKEN: ' + standupToken] : []),
     ...(postUrl ? ['- STANDUP_POST_URL: ' + postUrl] : []),
     '- Dispatch import URL (fallback): ' + importUrl,
@@ -392,6 +392,117 @@ function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', s
   };
 }
 
+async function notifyActiveProjectSuperOfStandupDocs(env, projectSlug, filePaths = []) {
+  if (!env.DB || !projectSlug || !Array.isArray(filePaths) || filePaths.length === 0) return;
+  try {
+    const rp = await getRoadProject(env.DB, projectSlug);
+    const crews = Array.isArray(rp?.crews) ? rp.crews.map((c) => c.slug || c.crew_slug).filter(Boolean) : [];
+    if (crews.length === 0) return;
+    const charterPaths = filePaths.filter((p) => /(?:^|\/)charter\.md$/i.test(String(p || '')));
+    const pathList = filePaths.slice(0, 8).join(', ') + (filePaths.length > 8 ? ` (+${filePaths.length - 8} more)` : '');
+    const charterNote = charterPaths.length > 0
+      ? ' Charter revised (' + charterPaths.join(', ') + ') — do NOT silently overwrite a running Crew\'s seeded charter; confirm with the Operator whether to steer via BRIEF.md or explicitly re-seed charter.md.'
+      : '';
+    const msg = `Stand-Up updated super-docs (${pathList}). Run ./scripts/super-docs.sh hydrate to pull latest.${charterNote}`;
+    await Promise.all(crews.map(async (crewSlug) => {
+      await recordProgressUpdate(env.DB, crewSlug, {
+        phase: 'standup_docs_updated',
+        summary: msg,
+        author: 'standup-mcp',
+      }).catch(() => {});
+      await createCrewSuperAdvice(env.DB, crewSlug, {
+        judgement: msg,
+        suggestedPrompt: `./scripts/super-docs.sh --project ${projectSlug} hydrate ${crewSlug}`,
+        author: 'standup-mcp',
+      }).catch(() => {});
+    }));
+  } catch {
+    // Non-fatal: doc commit/stage already succeeded
+  }
+}
+
+async function buildProjectStandupContext(env, rawToken, { includeDocContents = true } = {}) {
+  if (!env.DB) {
+    const err = new Error('D1 database binding (DB) not configured');
+    err.status = 503;
+    throw err;
+  }
+  const token = String(rawToken || '').trim();
+  const session = await getStandupSession(env.DB, token, { includeRevoked: false, includeExpired: false });
+  if (!session) {
+    const err = new Error('Forbidden: Invalid, expired, or revoked Stand-Up token.');
+    err.status = 403;
+    throw err;
+  }
+
+  const projectSlug = session.project_slug;
+  const rp = await getRoadProject(env.DB, projectSlug).catch(() => null);
+  const crewSlugs = Array.isArray(rp?.crews)
+    ? rp.crews.map((c) => c.slug || c.crew_slug).filter(Boolean)
+    : (session.crew_slug ? [session.crew_slug] : []);
+
+  const progressUpdates = [];
+  const workOrders = [];
+  const externalWaits = [];
+  for (const slug of crewSlugs.slice(0, 12)) {
+    const [progRaw, ordersRaw, waitsRaw] = await Promise.all([
+      listProgressUpdates(env.DB, { workerSlug: slug, limit: 8 }).catch(() => []),
+      listWorkOrders(env.DB, { workerSlug: slug, limit: 10 }).catch(() => []),
+      listExternalWaits(env.DB, { workerSlug: slug, state: 'open', limit: 8 }).catch(() => []),
+    ]);
+    const prog = Array.isArray(progRaw) ? progRaw : (progRaw?.updates || progRaw?.items || []);
+    const orders = Array.isArray(ordersRaw) ? ordersRaw : (ordersRaw?.orders || ordersRaw?.items || []);
+    const waits = Array.isArray(waitsRaw) ? waitsRaw : (waitsRaw?.waits || waitsRaw?.items || []);
+    for (const p of prog) progressUpdates.push({ crew: slug, phase: p.phase, summary: p.summary, created_at: p.created_at });
+    for (const o of orders) workOrders.push({ crew: slug, id: o.id, title: o.title, status: o.status, priority: o.priority, updated_at: o.updated_at });
+    for (const w of waits) externalWaits.push({ crew: slug, id: w.id, item_ref: w.item_ref, summary: w.summary || w.waiting_on, state: w.state, updated_at: w.updated_at });
+  }
+  progressUpdates.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  workOrders.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+
+  const allIdeasRaw = await listIdeas(env.DB, { status: 'all', limit: 40 }).catch(() => []);
+  const allIdeas = Array.isArray(allIdeasRaw) ? allIdeasRaw : (allIdeasRaw?.ideas || allIdeasRaw?.items || []);
+  const projectIdeas = allIdeas
+    .filter((i) => String(i.routed_project || i.project_slug || '').toLowerCase() === projectSlug || String(i.title || '').toLowerCase().includes(projectSlug))
+    .slice(0, 10)
+    .map((i) => ({ id: i.id, title: i.title, status: i.status, notes: String(i.notes || '').slice(0, 300) }));
+
+  const docs = {};
+  if (includeDocContents) {
+    const cap = (s, max = 4500) => (s && s.length > max ? s.slice(0, max) + '\n... [truncated]' : (s || ''));
+    for (const name of ['northstar.md', 'manifesto.md', 'geometry.md']) {
+      try {
+        const res = await getProjectDocContent(env, projectSlug, name);
+        if (res?.content) docs[`projects/${projectSlug}/${name}`] = cap(res.content);
+      } catch {}
+    }
+    for (const slug of crewSlugs.slice(0, 6)) {
+      for (const name of ['charter.md', 'BRIEF.md', 'PLAYBOOK_local.md', 'HANDOFF.md']) {
+        try {
+          const res = await getWorkerDocContent(env, slug, name, { projectSlug });
+          if (res?.content) docs[`projects/${projectSlug}/crews/${slug}/${name}`] = cap(res.content, 3000);
+        } catch {}
+      }
+    }
+  }
+
+  return {
+    project_slug: projectSlug,
+    project_status: rp?.status || 'briefing',
+    project_brief: rp?.brief || session.title || '',
+    session_expires_at: session.expires_at || '',
+    crews: Array.isArray(rp?.crews)
+      ? rp.crews.map((c) => ({ slug: c.slug || c.crew_slug, crew_type: c.crew_type || c.flavor || '', status: c.status || '' }))
+      : crewSlugs.map((s) => ({ slug: s })),
+    recent_progress: progressUpdates.slice(0, 15),
+    recent_work_orders: workOrders.slice(0, 15),
+    open_external_waits: externalWaits.slice(0, 12),
+    related_ideas: projectIdeas,
+    doc_paths: Object.keys(docs),
+    docs,
+  };
+}
+
 async function ingestStandupDocsForSession(env, rawToken, rawText, contentType = 'application/json', { source = 'standup-webhook' } = {}) {
   if (!env.DB) {
     const err = new Error('D1 database binding (DB) not configured');
@@ -399,9 +510,9 @@ async function ingestStandupDocsForSession(env, rawToken, rawText, contentType =
     throw err;
   }
   const token = String(rawToken || '').trim();
-  const session = await getStandupSession(env.DB, token, { includeRevoked: false });
+  const session = await getStandupSession(env.DB, token, { includeRevoked: false, includeExpired: false });
   if (!session) {
-    const err = new Error('Forbidden: Invalid or revoked Stand-Up token.');
+    const err = new Error('Forbidden: Invalid, expired, or revoked Stand-Up token.');
     err.status = 403;
     throw err;
   }
@@ -458,6 +569,7 @@ async function ingestStandupDocsForSession(env, rawToken, rawText, contentType =
       superDocsReady: true,
       actor: `standup:${session.project_slug}`,
     }).catch(() => {});
+    await notifyActiveProjectSuperOfStandupDocs(env, session.project_slug, parsed.files.map((f) => f.path));
     return {
       ok: true,
       mode: 'direct_commit',
@@ -491,6 +603,7 @@ async function ingestStandupDocsForSession(env, rawToken, rawText, contentType =
     superDocsReady: true,
     actor: `standup:${session.project_slug}`,
   }).catch(() => {});
+  await notifyActiveProjectSuperOfStandupDocs(env, session.project_slug, bundle.file_paths || []);
   return {
     ok: true,
     mode: 'staged',
@@ -562,6 +675,39 @@ const STANDUP_MCP_TOOL_DEF = {
   },
 };
 
+const STANDUP_GET_CONTEXT_TOOL_DEF = {
+  name: 'get_project_standup_context',
+  title: 'Get Project Stand-Up Context',
+  description:
+    'Read current super-docs (northstar, manifesto, geometry, and per-workstream charter/BRIEF/PLAYBOOK_local/HANDOFF), ' +
+    'recent Progress Feed updates, Work Orders, open External Waits, and related Suggestion Box ideas strictly for the single Project ' +
+    'bound to standup_token (su_...). Use at the start of a follow-up review Stand-Up before proposing doc updates.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      standup_token: {
+        type: 'string',
+        description: 'Unique stand-up session token (su_...) from the Turn 1 kickoff message.',
+      },
+      standup_post_url: {
+        type: 'string',
+        description: 'Optional full STANDUP_POST_URL; token is extracted automatically if standup_token is omitted.',
+      },
+      include_doc_contents: {
+        type: 'boolean',
+        description: 'Include current Markdown contents of existing project/workstream docs (default: true).',
+      },
+    },
+  },
+  annotations: {
+    title: 'Get Project Stand-Up Context',
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+};
+
 function extractStandupTokenFromArgs(args = {}) {
   const direct = String(args.standup_token || args.standupToken || args.token || '').trim();
   if (/^su_[a-f0-9]{24,64}$/.test(direct)) return direct;
@@ -604,8 +750,9 @@ async function dispatchStandupMcpMessage(msg, env) {
           version: '1.0.0',
         },
         instructions:
-          'Call post_standup_docs with the standup_token (su_...) from Turn 1 whenever Project/Crew docs are ready or revised. ' +
-          'Prior docs in the Project folder are preserved automatically as <name>.r1.md, <name>.r2.md, etc.',
+          'For follow-up reviews, call get_project_standup_context with the standup_token (su_...) from Turn 1 to read current docs, ' +
+          'recent progress, work orders, and open blockers. Call post_standup_docs whenever Project/Workstream docs are ready or revised — ' +
+          'prior docs in the Project folder are preserved automatically as <name>.r1.md, <name>.r2.md, etc.',
       },
     };
   }
@@ -613,7 +760,7 @@ async function dispatchStandupMcpMessage(msg, env) {
     return {
       jsonrpc: '2.0',
       id: msg.id,
-      result: { tools: [STANDUP_MCP_TOOL_DEF] },
+      result: { tools: [STANDUP_GET_CONTEXT_TOOL_DEF, STANDUP_MCP_TOOL_DEF] },
     };
   }
   if (method === 'resources/list') {
@@ -625,11 +772,11 @@ async function dispatchStandupMcpMessage(msg, env) {
   if (method === 'tools/call') {
     const toolName = String(params.name || '').trim();
     const args = (params.arguments && typeof params.arguments === 'object') ? params.arguments : {};
-    if (toolName !== 'post_standup_docs') {
+    if (toolName !== 'post_standup_docs' && toolName !== 'get_project_standup_context') {
       return {
         jsonrpc: '2.0',
         id: msg.id,
-        error: { code: -32602, message: `Unknown tool "${toolName}". Available tool: post_standup_docs` },
+        error: { code: -32602, message: `Unknown tool "${toolName}". Available tools: get_project_standup_context, post_standup_docs` },
       };
     }
     const token = extractStandupTokenFromArgs(args);
@@ -642,6 +789,30 @@ async function dispatchStandupMcpMessage(msg, env) {
           content: [{ type: 'text', text: 'Error: Missing or invalid standup_token (expected su_... token from Turn 1).' }],
         },
       };
+    }
+    if (toolName === 'get_project_standup_context') {
+      try {
+        const ctx = await buildProjectStandupContext(env, token, {
+          includeDocContents: args.include_doc_contents !== false,
+        });
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            content: [{ type: 'text', text: JSON.stringify(ctx, null, 2) }],
+            structuredContent: ctx,
+          },
+        };
+      } catch (err) {
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }],
+          },
+        };
+      }
     }
     const payloadObj = {};
     if (Array.isArray(args.files) && args.files.length > 0) {
@@ -6307,7 +6478,7 @@ function renderDashboardHtml(env) {
                 + '<button type="button" data-rp-providers="' + esc(rp.slug) + '" data-tip="Manage project-wide API provider keys (Anthropic, OpenRouter, CheaperInference, OpenScale) & 3-tier Chief routing on ' + esc(rp.slug) + '.">🔑 API Keys' + ((Array.isArray(rp.apiProviders) && rp.apiProviders.filter((p) => p.hasApiKey).length > 0) ? (' (' + rp.apiProviders.filter((p) => p.hasApiKey).length + ')') : '') + '</button>'
                 + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Chats" data-tip="Open live chats for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Chats</a>'
                 + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
-                + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Revise this Road Project brief / docs via Voice Stand-Up.">✏️ Brief</button>'
+                + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Launch a Follow-Up Voice Stand-Up — reads live progress, blockers & current docs, and posts updates to super-docs (7-day scoped token).">🎙️ Stand-Up</button>'
               + '</div>'
             + '</div>'
             + rpReposAreaHtml
@@ -7745,19 +7916,22 @@ function renderDashboardHtml(env) {
           return;
         }
         dnpSessionsList.innerHTML = sessions.map((s) => {
-          const isActive = s.status === 'active';
+          const isExpired = Boolean(s.is_expired || (s.expires_at && Date.parse(s.expires_at) <= Date.now()));
+          const isActive = s.status === 'active' && !isExpired;
           const postUrl = window.location.origin + '/api/standup/ingest/' + s.token;
+          const statusLabel = isExpired && s.status === 'active' ? 'expired' : s.status;
           const statusStyle = isActive
             ? 'background:#052e16;border:1px solid #16a34a;color:#86efac'
             : 'background:#2a1618;border:1px solid #991b1b;color:#fca5a5';
           const postsLabel = (s.post_count || 0) + ' post' + (s.post_count === 1 ? '' : 's');
           const lastLabel = s.last_posted_at ? (' · last ' + s.last_posted_at.slice(0, 16).replace('T', ' ') + 'Z') : ' · not posted yet';
+          const expLabel = s.expires_at ? (' · exp ' + s.expires_at.slice(0, 10)) : '';
           return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 11px;border-radius:8px;background:#0d1117;border:1px solid #30363d">'
             + '<div style="min-width:0;flex:1">'
             + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'
             + '<strong style="font-size:13px;color:#e6edf3">' + esc(s.project_slug) + '</strong>'
-            + '<span style="font-size:10.5px;padding:1px 6px;border-radius:999px;' + statusStyle + '">' + esc(s.status) + '</span>'
-            + '<span style="font-size:11px;color:var(--muted)">' + esc(postsLabel + lastLabel) + '</span>'
+            + '<span style="font-size:10.5px;padding:1px 6px;border-radius:999px;' + statusStyle + '">' + esc(statusLabel) + '</span>'
+            + '<span style="font-size:11px;color:var(--muted)">' + esc(postsLabel + lastLabel + expLabel) + '</span>'
             + '</div>'
             + (s.title ? '<div style="font-size:11.5px;color:#94a3b8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(s.title) + '</div>' : '')
             + '<div style="font-family:ui-monospace,monospace;font-size:10.5px;color:var(--muted);margin-top:2px">' + esc(s.token.slice(0, 14) + '…') + '</div>'

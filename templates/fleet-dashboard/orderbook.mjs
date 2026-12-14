@@ -1290,10 +1290,23 @@ function formatStandupSessionRow(row) {
     created_at: row.created_at,
     updated_at: row.updated_at,
     last_posted_at: row.last_posted_at || '',
+    expires_at: row.expires_at || '',
+    is_expired: Boolean(row.expires_at && Number.isFinite(Date.parse(row.expires_at)) && Date.parse(row.expires_at) <= Date.now()),
   };
 }
 
-export async function createStandupSession(db, { projectSlug, crewSlug = '', title = '', ideaId = '', actor = 'operator' } = {}) {
+export const DEFAULT_STANDUP_TTL_DAYS = 7;
+
+export async function ensureStandupExpiresColumn(db) {
+  if (!db) return;
+  try {
+    await db.prepare("ALTER TABLE standup_sessions ADD COLUMN expires_at TEXT NOT NULL DEFAULT ''").run();
+  } catch {
+    // Column already exists
+  }
+}
+
+export async function createStandupSession(db, { projectSlug, crewSlug = '', title = '', ideaId = '', actor = 'operator', ttlDays = DEFAULT_STANDUP_TTL_DAYS } = {}) {
   const cleanProject = String(projectSlug || '').trim().toLowerCase();
   if (!VALID_SLUG_RE.test(cleanProject)) {
     throw new Error('Invalid project_slug (must be lowercase alphanumeric with hyphens)');
@@ -1302,13 +1315,18 @@ export async function createStandupSession(db, { projectSlug, crewSlug = '', tit
   if (cleanCrew && !VALID_SLUG_RE.test(cleanCrew)) {
     throw new Error('Invalid crew_slug (must be lowercase alphanumeric with hyphens)');
   }
+  await ensureStandupExpiresColumn(db);
+  const parsedTtl = Number(ttlDays);
+  const safeTtlDays = Number.isFinite(parsedTtl) && parsedTtl > 0 ? Math.min(parsedTtl, 30) : DEFAULT_STANDUP_TTL_DAYS;
   const token = generateStandupToken();
-  const now = new Date().toISOString();
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const expiresAt = new Date(nowMs + safeTtlDays * 86400_000).toISOString();
   await db.prepare(
     `INSERT INTO standup_sessions (
        token, project_slug, crew_slug, title, idea_id, status,
-       post_count, last_bundle_id, created_by, created_at, updated_at, last_posted_at
-     ) VALUES (?, ?, ?, ?, ?, 'active', 0, '', ?, ?, ?, '')`
+       post_count, last_bundle_id, created_by, created_at, updated_at, last_posted_at, expires_at
+     ) VALUES (?, ?, ?, ?, ?, 'active', 0, '', ?, ?, ?, '', ?)`
   ).bind(
     token,
     cleanProject,
@@ -1318,18 +1336,24 @@ export async function createStandupSession(db, { projectSlug, crewSlug = '', tit
     String(actor || 'operator').slice(0, 80),
     now,
     now,
+    expiresAt,
   ).run();
   const row = await db.prepare('SELECT * FROM standup_sessions WHERE token = ?').bind(token).first();
   return formatStandupSessionRow(row);
 }
 
-export async function getStandupSession(db, rawToken, { includeRevoked = false } = {}) {
+export async function getStandupSession(db, rawToken, { includeRevoked = false, includeExpired = false, nowMs = Date.now() } = {}) {
   const token = String(rawToken || '').trim();
   if (!VALID_STANDUP_TOKEN_RE.test(token)) return null;
   const sql = includeRevoked
     ? 'SELECT * FROM standup_sessions WHERE token = ? LIMIT 1'
     : "SELECT * FROM standup_sessions WHERE token = ? AND status = 'active' LIMIT 1";
   const row = await db.prepare(sql).bind(token).first();
+  if (!row) return null;
+  if (!includeExpired && row.expires_at) {
+    const expMs = Date.parse(row.expires_at);
+    if (Number.isFinite(expMs) && expMs <= nowMs) return null;
+  }
   return formatStandupSessionRow(row);
 }
 

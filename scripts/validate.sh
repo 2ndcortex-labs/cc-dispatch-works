@@ -4455,8 +4455,9 @@ assert.equal(rNotif.status, 202);
 
 const rTools = await mcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
 assert.equal(rTools.status, 200);
-assert.equal(rTools.json.result.tools.length, 1);
-assert.equal(rTools.json.result.tools[0].name, 'post_standup_docs');
+assert.equal(rTools.json.result.tools.length, 2);
+assert.ok(rTools.json.result.tools.some((t) => t.name === 'get_project_standup_context'));
+assert.ok(rTools.json.result.tools.some((t) => t.name === 'post_standup_docs'));
 
 // Mint a dedicated stand-up session for MCP testing
 const rMcpLaunch = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/launch', {
@@ -4559,7 +4560,8 @@ assert.equal(rRevLaunch.status, 201);
 const revLaunch = await rRevLaunch.json();
 assert.equal(revLaunch.isRevision, true);
 assert.equal(revLaunch.project_slug, 'voice-sync');
-assert.ok(revLaunch.geminiPrompt.includes('Revise or expand docs for existing Project "voice-sync"'));
+assert.ok(revLaunch.geminiPrompt.includes('Run a follow-up review and doc-update Stand-Up for existing Project "voice-sync"'));
+assert.ok(revLaunch.geminiPrompt.includes('get_project_standup_context'));
 assert.ok(revLaunch.geminiPrompt.includes('Revision focus: Add webhooks plane'));
 
 const rDashUi = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
@@ -4703,7 +4705,84 @@ try {
 assert.ok(dashUiHtml.includes('rp-edit-modal'));
 assert.ok(dashUiHtml.includes('rp-supers-modal'));
 assert.ok(dashUiHtml.includes('nw-planes-wrap'));
+assert.ok(dashUiHtml.includes('🎙️ Stand-Up'));
 assert.ok(fs.readFileSync('./scripts/org-setup-gsm.sh', 'utf8').includes('SCL_ORDERBOOK_INGEST_TOKEN'));
+
+// Test 7-day mid-lifespan STANDUP_TOKEN, get_project_standup_context MCP tool, expiry enforcement, & Super doc-update notification
+const {
+  createStandupSession: createSuSess,
+  recordProgressUpdate: recProg,
+  listCrewSuperAdvice: listAdv,
+} = await import('./templates/fleet-dashboard/orderbook.mjs');
+const followUpSess = await createSuSess(db, { projectSlug: 'highway-one', title: 'Weekly review' });
+assert.ok(followUpSess.expires_at, 'standup session must have 7-day expires_at');
+const ttlDiffDays = (Date.parse(followUpSess.expires_at) - Date.parse(followUpSess.created_at)) / 86400_000;
+assert.ok(ttlDiffDays > 6.9 && ttlDiffDays < 7.1, `expected ~7d TTL, got ${ttlDiffDays}`);
+await recProg(db, 'api-crew', { phase: 'done', summary: 'Shipped v1 API milestone', author: 'super' });
+
+const rMcpList = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+}), env);
+assert.equal(rMcpList.status, 200);
+const mcpListJson = await rMcpList.json();
+const mcpToolNames = (mcpListJson.result?.tools || []).map((t) => t.name);
+assert.ok(mcpToolNames.includes('get_project_standup_context'), 'MCP tools/list must include get_project_standup_context');
+assert.ok(mcpToolNames.includes('post_standup_docs'), 'MCP tools/list must include post_standup_docs');
+
+const rCtx = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/call',
+    params: { name: 'get_project_standup_context', arguments: { standup_token: followUpSess.token, include_doc_contents: false } },
+  }),
+}), env);
+assert.equal(rCtx.status, 200);
+const ctxJson = await rCtx.json();
+assert.equal(ctxJson.result?.isError, undefined);
+const ctxData = ctxJson.result?.structuredContent;
+assert.equal(ctxData.project_slug, 'highway-one');
+assert.ok(ctxData.recent_progress.some((p) => p.summary.includes('Shipped v1 API milestone')));
+
+// Post a revised charter.md and verify active Super notification includes charter guard
+const rCharterPost = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: {
+      name: 'post_standup_docs',
+      arguments: {
+        standup_token: followUpSess.token,
+        files: [{ path: 'crews/api-crew/charter.md', content: '# Charter — api-crew\nUpdated scope.' }],
+      },
+    },
+  }),
+}), env);
+assert.equal(rCharterPost.status, 200);
+const advList = await listAdv(db, { workerSlug: 'api-crew', status: 'open', limit: 10 });
+assert.ok(advList.some((a) => String(a.judgement || '').includes('Stand-Up updated super-docs') && String(a.judgement || '').includes('do NOT silently overwrite')), 'active Super must be notified with charter guard');
+
+// Force expiry on followUpSess and verify rejection
+await db.prepare('UPDATE standup_sessions SET expires_at = ? WHERE token = ?').bind('2020-01-01T00:00:00.000Z', followUpSess.token).run();
+const rExpiredCtx = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    jsonrpc: '2.0',
+    id: 4,
+    method: 'tools/call',
+    params: { name: 'get_project_standup_context', arguments: { standup_token: followUpSess.token } },
+  }),
+}), env);
+const expJson = await rExpiredCtx.json();
+assert.equal(expJson.result?.isError, true, 'expired STANDUP_TOKEN must be rejected');
 NODE_EOF
 echo "Per-Stand-Up Unique Ingest Endpoint & Document Revisioning tests passed!"
 

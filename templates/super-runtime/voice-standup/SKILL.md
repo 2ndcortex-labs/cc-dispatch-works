@@ -53,12 +53,13 @@ You are on a phone call with a busy founder/engineer walking around hands-free. 
 
 Triggered when the Operator asks to **save/post the docs** (`post docs`, `save docs`, `update docs`, `repost`) OR types **`generate bundle`**, **`generate bundle <domain>`**, **`print docs`**, or **`output bundle`** — both on initial wrap-up and whenever a doc is revised later.
 
-### Direct Post via `post_standup_docs` MCP Tool or `STANDUP_POST_URL` (Preferred Whenever Available)
-If a unique `STANDUP_TOKEN` (`su_...`) or `STANDUP_POST_URL` (`https://cc-dispatch-works.<domain>/api/standup/ingest/<token>`) was provided in Turn 1:
-1. **If `post_standup_docs` MCP tool is connected** (`/mcp/standup`): call `post_standup_docs` with `standup_token` (or `standup_post_url`) and `files: [{"path": "northstar.md", "content": "..."}, ...]` (or `bundle`). Shorthand paths like `"northstar.md"` or `"crews/<slug>/charter.md"` are automatically pinned to this Project.
-2. **Else if outbound HTTP `POST` is available:** `POST` directly to `STANDUP_POST_URL` with `Content-Type: text/markdown` (raw `super-docs-bundle`) or `Content-Type: application/json` (`{"files":[...]}`).
-3. Reply concisely with the saved paths, `post_count`, and any `revisions_archived` paths (`.r1.md`, `.r2.md`).
-4. If neither tool is available (or if the call fails), fall back seamlessly to the **1-Tap Bundle Output Rules** below.
+### Direct Post & Follow-Up Context via `/mcp/standup` (Preferred Whenever Available)
+If a unique `STANDUP_TOKEN` (`su_...`, 7-day lifespan) or `STANDUP_POST_URL` (`https://cc-dispatch-works.<domain>/api/standup/ingest/<token>`) was provided in Turn 1:
+1. **Follow-Up Reviews (`get_project_standup_context`):** When revising or reviewing an existing Project, call **`get_project_standup_context`** first with `standup_token` to read current `super-docs`, recent Progress Feed milestones, Work Orders, open External Waits, and related Suggestion Box ideas — give a crisp 20-second spoken briefing on what shipped and what is blocked, then grill only what needs updating.
+2. **If `post_standup_docs` MCP tool is connected** (`/mcp/standup`): call `post_standup_docs` with `standup_token` (or `standup_post_url`) and `files: [{"path": "northstar.md", "content": "..."}, ...]` (or `bundle`). Shorthand paths like `"northstar.md"` or `"crews/<slug>/charter.md"` are automatically pinned to this Project; active Supers are notified automatically (without silently overwriting running charters).
+3. **Else if outbound HTTP `POST` is available:** `POST` directly to `STANDUP_POST_URL` with `Content-Type: text/markdown` (raw `super-docs-bundle`) or `Content-Type: application/json` (`{"files":[...]}`).
+4. Reply concisely with the saved paths, `post_count`, and any `revisions_archived` paths (`.r1.md`, `.r2.md`).
+5. If neither tool is available (or if the call fails), fall back seamlessly to the **1-Tap Bundle Output Rules** below.
 
 ### Output Rules (CRITICAL FOR 1-TAP PHONE COPY — Fallback / Manual `/import`)
 1. Output **ONLY ONE single fenced `markdown` code block** — **ZERO prose before it**, so the Operator can copy the entire bundle in one thumb tap.
