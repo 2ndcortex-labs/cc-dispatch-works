@@ -696,7 +696,7 @@ export async function getFleetExternalWaitsSummary(db) {
 
 const BUNDLE_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const ALLOWED_BUNDLE_PATH_RES = [
-  /^projects\/([a-z0-9][a-z0-9-]{0,62})\/(northstar|manifesto|geometry)\.md$/,
+  /^projects\/([a-z0-9][a-z0-9-]{0,62})\/(northstar|manifesto|geometry|DECISIONS)\.md$/,
   /^projects\/([a-z0-9][a-z0-9-]{0,62})\/crews\/([a-z0-9][a-z0-9-]{0,62})\/(charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\.md$/,
   /^projects\/([a-z0-9][a-z0-9-]{0,62})\/crews\/([a-z0-9][a-z0-9-]{0,62})\/notes\/([a-z0-9][a-z0-9._-]{0,62}\.md)$/,
   /^crews\/([a-z0-9][a-z0-9-]{0,62})\/(northstar|manifesto|charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\.md$/,

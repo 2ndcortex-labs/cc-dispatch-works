@@ -27,8 +27,8 @@ Every workstream must also declare its billing mode in `geometry.md` based on **
 Maintain a strict boundary between **oversight documents** and **execution-agent documents**:
 
 - **Operator + Lead Only (Never shown directly to Execution Agents):**
-  - **Project-Level:** `northstar.md`, `manifesto.md`, `geometry.md`
-  - **Lead / Oversight-Level** *(organized with a section per workstream)*: `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`
+  - **Project-Level:** `northstar.md`, `manifesto.md`, `geometry.md`, `DECISIONS.md` *(cross-plane consistency ledger)*
+  - **Lead / Oversight-Level** *(organized with a section per workstream)*: `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, local `DECISIONS.md`
 - **Handed Directly to Each Execution Agent (100% Self-Contained):**
   - **Workspace-Level:** `charter.md` *(one per workstream; must contain zero references to upstream oversight docs, orchestration roles, or build-platform internals).*
 
@@ -80,6 +80,21 @@ Every project operates across **two strictly separate secret planes** — with *
   - **Inter-Workstream Contracts & Sequencing:** Interfaces/schemas between workstreams, who owns each contract, and stand-up order.
   - **Runtime Secrets Contract (Plane B only):** Declares `Organization Runtime Standard` vs. `External Target`, how app code consumes secrets (env vars / bindings + `.env.example` manifest), and which keys have dev/sandbox counterparts vs. **Prod-Only / Ops-Injected**. *(Skip Plane A build/platform auth.)*
 - **What does *not* belong:** Escalation rules, live environment URLs/current phase, Plane A platform auth mechanics, or secret values.
+
+#### `DECISIONS.md` *(Project-Level Cross-Plane Consistency Ledger — Visible Across All Workstreams)*
+- **What belongs:**
+  - **Cross-Plane & Project-Wide Rulings:** Settled decisions that affect more than one workstream — shared API/schema changes, auth/error formats, design tokens, vendor rulings, and resolved ambiguities (dated, with affected workstreams and rationale).
+- **What does *not* belong:** Single-workstream local rulings (those belong in that workstream's local `DECISIONS.md`), shift-by-shift status (`HANDOFF.md`), or secret values.
+
+### Lead / Oversight Decision Rubric (Strict Order of Precedence)
+
+Every non-trivial decision during execution is evaluated in this exact order:
+1. **Red Lines & Platform Invariants:** Zero secrets, Plane A vs. Plane B secrets boundary, ToS billing boundary, membrane purity. *Never trade away.*
+2. **Mission & Non-Goals (`northstar.md`):** Advances the North Star outcome and stays out of explicit non-goals.
+3. **Ranked Trade-Offs (`manifesto.md`):** Follows the manifesto's declared winner when two good qualities collide.
+4. **Cross-Plane Consistency (`geometry.md` + Project `DECISIONS.md`):** Respects contract ownership and shared invariants across sibling workstreams.
+5. **Reversibility & Blast Radius:** Local two-way doors → decide autonomously; one-way doors (breaking contracts, migrations, prod deploys, new vendors, cost/ToS impact, unsettled ambiguity) → escalate to the Operator with 2–3 concrete options and a clear recommendation.
+6. **Log the Ruling:** Record *what was decided and why* in local `DECISIONS.md` (single workstream) or Project `DECISIONS.md` (cross-plane).
 
 ---
 

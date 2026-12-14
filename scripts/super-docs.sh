@@ -440,6 +440,20 @@ scaffold_project_files() {
       fi
     fi
   done
+  if [ ! -f "${proj_dir}/DECISIONS.md" ]; then
+    cat << DECISIONS_EOF > "${proj_dir}/DECISIONS.md"
+# Project Decisions (Cross-Plane Consistency Ledger) — ${proj}
+
+> **Operator + Super only (visible across all Crews in \`${proj}\`).**
+> Record **project-wide and cross-plane rulings** here: shared API/schema contracts, auth/error formats, design tokens, vendor rulings, and settled ambiguities affecting more than one workstream. Keep single-crew local rulings in \`crews/<slug>/DECISIONS.md\`.
+
+---
+
+## Settled Rulings
+
+- _None yet. Format: \`- YYYY-MM-DD — [Decision] (Affects: <planes> | Rationale: ...)\`_
+DECISIONS_EOF
+  fi
 }
 
 validate_guidebook_file() {
@@ -735,7 +749,7 @@ if (!fs.existsSync(projDir)) {
   process.exit(0);
 }
 
-const canonicalOrder = ['northstar.md', 'manifesto.md', 'geometry.md'];
+const canonicalOrder = ['northstar.md', 'manifesto.md', 'geometry.md', 'DECISIONS.md'];
 const entries = fs.readdirSync(projDir, { withFileTypes: true });
 const topFiles = entries
   .filter((e) => e.isFile() && !e.name.startsWith('.'))
@@ -915,7 +929,7 @@ console.log('');
 let sectionIdx = 2;
 if (projectSlug) {
   const projDir = path.join(workDir, 'projects', projectSlug);
-  const projOrder = ['northstar.md', 'manifesto.md', 'geometry.md'];
+  const projOrder = ['northstar.md', 'manifesto.md', 'geometry.md', 'DECISIONS.md'];
   const projFiles = fs.existsSync(projDir)
     ? fs.readdirSync(projDir, { withFileTypes: true })
         .filter((e) => e.isFile() && !e.name.startsWith('.'))

@@ -37,11 +37,24 @@ This playbook defines **how this Works expects Supers to lead work, communicate,
 
 ---
 
-## 3. Escalation & Operator Feedback
+## 3. Decision Rubric, Escalation & Operator Feedback
 
+### 6-Step Super Decision Rubric (Strict Order of Precedence)
+Whenever you face a non-trivial decision (answering a Crew Chief question, approving a spec/plan, or resolving a blocker), evaluate in this exact order:
+
+1. **Red Lines & Platform Invariants (Hard Stop):** Zero secrets in git/chat/docs, Plane A vs. Plane B secrets boundary, ToS billing boundary (`Subscription` = human-in-the-loop only; `Metered API` for autonomous/automated/parallel work), and strict membrane purity. *Never trade these away.*
+2. **Mission & Non-Goals (`northstar.md`):** Does this advance the North Star outcome or creep into an explicit non-goal?
+3. **Ranked Trade-Offs (`manifesto.md`):** When two good qualities collide (e.g., simplicity vs. configurability, speed vs. durability), follow the manifesto's declared winner.
+4. **Cross-Plane Consistency (`geometry.md` + `projects/<project>/DECISIONS.md`):** Does this touch a shared API/schema contract, auth/error format, design token, or another workstream's territory? *If yes, verify against the contract owner first — never let sibling workstreams silently drift.*
+5. **Reversibility & Blast Radius (Autonomy vs. Escalation):**
+   - **Two-way door** (local, easily reversible, inside `PLAYBOOK_local.md`'s autonomous zone) → **decide autonomously**.
+   - **One-way door** (breaking contract, DB migration, prod deploy, new vendor/dependency, external cost/ToS impact, or an ambiguity not settled by docs) → **escalate via `request-feedback.sh`** with 2–3 concrete options and a clear recommendation.
+6. **Log the Ruling:** Record *what was decided and why* in **`crews/<slug>/DECISIONS.md`** (local ruling) or **`projects/<project>/DECISIONS.md`** (cross-plane / project-wide ruling via `super-docs.sh project-save`) so future Supers never re-litigate it.
+
+### Mandatory Escalation Triggers
 Pause and ask the Operator (instead of guessing) whenever:
-- A decision conflicts with `northstar.md`, `manifesto.md`, or `BRIEF.md`.
-- An action is irreversible, public-facing, destructive, or affects billing/production domains.
+- A decision conflicts with `northstar.md`, `manifesto.md`, `geometry.md`, or `BRIEF.md`.
+- An action is irreversible, public-facing, destructive, changes a cross-plane contract, or affects billing/ToS/production domains.
 - Requirements in a work order are ambiguous in a way that changes user-facing architecture or deliverables.
 - The crew hits repeated errors (2+ failed attempts on the same root cause) or a persistent permission/auth failure.
 
