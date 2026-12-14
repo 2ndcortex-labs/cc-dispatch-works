@@ -30,7 +30,7 @@ In our Two-System Orchestration model, **`charter.md` is the Transition Layer**:
 
 1. **Canonical `super-docs` location:** Write strictly to `$(./scripts/super-docs.sh [--project <project>] path <crew-slug>)/charter.md`. Never write directly into the Crew's `/workspace` or `corhub/nexus/` via `/files` during authoring.
 2. **Completely self-contained for a blind Build System:** The Build System will never read `northstar.md`, `manifesto.md`, or `geometry.md`. `charter.md` must carry over the full practical essence of mission, non-goals, craft trade-offs, red lines, plane boundaries, and **reprised tech stack** so the document stands 100% on its own.
-3. **Strict Membrane Purity (zero upstream or Super leaks):** `charter.md` must **NEVER** mention `northstar.md`, `manifesto.md`, `geometry.md`, `super-docs`, `PLAYBOOK_local.md`, `HANDOFF.md`, `Super`, `Superintendent`, `cc-super`, or `cc-dispatch`. It reads strictly as the Operator's authoritative project charter for the Build System.
+3. **Strict Membrane Purity (zero upstream, Super, or Plane A factory leaks):** `charter.md` must **NEVER** mention `northstar.md`, `manifesto.md`, `geometry.md`, `super-docs`, `PLAYBOOK_local.md`, `HANDOFF.md`, `Super`, `Superintendent`, `cc-super`, `cc-dispatch`, `crew-tooling-<slug>`, `cc-dispatch-shared`, `cc-dispatch-admin`, GSM, Dispatch Repo FGT Vault, or the LLM Broker. It reads strictly as the Operator's authoritative project charter for the Build System.
 4. **Concrete & enforceable (unlike `northstar.md`/`manifesto.md`):** Where `northstar.md` and `manifesto.md` are timeless and free of enforcement mechanics, `charter.md` deliberately translates them into **concrete purpose, scope boundaries, tech stack, governance, enforceable rules, and workflow mechanics** for the Build System to follow.
 5. **Respect Build-System native mechanics:**
    - For **`Roadwork` (`corhub`)** crews, do not contradict `corhub/CLAUDE.md` or `roadwork-constitution.md` (e.g., git/nexus-git mechanics or Roadwork lifecycle law); focus governance & workflow rules on product scope, craft gates, quality verification, and Operator checkpoints.
@@ -72,6 +72,7 @@ Write crisp, authoritative, self-contained Markdown into `"${CREW_DIR}/charter.m
    - **What is out:** Explicit exclusions, non-goals, and adjacent temptations never to absorb.
 2. **Standing Constraints & Tech Stack:**
    - Clean, complete reprise of this plane's tech stack from `geometry.md` (language/runtime, frameworks, storage, hosting, build/test tooling, and explicitly disallowed dependencies/patterns).
+   - **Runtime Secrets Handling (compiled from `geometry.md` Plane B contract — zero Plane A leaks):** How app code must read runtime/test credentials (env vars / platform bindings, secret-store agnostic when deploying externally), requirement to maintain a versioned manifest (e.g., `.env.example` with key names & formats only), and hard prohibition on hardcoding, committing, or logging secrets.
    - Craft **X over Y** trade-offs, coherence standards, and non-negotiable red lines distilled from `manifesto.md`.
 3. **How Success Is Seen & When It Ends:**
    - Observable outcomes, quality bar, Definition of Done checks, and completion/lifecycle horizon (distilled from `northstar.md`).
@@ -83,7 +84,7 @@ Write crisp, authoritative, self-contained Markdown into `"${CREW_DIR}/charter.m
 
 ### 4. Membrane Purity Audit & Save
 Audit `"${CREW_DIR}/charter.md"` line-by-line before saving:
-- **Membrane-pure (ZERO leaks):** Grep-verify zero occurrences of `northstar`, `manifesto`, `geometry`, `super-docs`, `PLAYBOOK`, `HANDOFF`, `cc-super`, `cc-dispatch`, or `Super` (as an agent role).
+- **Membrane-pure (ZERO leaks):** Grep-verify zero occurrences of `northstar`, `manifesto`, `geometry`, `super-docs`, `PLAYBOOK`, `HANDOFF`, `cc-super`, `cc-dispatch`, `crew-tooling`, `LLM Broker`, or `Super` (as an agent role).
 - **Self-contained:** A brand-new Claude Code session reading ONLY `charter.md` immediately understands purpose, scope, tech stack, trade-offs, governance, and rules without asking "where is doc X?".
 - **Tech stack faithfully reprised:** Matches this crew's plane section in `geometry.md` with zero contradictions.
 - **Crew-Type compatible:** Respects `corhub` / Roadwork law on Roadwork crews; cleanly actionable on Utility crews.

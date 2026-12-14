@@ -62,11 +62,15 @@ For each plane, lock in its concrete **Tech Stack** (offering a sharp default al
 - Build, lint, test, and preview toolchain
 - Explicitly call out any **banned/rejected stack defaults** that follow from `manifesto.md`.
 
-#### Branch C — Inter-Plane Contracts & Sequencing
+#### Branch C — Inter-Plane Contracts, Runtime Secrets & Sequencing
 - **Contracts & Boundaries:** How do sibling planes exchange data or artifacts (HTTP/REST/RPC schemas, event topics, shared packages, static assets), and which plane is the authoritative owner of each contract?
+- **Runtime Secrets Contract (Plane B only — skip Plane A):** Remind the Operator briefly that **Plane A (Factory / Build Secrets)** — GitHub repo tokens, LLM provider keys (Dispatch LLM Broker), MCP auth, and per-crew dev/preview tooling keys — is already handled automatically by `cc-dispatch` and does not belong here. Lock in **Plane B (Product / Runtime Secrets)** for the finished work product:
+  - **Runtime Secrets Target:** Does this product run on **Org-Standard** (e.g., GSM → Cloudflare Workers / Railway / internal Utility runtime) or an **External Target** (e.g., AWS Secrets Manager, Vercel Env, Client Vault, self-hosted `.env`)?
+  - **App Consumption & Manifest Rule:** Confirm how code reads runtime secrets (env vars / platform bindings — secret-store agnostic for external products) and the versioned manifest file (e.g., `.env.example` with key names & formats only, zero values).
+  - **Dev/Preview vs. Prod-Only Split:** Clarify which keys have dev/sandbox equivalents vs. which are **Prod-Only / Ops-Injected** (never placed in Crew containers).
 - **Bootstrapping Order & Shared Invariants:** Does one plane need to stand up before another (e.g., schema/API before UI), and are there shared cross-plane invariants (auth format, error contract, design tokens, version discipline)?
 
-Give a brief **spoken recap checkpoint** listing all planes, crew slugs, Crew Types, tech stacks, and boundaries, and get explicit confirmation before writing.
+Give a brief **spoken recap checkpoint** listing all planes, crew slugs, Crew Types, tech stacks, runtime secrets target, and boundaries, and get explicit confirmation before writing.
 
 ### 3. Draft `geometry.md`
 Write crisp, scannable Markdown into `"${PROJ_DIR}/geometry.md"`:
@@ -78,6 +82,7 @@ Write crisp, scannable Markdown into `"${PROJ_DIR}/geometry.md"`:
   - **Explicitly Off-Limits** (sibling planes' territory)
   - **Tech Stack** (structured bullets ready for `cc-super-charter` to reprise verbatim/cleanly)
   - **Contracts & Interfaces** (authoritative owner vs. consumer)
+- **Runtime Secrets Contract (Plane B):** Target runtime store (`Org-Standard` vs. `External Target`), app consumption pattern + manifest file (`.env.example`), and Dev/Preview vs. Prod-Only boundary *(zero secret values; Plane A build/tooling secrets stay in `cc-dispatch` / `BRIEF.md`)*.
 - **Cross-Plane Sequencing & Shared Invariants**
 
 ### 4. Verify & Save
@@ -85,6 +90,7 @@ Audit `"${PROJ_DIR}/geometry.md"` before saving:
 - **Explicit Crew Type per plane:** Every plane in both the Plane Map Overview table and its `## Plane: <crew-slug>` section specifies an unambiguous **`Roadwork`** or **`Utility`** Crew Type (never blank or `Roadwork / Utility`) with a brief rationale.
 - **Zero overlap:** No two planes claim ownership of the same codebase or surface without an explicit owner/consumer split.
 - **Complete tech stacks:** Every plane section contains a clear, actionable tech stack ready to be reprised in its `charter.md`.
+- **Runtime Secrets Contract (Plane B) declared:** Clearly states `Org-Standard` vs. `External Target` and code consumption/manifest rules without duplicating Plane A factory secrets or embedding values.
 - **Manifesto-aligned:** Every stack choice honors `manifesto.md` trade-offs and red lines.
 - **Zero secrets, zero Super policing.**
 

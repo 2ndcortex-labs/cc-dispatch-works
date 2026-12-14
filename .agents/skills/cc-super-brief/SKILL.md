@@ -58,12 +58,16 @@ Walk the decision tree in dependency order, skipping anything already establishe
 - **Key External Dependencies:** Third-party APIs, services, data sources, or partner constraints this Crew depends on.
 - **Applicable Works Guidebook Templates (`guidebooks/`):** Check the Works Guidebook Templates catalog printed by `super-docs.sh hydrate` (or `./scripts/super-docs.sh guidebook-list`). Confirm which existing templates apply to this Crew (so a Roadwork Super wires `/roadwork-config guidebook-templates` and pulls them at Atlas stand-up), and note any missing topic that should be authored via `cc-super-guidebook`.
 
-#### Branch C — Current Horizon, Constraints & Supporting Notes
+#### Branch C — Current Horizon, Secrets Boundary (Plane A vs. Plane B), Constraints & Supporting Notes
 - **Current Phase & Immediate Horizon:** Where things stand today (greenfield, MVP build, launch prep, steady-state maintenance) and the immediate concrete milestone or focus area.
+- **Secrets Boundary (Plane A Awareness — Do Not Duplicate Platform Auth):**
+  - **Already handled automatically by Plane A (`cc-dispatch`) — skip asking about these:** GitHub Target/Reference repo FGTs (Dispatch Repo FGT Vault & Project Target GH Org token), LLM provider API keys (Project API Provider Vault + Dispatch LLM Broker), and MCP Bearer auth (`derive-token.sh`).
+  - **Ask ONLY for extra Plane A tooling keys** this Crew needs in `crew-tooling-<slug>` (or copied from `cce-tooling-pool`) — e.g., preview deploy tokens, dev/sandbox third-party API keys, custom CLI/MCP keys — **key names and scopes only, zero values**.
+  - **Flag Plane B (Prod-Only / Ops-Injected) secrets** from `geometry.md`'s Runtime Secrets Contract so every Super knows which production credentials must **never** be injected into the Crew container (unless this is an internal Utility crew explicitly authorized to hold runtime credentials).
 - **Hard External Constraints:** Deadlines, budget/cost bounds, regulatory/security/brand limits, target browsers/devices, or fixed client commitments.
 - **Optional Deep Specs (`notes/*.md`):** Ask if there are existing API specs, data models, wireframes, or domain glossaries worth capturing as focused `notes/<topic>.md` files (every `.md` file under `crews/<slug>/` appears as a hover-preview chip on CC Dispatch Works).
 
-*(If the Operator mentions Super escalation rules, test gates, or work-order auto-claim rules during this interview, capture them mentally for Stage 3 `PLAYBOOK_local.md` — keep them out of `BRIEF.md`.)*
+*(If the Operator mentions Super escalation rules, test gates, or work-order auto-claim rules during this interview, capture them mentally for Stage 4 `PLAYBOOK_local.md` — keep them out of `BRIEF.md`.)*
 
 Give a brief **spoken recap checkpoint** and get explicit confirmation before writing.
 
@@ -76,8 +80,7 @@ Write scannable, concrete Markdown into `"${DOCS_DIR}/BRIEF.md"`:
 - **Applicable Works Guidebook Templates:** Exact kebab-case `<slug>` names from `<works>/super-docs/guidebooks/` that apply to this Crew (and Roadwork's org-wide store URL `https://cc-dispatch-works.<domain>/api/guidebook-templates`).
 - **Current Horizon & Immediate Deliverables:** What the Crew is focused on right now (updated cleanly as phases evolve).
 - **Hard External Constraints:** Fixed boundaries imposed from outside (deadlines, compliance, compatibility, external limits).
-
-- **Tooling Secret Manifest (Names Only, Zero Values):** Required per-crew tooling secret key names and purposes (e.g., scoped GitHub PAT, preview deploy token, MCP/CLI tooling keys — distinct from app/prod operational secret stores) so the Super knows what to inject into `crew-tooling-<slug>`.
+- **Tooling Secret Manifest (Plane A — Names Only, Zero Values):** Extra per-crew dev/preview/CLI tooling secret key names and purposes to inject into `crew-tooling-<slug>` (excluding GitHub repo FGTs, LLM Broker keys, and MCP auth already managed by `cc-dispatch`), plus an explicit **Prod-Only / Off-Limits (Plane B)** note listing runtime secrets that must never enter the Crew container.
 
 ### 4. Verify & Save
 Audit `"${DOCS_DIR}/BRIEF.md"` before saving:

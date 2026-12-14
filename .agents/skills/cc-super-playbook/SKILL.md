@@ -48,6 +48,9 @@ Walk the decision tree in dependency order:
 #### Branch A — Autonomy vs. Escalation (`request-feedback.sh`)
 - **Autonomous Zone:** What changes can the Super direct, verify, and accept without interrupting the Operator? (e.g., internal refactors, unit tests, local commits, preview builds).
 - **Mandatory Escalation Gates:** Beyond `shared/PLAYBOOK.md`'s defaults, what specific actions MUST pause for Operator ruling via `request-feedback.sh`? (e.g., pushing to Target Repo remotes, opening/merging PRs, deploying to staging/prod, adding dependencies, database migrations, changing copy/pricing, touching auth/billing).
+- **Secrets Escalation Boundary (Plane A vs. Plane B):** Confirm the clean split:
+  - **Plane A (missing dev/preview tooling key):** Super checks `BRIEF.md` manifest, uses `crew-secrets.sh copy-from` for approved pool keys, or asks the Operator to enter the value via browser-masked `https://<slug>.<domain>/tooling-secrets?key=<KEY>` (never in chat).
+  - **Plane B (prod / live runtime secret):** Hard-escalate via `request-feedback.sh` — never inject live production credentials into a Crew container unless this is an internal Utility crew explicitly authorized here.
 - **Failure / Retry Ceiling:** Confirm or override the default *"2 failed attempts on the same root cause → escalate"* rule.
 
 #### Branch B — Verification, Visual Review & Crew-Type Mechanics
@@ -60,7 +63,7 @@ Walk the decision tree in dependency order:
 #### Branch C — Dispatch Work Orders, Cadence & Cost/Context Hygiene
 - **Work-Order Auto-Claim Overrides:** Keep `shared/PLAYBOOK.md` defaults (auto-claim `P0`/`P1` and unambiguous `P2`/`P3`), or require Operator pre-approval before claiming new Dispatch orders?
 - **Progress Update Cadence:** Inherit `shared/PLAYBOOK.md` (on claim, stage transitions, 15m heartbeat, mandatory end-of-shift) or tighten/loosen it?
-- **Budget, Pacing & Context Rules:** Any crew-specific model/effort preferences, `/autocompact` threshold, or USD/turn ceiling (especially important if the Crew runs on metered Anthropic API or OpenRouter billing)?
+- **Budget, Pacing & Context Rules:** Any crew-specific model/effort preferences, `/autocompact` threshold, or USD/turn ceiling (especially important if the Crew runs on metered API / LLM Broker billing)?
 
 Give a brief **spoken recap checkpoint** summarizing all crew-specific overrides and get explicit confirmation before writing.
 
@@ -68,10 +71,10 @@ Give a brief **spoken recap checkpoint** summarizing all crew-specific overrides
 Write crisp, scannable, delta-only operational rules into `"${DOCS_DIR}/PLAYBOOK_local.md"`:
 
 - **Inheritance Header:** Clear statement that this file only extends or overrides `shared/PLAYBOOK.md` for the `<slug>` Crew plane under Road Project `<project>` (and never weakens system invariants).
-- **Autonomy & Escalation Boundaries:** Explicit **Autonomous** vs. **Must Escalate (`request-feedback.sh`)** lists.
+- **Autonomy & Escalation Boundaries:** Explicit **Autonomous** vs. **Must Escalate (`request-feedback.sh`)** lists, including the Plane A (tooling secret via `copy-from` or `/tooling-secrets`) vs. Plane B (prod secret hard-stop) boundary.
 - **Verification & Visual Preview Gates:** Concrete test/build checks and `/workspace/preview/` review rules.
 - **Crew Workflow Rules (`Roadwork` or `Utility`):** Stage check-ins, branch/push policy, and repo discipline.
-- **Dispatch Work Orders, Progress & Pacing Overrides:** Only deviations from `shared/PLAYBOOK.md` (plus any API/OpenRouter cost guardrails).
+- **Dispatch Work Orders, Progress & Pacing Overrides:** Only deviations from `shared/PLAYBOOK.md` (plus any API / LLM Broker cost guardrails).
 
 ### 4. Verify & Save
 Audit `"${DOCS_DIR}/PLAYBOOK_local.md"` before saving:
