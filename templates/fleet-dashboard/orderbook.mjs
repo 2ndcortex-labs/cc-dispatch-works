@@ -3174,3 +3174,117 @@ export async function getFleetProviderSummaryMaps(db) {
   }
   return { byProject, byCrew };
 }
+
+// ---------------------------------------------------------------------------
+// Monotonic Subscription Send-Slot Ticket Server (20–120s randomized pacing)
+// ---------------------------------------------------------------------------
+
+const subSlotsMigratedDbs = new WeakSet();
+
+export async function ensureSubSendSlotsTable(db) {
+  if (!db || subSlotsMigratedDbs.has(db)) return;
+  try {
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS sub_send_slots (
+        account_key TEXT PRIMARY KEY,
+        last_seq INTEGER NOT NULL DEFAULT 0,
+        last_slot_at_ms INTEGER NOT NULL DEFAULT 0,
+        last_crew_slug TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+      )`
+    ).run();
+    subSlotsMigratedDbs.add(db);
+  } catch {
+    // Non-fatal
+  }
+}
+
+/**
+ * Atomically reserve the next monotonically sequenced send timestamp for a Claude Subscription account.
+ * Guarantees two SUB crews on the same account never fire prompts simultaneously; spaces consecutive
+ * sends by a randomized human gap between `minGapSec` (default 20s) and `maxGapSec` (default 120s).
+ */
+export async function reserveSubSendSlot(
+  db,
+  {
+    accountKey = 'sub:default',
+    crewSlug = '',
+    minGapSec = 20,
+    maxGapSec = 120,
+    nowMs = Date.now(),
+    randomFn = Math.random,
+  } = {}
+) {
+  if (!db) {
+    return { ok: false, error: 'D1 database binding not configured' };
+  }
+  await ensureSubSendSlotsTable(db);
+  const cleanAccount = String(accountKey || 'sub:default').trim().toLowerCase().slice(0, 160) || 'sub:default';
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase().slice(0, 80);
+  const minMs = Math.max(0, Number.isFinite(Number(minGapSec)) ? Number(minGapSec) : 20) * 1000;
+  const maxMs = Math.max(minMs, (Number.isFinite(Number(maxGapSec)) ? Number(maxGapSec) : 120) * 1000);
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const existing = await db.prepare(
+      'SELECT account_key, last_seq, last_slot_at_ms, last_crew_slug FROM sub_send_slots WHERE account_key = ? LIMIT 1'
+    ).bind(cleanAccount).first();
+
+    const rand = Math.min(0.999999, Math.max(0, Number(randomFn())));
+    const gapMs = minMs + Math.floor(rand * (maxMs - minMs + 1));
+    const nowIso = new Date(nowMs).toISOString();
+
+    if (!existing) {
+      const nextSeq = 1;
+      const slotAtMs = nowMs;
+      try {
+        await db.prepare(
+          `INSERT INTO sub_send_slots (account_key, last_seq, last_slot_at_ms, last_crew_slug, updated_at)
+           VALUES (?, ?, ?, ?, ?)`
+        ).bind(cleanAccount, nextSeq, slotAtMs, cleanCrew, nowIso).run();
+        return {
+          ok: true,
+          accountKey: cleanAccount,
+          crewSlug: cleanCrew,
+          seq: nextSeq,
+          sendAtMs: slotAtMs,
+          sendAt: new Date(slotAtMs).toISOString(),
+          waitMs: 0,
+          gapMs: 0,
+          previousCrewSlug: '',
+        };
+      } catch {
+        // Concurrent insert race — retry via UPDATE
+        continue;
+      }
+    }
+
+    const prevSeq = Number(existing.last_seq || 0);
+    const prevSlotMs = Number(existing.last_slot_at_ms || 0);
+    const nextSeq = prevSeq + 1;
+    const minNextMs = prevSlotMs > 0 ? (prevSlotMs + gapMs) : nowMs;
+    const slotAtMs = nowMs >= minNextMs ? nowMs : minNextMs;
+    const waitMs = Math.max(0, slotAtMs - nowMs);
+
+    const upd = await db.prepare(
+      `UPDATE sub_send_slots
+       SET last_seq = ?, last_slot_at_ms = ?, last_crew_slug = ?, updated_at = ?
+       WHERE account_key = ? AND last_seq = ?`
+    ).bind(nextSeq, slotAtMs, cleanCrew, nowIso, cleanAccount, prevSeq).run();
+
+    if (Number(upd?.meta?.changes || 0) > 0) {
+      return {
+        ok: true,
+        accountKey: cleanAccount,
+        crewSlug: cleanCrew,
+        seq: nextSeq,
+        sendAtMs: slotAtMs,
+        sendAt: new Date(slotAtMs).toISOString(),
+        waitMs,
+        gapMs,
+        previousCrewSlug: String(existing.last_crew_slug || ''),
+      };
+    }
+  }
+
+  return { ok: false, error: 'Could not reserve subscription send slot after concurrent retries' };
+}

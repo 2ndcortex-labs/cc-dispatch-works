@@ -268,6 +268,7 @@ const domains = [
   `${hostname}/api/guidebook-templates`,
   `${hostname}/api/guidebook-templates/*`,
   `${hostname}/api/llm/*`,
+  `${hostname}/api/sub-ticket/*`,
 ];
 
 async function cfReq(method, path, body) {

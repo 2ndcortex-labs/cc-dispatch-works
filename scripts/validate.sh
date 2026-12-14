@@ -7156,4 +7156,95 @@ assert.ok(loadEnvSh.includes('"cc-dispatch-shared" "cce-orchestrator-shared"'), 
 NODE_EOF
 echo "Multi-Works per CF Account & Cloudflare Domain Auto-Picker tests passed!"
 
+# 51. Monotonic Subscription Send-Slot Ticket Server (20–120s randomized pacing)
+echo "51. Testing Monotonic Subscription Send-Slot Ticket Server (/api/sub-ticket/:slug/reserve)..."
+node --no-warnings --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+
+const { default: worker, deriveWorkerToken } = await import('./templates/fleet-dashboard/worker.mjs');
+const obMod = await import('./templates/fleet-dashboard/orderbook.mjs');
+
+const sqlite = new DatabaseSync(':memory:');
+sqlite.exec(fs.readFileSync('./templates/fleet-dashboard/schema.sql', 'utf8'));
+const db = {
+  prepare(sql) {
+    let bound = [];
+    const stmt = {
+      bind(...args) { bound = args; return stmt; },
+      async first() { return sqlite.prepare(sql).get(...bound) ?? null; },
+      async all() { return { results: sqlite.prepare(sql).all(...bound) }; },
+      async run() {
+        const info = sqlite.prepare(sql).run(...bound);
+        return { success: true, meta: { changes: Number(info.changes || 0) } };
+      },
+    };
+    return stmt;
+  },
+};
+
+const env = {
+  DB: db,
+  CF_DOMAIN: 'mytunnels.fyi',
+  MCP_BASE_SECRET: 'test-sub-ticket-secret-51',
+};
+
+const tokA = await deriveWorkerToken(env.MCP_BASE_SECRET, 'crew-a');
+const tokB = await deriveWorkerToken(env.MCP_BASE_SECRET, 'crew-b');
+const tokC = await deriveWorkerToken(env.MCP_BASE_SECRET, 'crew-c');
+
+// 1. Unauthorized rejected
+const unauth = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/sub-ticket/crew-a/reserve', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', Authorization: 'Bearer bad-tok' },
+  body: JSON.stringify({ accountKey: 'sub:alice@example.com' }),
+}), env);
+assert.equal(unauth.status, 401);
+
+// 2. First SUB crew gets seq 1, waitMs 0 immediately
+const r1 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/sub-ticket/crew-a/reserve', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokA}` },
+  body: JSON.stringify({ accountKey: 'sub:alice@example.com' }),
+}), env);
+assert.equal(r1.status, 200);
+const t1 = await r1.json();
+assert.equal(t1.ok, true);
+assert.equal(t1.seq, 1);
+assert.equal(t1.waitMs, 0);
+
+// 3. Second SUB crew on SAME subscription immediately after gets seq 2 and 20–120s spacing
+const r2 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/sub-ticket/crew-b/reserve', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokB}` },
+  body: JSON.stringify({ accountKey: 'sub:alice@example.com' }),
+}), env);
+assert.equal(r2.status, 200);
+const t2 = await r2.json();
+assert.equal(t2.ok, true);
+assert.equal(t2.seq, 2);
+assert.ok(t2.waitMs >= 19000 && t2.waitMs <= 121000, `expected 20–120s waitMs, got ${t2.waitMs}`);
+assert.ok(t2.sendAtMs >= t1.sendAtMs + 20000, 'sendAtMs must be monotonically spaced by >=20s');
+assert.equal(t2.previousCrewSlug, 'crew-a');
+
+// 4. Third SUB crew on a DIFFERENT subscription gets seq 1, waitMs 0 (independent queue)
+const r3 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/sub-ticket/crew-c/reserve', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokC}` },
+  body: JSON.stringify({ accountKey: 'sub:bob@example.com' }),
+}), env);
+const t3 = await r3.json();
+assert.equal(t3.ok, true);
+assert.equal(t3.seq, 1);
+assert.equal(t3.waitMs, 0);
+
+// 5. Verify gateway.mjs & mcp-call.sh wire the ticket gate + 429 retry cleanly
+const gwSrc = fs.readFileSync('./templates/railway-worker/gateway.mjs', 'utf8');
+assert.ok(gwSrc.includes('acquireSubSendTicketIfNeeded') && gwSrc.includes('SUB_TICKET_WAIT') && gwSrc.includes('if (bil.isApiBilled) return'));
+const mcpSrc = fs.readFileSync('./scripts/mcp-call.sh', 'utf8');
+assert.ok(mcpSrc.includes('X-Sub-Ticket-Seq') && mcpSrc.includes('X-Sub-Ticket-Send-At'));
+NODE_EOF
+echo "Monotonic Subscription Send-Slot Ticket Server tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."

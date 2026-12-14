@@ -290,3 +290,11 @@ CREATE TABLE IF NOT EXISTS crew_billing_config (
   haiku_model TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS sub_send_slots (
+  account_key TEXT PRIMARY KEY,
+  last_seq INTEGER NOT NULL DEFAULT 0,
+  last_slot_at_ms INTEGER NOT NULL DEFAULT 0,
+  last_crew_slug TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);

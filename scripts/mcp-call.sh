@@ -55,27 +55,45 @@ const headers = {
 
 const sseUrl = `${workerUrl}/${service}/sse`;
 const controller = new AbortController();
-const timeout = setTimeout(() => {
-  console.error("ERROR: MCP SSE request timed out after 30s");
+const timeoutSec = Math.max(15, Number(process.env.MCP_CALL_TIMEOUT_SEC || 75));
+let timeout = setTimeout(() => {
+  console.error(`ERROR: MCP SSE request timed out after ${timeoutSec}s`);
   controller.abort();
   process.exit(1);
-}, 30000);
+}, timeoutSec * 1000);
 
-async function postJsonRpc(postUrl, payload) {
+async function postJsonRpc(postUrl, payload, extraHeaders = {}) {
   const postRes = await fetch(postUrl, {
     method: "POST",
-    headers: { ...headers, "Content-Type": "application/json" },
+    headers: { ...headers, ...extraHeaders, "Content-Type": "application/json" },
     signal: controller.signal,
     body: JSON.stringify(payload)
   });
   if (postRes.ok) return;
 
   const errText = await postRes.text();
+  let parsedErr = null;
   let detail = errText;
   try {
-    const parsed = JSON.parse(errText);
-    detail = parsed?.error?.message || parsed?.error || parsed?.message || errText;
+    parsedErr = JSON.parse(errText);
+    detail = parsedErr?.error?.message || parsedErr?.error || parsedErr?.message || errText;
   } catch {}
+  if (postRes.status === 429 && parsedErr?.error?.code === -32029 && parsedErr?.error?.data?.sendAtMs) {
+    const td = parsedErr.error.data;
+    const waitSec = Math.max(1, Number(td.retryAfterSec || Math.ceil(Number(td.waitMs || 20000) / 1000)));
+    console.error(`[mcp-call] Subscription pacing ticket #${td.seq}: waiting ${waitSec}s until ${td.sendAt}...`);
+    clearTimeout(timeout);
+    timeout = setTimeout(() => {
+      controller.abort();
+      console.error(`ERROR: MCP SSE request timed out after ${waitSec + timeoutSec}s`);
+      process.exit(124);
+    }, (waitSec + timeoutSec + 15) * 1000);
+    await new Promise((r) => setTimeout(r, waitSec * 1000));
+    return postJsonRpc(postUrl, payload, {
+      "X-Sub-Ticket-Seq": String(td.seq),
+      "X-Sub-Ticket-Send-At": String(td.sendAtMs),
+    });
+  }
   clearTimeout(timeout);
   controller.abort();
   if (postRes.status === 423) {

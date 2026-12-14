@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import {
+  detectWorkerBilling,
   evaluateRationing,
   getClaudeStateFile,
   getOrchestrationLockFile,
@@ -4405,8 +4406,106 @@ export const server = http.createServer((req, res) => {
         return proxyRequest(req, res, target, bodyBuf);
       }
 
+const SUB_TICKET_INLINE_MAX_WAIT_MS = 60000;
+
+async function acquireSubSendTicketIfNeeded(req) {
+  if (process.env.SUB_TICKET_DISABLED === '1') return { action: 'proceed' };
+  const bil = detectWorkerBilling();
+  // API / Broker crews bypass subscription send pacing completely
+  if (bil.isApiBilled) return { action: 'proceed' };
+
+  const ticketUrl = String(process.env.SUB_TICKET_URL || '').trim()
+    || (process.env.CF_DOMAIN && process.env.PROJECT_SLUG
+      ? `https://cc-dispatch-works.${String(process.env.CF_DOMAIN).trim().replace(/^\*\./, '')}/api/sub-ticket/${encodeURIComponent(process.env.PROJECT_SLUG)}/reserve`
+      : '');
+  if (!ticketUrl || !EXPECTED_TOKEN) return { action: 'proceed' };
+
+  // If caller already reserved a ticket and waited until sendAtMs, honor it without double-reserving
+  const existingSendAtMs = Number(req.headers['x-sub-ticket-send-at'] || 0);
+  const existingSeq = Number(req.headers['x-sub-ticket-seq'] || 0);
+  if (existingSeq > 0 && existingSendAtMs > 0) {
+    const remainingMs = existingSendAtMs - Date.now();
+    if (remainingMs <= 500) return { action: 'proceed', seq: existingSeq };
+    if (remainingMs <= SUB_TICKET_INLINE_MAX_WAIT_MS) {
+      await new Promise((r) => setTimeout(r, remainingMs));
+      return { action: 'proceed', seq: existingSeq };
+    }
+    return {
+      action: 'retry_later',
+      seq: existingSeq,
+      sendAtMs: existingSendAtMs,
+      sendAt: new Date(existingSendAtMs).toISOString(),
+      waitMs: remainingMs,
+      retryAfterSec: Math.ceil(remainingMs / 1000),
+    };
+  }
+
+  const acctId = String(bil.account?.id || bil.account?.email || 'default').trim().toLowerCase();
+  const accountKey = acctId.startsWith('sub:') ? acctId : `sub:${acctId}`;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 5000);
+    const resp = await fetch(ticketUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${EXPECTED_TOKEN}`,
+      },
+      body: JSON.stringify({ accountKey }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(t);
+    if (!resp.ok) return { action: 'proceed' }; // fail-open on transient Dispatch outage
+    const data = await resp.json().catch(() => null);
+    if (!data || !data.ok) return { action: 'proceed' };
+
+    const waitMs = Math.max(0, Number(data.waitMs || 0));
+    if (waitMs === 0) return { action: 'proceed', seq: data.seq };
+    if (waitMs <= SUB_TICKET_INLINE_MAX_WAIT_MS) {
+      await new Promise((r) => setTimeout(r, waitMs));
+      return { action: 'proceed', seq: data.seq };
+    }
+    return {
+      action: 'retry_later',
+      seq: data.seq,
+      sendAtMs: Number(data.sendAtMs || (Date.now() + waitMs)),
+      sendAt: data.sendAt || new Date(Date.now() + waitMs).toISOString(),
+      waitMs,
+      retryAfterSec: Math.max(1, Math.ceil(waitMs / 1000)),
+    };
+  } catch {
+    return { action: 'proceed' }; // fail-open if Dispatch ticket server is unreachable
+  }
+}
+
       if (info.promptText) {
-        registerAgPromptTicket(info.promptText);
+        acquireSubSendTicketIfNeeded(req).then((ticket) => {
+          if (ticket.action === 'retry_later') {
+            res.writeHead(429, {
+              'Content-Type': 'application/json',
+              'Cache-Control': 'no-store',
+              'Retry-After': String(ticket.retryAfterSec),
+            });
+            return res.end(JSON.stringify({
+              jsonrpc: '2.0',
+              id: info.id,
+              error: {
+                code: -32029,
+                message: `SUB_TICKET_WAIT: Subscription send-pacing ticket #${ticket.seq} reserved for ${ticket.sendAt} (wait ${ticket.retryAfterSec}s).`,
+                data: {
+                  seq: ticket.seq,
+                  sendAtMs: ticket.sendAtMs,
+                  sendAt: ticket.sendAt,
+                  waitMs: ticket.waitMs,
+                  retryAfterSec: ticket.retryAfterSec,
+                },
+              },
+            }));
+          }
+          registerAgPromptTicket(info.promptText);
+          return proxyRequest(req, res, target, bodyBuf);
+        });
+        return;
       }
       return proxyRequest(req, res, target, bodyBuf);
     });

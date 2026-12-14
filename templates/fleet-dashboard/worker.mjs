@@ -78,6 +78,7 @@ import {
   getFleetProviderSummaryMaps,
   getProjectModelRoutes,
   listProjectApiProviders,
+  reserveSubSendSlot,
   resolveCrewLlmRoute,
   upsertCrewBillingConfig,
   upsertCrewRepoSeat,
@@ -9709,6 +9710,38 @@ export default {
         const status = err && typeof err.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 400;
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
       }
+    }
+
+    // Bearer-only Subscription Send-Slot Ticket Server (/api/sub-ticket/:crewSlug/reserve).
+    // Safe behind a path-scoped Cloudflare Access Bypass on /api/sub-ticket/* — ignores CF Access
+    // headers and strictly requires the Crew's deterministic per-crew MCP_BEARER_TOKEN.
+    const subTicketMatch = url.pathname.match(/^\/api\/sub-ticket\/([a-z0-9][a-z0-9-]{0,62})\/reserve$/);
+    if (subTicketMatch && request.method === 'POST') {
+      if (!env.DB || !env.MCP_BASE_SECRET) {
+        return jsonResponse({ ok: false, error: 'Subscription ticket server not configured.' }, 503);
+      }
+      const cleanCrew = subTicketMatch[1];
+      const authHeader = request.headers.get('Authorization') || '';
+      const bearerTok = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+      const expectedTok = await deriveWorkerToken(env.MCP_BASE_SECRET, cleanCrew);
+      if (!bearerTok || !(await timingSafeEqualStr(bearerTok, expectedTok))) {
+        return jsonResponse({ ok: false, error: 'Unauthorized: invalid crew ticket token.' }, 401);
+      }
+      let body = {};
+      try { body = await parseJsonRequest(request); } catch {}
+      const minGapSec = Number.isFinite(Number(body.minGapSec))
+        ? Number(body.minGapSec)
+        : Number(env.SUB_TICKET_MIN_GAP_SEC || 20);
+      const maxGapSec = Number.isFinite(Number(body.maxGapSec))
+        ? Number(body.maxGapSec)
+        : Number(env.SUB_TICKET_MAX_GAP_SEC || 120);
+      const ticket = await reserveSubSendSlot(env.DB, {
+        accountKey: body.accountKey || body.account_key || 'sub:default',
+        crewSlug: cleanCrew,
+        minGapSec,
+        maxGapSec,
+      });
+      return jsonResponse(ticket, ticket.ok ? 200 : 503);
     }
 
     // Bearer-only Anthropic-compatible LLM Broker Proxy for Crews (/api/llm/:crewSlug/*).
