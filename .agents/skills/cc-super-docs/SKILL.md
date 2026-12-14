@@ -39,7 +39,7 @@ super-docs/
 
 **Strict Membrane Rule:**
 - **Only two curated artifacts cross into the Build System** (both MUST be 100% membrane-pure with zero mentions of `super-docs`, `Super`, `PLAYBOOK_local.md`, `northstar.md`, etc.):
-  1. Per-crew **`charter.md`** — seeded at `<root>/corhub/nexus/roadwork/charter.md` (Roadwork, written by **Fore** via `/roadwork-charter folder`) or `/workspace/charter.md` (Utility).
+  1. Per-crew **`charter.md`** — seeded at `<root>/corhub/nexus/roadwork/charter.md` (Roadwork, written by **Chief** via `/roadwork-charter folder`) or `/workspace/charter.md` (Utility).
   2. Works-wide **`guidebooks/<slug>.md`** templates — served read-only via CC Dispatch Works' Bearer-token-gated `/api/guidebook-templates` endpoint and pulled natively by Roadwork Crews via `/roadwork-guidebook`.
 - Claude Code inside a Crew **never sees** `northstar.md`, `manifesto.md`, `geometry.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, `DECISIONS.md`, or `super-docs`.
 - **Upstream Evolution Rule:** When `northstar.md`, `manifesto.md`, or `geometry.md` evolve later, do **not** silently overwrite active crews' `charter.md` files — update each affected crew's **Super-side context** (`BRIEF.md` / `DECISIONS.md`) instead, and only recompile `charter.md` on explicit Operator request.

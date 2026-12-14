@@ -6780,8 +6780,8 @@ try {
 NODE_EOF
 echo "Claude autoMode.environment sync tests passed!"
 
-# 48. Project-Wide API Provider Vault + 3-Tier Fore LLM Broker Proxy (Option A)
-echo "48. Testing Project API Provider Vault, 3-Tier Fore Routing, & LLM Broker Proxy (/api/llm/:slug/*)..."
+# 48. Project-Wide API Provider Vault + 3-Tier Chief LLM Broker Proxy (Option A)
+echo "48. Testing Project API Provider Vault, 3-Tier Chief Routing, & LLM Broker Proxy (/api/llm/:slug/*)..."
 node --no-warnings --input-type=module << 'NODE_EOF'
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6985,7 +6985,7 @@ const dScript = dHtml.match(/<script>([\s\S]*?)<\/script>/);
 assert.ok(dScript);
 new Function(dScript[1]);
 NODE_EOF
-echo "Project API Provider Vault & 3-Tier Fore LLM Broker Proxy tests passed!"
+echo "Project API Provider Vault & 3-Tier Chief LLM Broker Proxy tests passed!"
 
 # 49. 2-Org GitHub Model (Ops Org vs Project Target Org) + Auto-Populated Target Repos Dropdown
 echo "49. Testing 2-Org GitHub Model (Ops Org vs Project Target Org) & Target Repo Auto-Population..."

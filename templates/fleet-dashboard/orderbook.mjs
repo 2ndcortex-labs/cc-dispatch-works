@@ -2746,7 +2746,7 @@ export async function getFleetReposMaps(db) {
 }
 
 // ---------------------------------------------------------------------------
-// Project-Wide Anthropic-Compatible API Provider Vault + 3-Tier Fore Routing
+// Project-Wide Anthropic-Compatible API Provider Vault + 3-Tier Chief Routing
 // ---------------------------------------------------------------------------
 
 export const PROVIDER_PRESETS = Object.freeze({

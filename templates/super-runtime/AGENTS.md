@@ -43,7 +43,7 @@ When a Crew (`<crew-slug>`, under `--project <project>` or standalone `crews/<sl
    - Resume at Step 4 once the Operator confirms the Crew is online.
 4. **Provision per-crew tooling secrets** declared in `BRIEF.md` using `./scripts/crew-secrets.sh` (or hand the Operator `https://<slug>.<domain>/tooling-secrets?key=<KEY>` for new third-party keys — see Section 2 GSM Hierarchy below).
 5. **Seed `charter.md` & engage the Crew** once Claude Code is online (see `.agents/skills/cc-super-drive/SKILL.md` and `references/roadwork-engagement.md`):
-   - `🚧 Roadwork`: seed via Roadwork's native `/roadwork-charter folder` (`## charter`) so **Fore** *(short for Foreman — the Claude Code session agent)* commits it via `nexus-git` at **`<root>/corhub/nexus/roadwork/charter.md`** *(never write into `corhub/nexus/` directly via `/files`)*, then engage Roadwork natively starting with the interactive `/roadwork-atlas` interview.
+   - `🚧 Roadwork`: seed via Roadwork's native `/roadwork-charter folder` (`## charter`) so **Chief** *(short for Crew Chief — the Claude Code session agent)* commits it via `nexus-git` at **`<root>/corhub/nexus/roadwork/charter.md`** *(never write into `corhub/nexus/` directly via `/files`)*, then engage Roadwork natively starting with the interactive `/roadwork-atlas` interview.
    - `🔧 Utility`: seed at **`/workspace/charter.md`** (pointed to from `/workspace/CLAUDE.md`) and direct work directly in `/workspace`.
 
 ### Mode C — Resume Existing Crew (or Multi-Crew Project) Shift

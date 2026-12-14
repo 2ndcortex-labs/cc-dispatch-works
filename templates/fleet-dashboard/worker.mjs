@@ -4361,7 +4361,7 @@ function renderDashboardHtml(env) {
         <li><span class="help-key">2. 👷 + New Super</span><span>Assign a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> to an existing Road Project (create the Project Brief first). One Super session (running in your dedicated <code>cc-super</code> workspace) leads all Crews under that Road Project.</span></li>
         <li><span class="help-key">3. 🛠️ + New Crew</span><span>Provision an isolated Railway Crew container (<strong>🚧 Roadwork</strong> or <strong>🔧 Utility</strong>) strictly under an existing Road Project &mdash; both get a private <code>nexus-&lt;slug&gt;</code> repo and launch in <code>/workspace/corhub/nexus</code>.</span></li>
         <li><span class="help-key">📦 Project Repos</span><span>Each Road Project has a dedicated Repos bar with a project-level <strong>GH</strong> pill, separate <strong>Target (R/W)</strong> (showing which Crews hold seats) and <strong>Reference (RO)</strong> groups, and a 2-org GitHub model (Works <strong>Ops Org</strong> for <code>super-docs</code>/<code>nexus-*</code> vs optional separate Project <strong>Target Org</strong>).</span></li>
-        <li><span class="help-key">🔑 API Keys (Broker)</span><span>Store project-wide encrypted Anthropic-compatible API keys (Anthropic, OpenRouter, CheaperInference, OpenScale, or custom) and map <strong>3-tier Fore routing</strong> (<code>opus</code> / <code>sonnet</code> / <code>haiku</code>). Crews in Broker mode never receive raw upstream API keys.</span></li>
+        <li><span class="help-key">🔑 API Keys (Broker)</span><span>Store project-wide encrypted Anthropic-compatible API keys (Anthropic, OpenRouter, CheaperInference, OpenScale, or custom) and map <strong>3-tier Chief routing</strong> (<code>opus</code> / <code>sonnet</code> / <code>haiku</code>). Crews in Broker mode never receive raw upstream API keys.</span></li>
         <li><span class="help-key">💡 Suggestion Box</span><span>Quick-capture inbox (<code>/suggestion-box</code> + Bearer-authenticated <code>/api/ideas/ingest</code> webhook) to route ideas to any Crew&rsquo;s Orderbook or launch a new <strong>Project Brief</strong>.</span></li>
       </ul>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px;border-top:1px solid #21262d">
@@ -4561,15 +4561,15 @@ function renderDashboardHtml(env) {
     </div>
   </div>
 
-  <!-- Project-Wide API Provider Vault & 3-Tier Fore Model Routing Modal -->
+  <!-- Project-Wide API Provider Vault & 3-Tier Chief Model Routing Modal -->
   <div id="rp-providers-modal" class="modal-backdrop">
     <div class="modal" style="max-width:780px;max-height:90vh;overflow-y:auto">
       <div class="modal-head">
-        <h2 id="rpp-title">🔑 Project API Providers &amp; 3-Tier Fore Routing</h2>
+        <h2 id="rpp-title">🔑 Project API Providers &amp; 3-Tier Chief Routing</h2>
         <button type="button" data-close-modal="rp-providers-modal">✕</button>
       </div>
       <div style="font-size:12px;color:#8b949e;line-height:1.45">
-        Store optional project-wide Anthropic-compatible API keys (encrypted at rest with AES-256-GCM in D1). Crews in <strong>Project Broker</strong> mode never receive raw provider keys — Dispatch authenticates each Crew and routes Fore's <code>opus</code> / <code>sonnet</code> / <code>haiku</code> requests to the mapped provider &amp; model.
+        Store optional project-wide Anthropic-compatible API keys (encrypted at rest with AES-256-GCM in D1). Crews in <strong>Project Broker</strong> mode never receive raw provider keys — Dispatch authenticates each Crew and routes Chief's <code>opus</code> / <code>sonnet</code> / <code>haiku</code> requests to the mapped provider &amp; model.
       </div>
       <div id="rpp-status" class="nw-status" role="status"></div>
 
@@ -4619,8 +4619,8 @@ function renderDashboardHtml(env) {
       </form>
 
       <form id="rpp-routes-form" style="display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid #21262d">
-        <strong style="font-size:12.5px;color:#f0f6fc">3. Project 3-Tier Fore Routing Defaults (<code>/model opus</code> · <code>sonnet</code> · <code>haiku</code>)</strong>
-        <div style="font-size:11.5px;color:#8b949e">Leave Upstream Model ID blank to pass Fore's requested Claude model ID through unchanged.</div>
+        <strong style="font-size:12.5px;color:#f0f6fc">3. Project 3-Tier Chief Routing Defaults (<code>/model opus</code> · <code>sonnet</code> · <code>haiku</code>)</strong>
+        <div style="font-size:11.5px;color:#8b949e">Leave Upstream Model ID blank to pass Chief's requested Claude model ID through unchanged.</div>
         <div class="form-grid">
           <div class="field">
             <label for="rpp-route-opus-prov">🧠 Opus Tier — Provider</label>
@@ -4666,7 +4666,7 @@ function renderDashboardHtml(env) {
   <div id="crew-billing-modal" class="modal-backdrop">
     <div class="modal" style="max-width:660px;max-height:90vh;overflow-y:auto">
       <div class="modal-head">
-        <h2 id="cb-title">💳 Crew Billing &amp; Fore Routing</h2>
+        <h2 id="cb-title">💳 Crew Billing &amp; Chief Routing</h2>
         <div style="display:flex;gap:8px;align-items:center">
           <button type="button" id="cb-open-proj-btn" style="padding:4px 10px;font-size:11.5px">🔑 Project API Keys</button>
           <button type="button" data-close-modal="crew-billing-modal">✕</button>
@@ -4760,9 +4760,9 @@ function renderDashboardHtml(env) {
       <div id="nw-help-panel" class="nw-help-panel">
         <ul class="help-list">
           <li><span class="help-key">Crew Slug</span><span>Lowercase letters, digits, and hyphens (e.g. <code>client-alpha</code>). Creates Railway project <code>cc-&lt;slug&gt;</code>, a persistent <code>/workspace</code> volume, private preview URL <code>https://&lt;slug&gt;-preview.${escapeHtml(domain)}</code>, and Cloudflare Tunnel <code>https://&lt;slug&gt;.${escapeHtml(domain)}</code>.</span></li>
-          <li><span class="help-key">Crew Type</span><span><strong>🚧 Roadwork (Corhub)</strong> installs the full Roadwork framework in <code>/workspace/corhub/nexus</code> (Fore + subagents). <strong>🔧 Utility</strong> starts in a lightweight stub <code>/workspace/corhub/nexus</code> (plain Claude Code with <code>/workspace</code> access &amp; automatic promotion to Roadwork if upgraded later).</span></li>
+          <li><span class="help-key">Crew Type</span><span><strong>🚧 Roadwork (Corhub)</strong> installs the full Roadwork framework in <code>/workspace/corhub/nexus</code> (Chief + subagents). <strong>🔧 Utility</strong> starts in a lightweight stub <code>/workspace/corhub/nexus</code> (plain Claude Code with <code>/workspace</code> access &amp; automatic promotion to Roadwork if upgraded later).</span></li>
           <li><span class="help-key">Nexus Repo</span><span>For both <strong>Roadwork</strong> and <strong>Utility</strong> crews, automatically creates (or idempotently reuses) private GitHub repo <code>&lt;org&gt;/nexus-&lt;slug&gt;</code> seeded with <code>README.md</code> on <code>main</code> and injects <code>NEXUS_GIT_REMOTE</code> into Railway (ready for Corhub init immediately on Roadwork, or clean future promotion on Utility). Requires <code>SCL_GITHUB_ADMIN_TOKEN</code> in GSM (Fine-Grained PAT with <code>Administration</code> + <code>Contents</code> Read &amp; Write).</span></li>
-          <li><span class="help-key">Billing Mode</span><span><strong>Claude Sub</strong> is best for interactive, human-guided work (persists OAuth on <code>/workspace</code>; enables Remote Control). <strong>🔀 Project Broker (3-Tier Vault)</strong> is recommended for API-billed crews: crews never receive raw upstream keys, Dispatch routes Fore&rsquo;s <code>opus</code>/<code>sonnet</code>/<code>haiku</code> tiers to your project&rsquo;s encrypted provider keys (Anthropic, OpenRouter, CheaperInference, OpenScale), and you can switch modes anytime via <strong>💳 Billing</strong> with zero Railway restarts. Direct Anthropic/OpenRouter Railway env keys are also supported.</span></li>
+          <li><span class="help-key">Billing Mode</span><span><strong>Claude Sub</strong> is best for interactive, human-guided work (persists OAuth on <code>/workspace</code>; enables Remote Control). <strong>🔀 Project Broker (3-Tier Vault)</strong> is recommended for API-billed crews: crews never receive raw upstream keys, Dispatch routes Chief&rsquo;s <code>opus</code>/<code>sonnet</code>/<code>haiku</code> tiers to your project&rsquo;s encrypted provider keys (Anthropic, OpenRouter, CheaperInference, OpenScale), and you can switch modes anytime via <strong>💳 Billing</strong> with zero Railway restarts. Direct Anthropic/OpenRouter Railway env keys are also supported.</span></li>
           <li><span class="help-key">Initial Work</span><span>Optional first task queued straight into the Dispatch Orderbook so it appears in the crew card's <strong>WORK</strong> section immediately.</span></li>
           <li><span class="help-key">Image (Adv.)</span><span>Pre-built GHCR crew image (defaults to <code>${escapeHtml(defaultWorkerImage(env))}</code>). Make sure the GHCR package is published &amp; Public (or <code>GHCR_TOKEN</code> is synced).</span></li>
           <li><span class="help-key">Next Steps</span><span>Wait ~30–60s for Railway to boot → click <strong>Connect GitHub</strong> (<code>/github-auth</code>) → click <strong>Open Terminal</strong> to sign in (if Claude Sub) &amp; start rolling.</span></li>
@@ -4962,7 +4962,7 @@ function renderDashboardHtml(env) {
       </div>
       <ul class="help-list">
         <li><span class="help-key">Where They Live</span><span id="docs-help-arch">Stored in your Works&rsquo; private <code>super-docs</code> GitHub repo in a 2-tier layout: <strong>Project tier</strong> (<code>projects/&lt;project&gt;/</code>) and <strong>Crew plane tier</strong> (<code>projects/&lt;project&gt;/crews/&lt;slug&gt;/</code>) — strictly separate from each crew&rsquo;s <code>nexus-&lt;slug&gt;</code> and Target repos. Works-wide policy lives in <code>shared/PLAYBOOK.md</code>. Super-only docs appear in the <strong>Road Project header &amp; 👷 Supers modal</strong>; Crew cards display only <strong><code>📜 crew charter</code></strong>.</span></li>
-        <li><span class="help-key">How Super Uses Them</span><span>Every Super shift is <strong>ephemeral</strong> (can switch between Antigravity, Codex, or hosts anytime) and leads an entire <strong>Road Project</strong>. On Turn 1 it runs <code>super-docs.sh project-hydrate &lt;project&gt;</code> to load <code>shared/PLAYBOOK.md</code>, Project docs, and all Crew plane docs, directs Fore in the Operator&rsquo;s voice (never revealing <code>super-docs</code>), and saves updated handoff/decisions via <code>super-docs.sh save</code> at shift end.</span></li>
+        <li><span class="help-key">How Super Uses Them</span><span>Every Super shift is <strong>ephemeral</strong> (can switch between Antigravity, Codex, or hosts anytime) and leads an entire <strong>Road Project</strong>. On Turn 1 it runs <code>super-docs.sh project-hydrate &lt;project&gt;</code> to load <code>shared/PLAYBOOK.md</code>, Project docs, and all Crew plane docs, directs Chief in the Operator&rsquo;s voice (never revealing <code>super-docs</code>), and saves updated handoff/decisions via <code>super-docs.sh save</code> at shift end.</span></li>
         <li><span class="help-key">Complete Before Leading</span><span><strong>Project tier:</strong> <code>northstar.md</code> (destination &amp; done) · <code>manifesto.md</code> (principles &amp; red lines) · <code>geometry.md</code> (planes, Crew Types &amp; tech stacks). <strong>Crew plane tier:</strong> <code>charter.md</code> (self-contained Build-System contract seeded to the Crew) · <code>BRIEF.md</code> (live operational scope &amp; repos) · <code>PLAYBOOK_local.md</code> (plane-specific overrides to <code>shared/PLAYBOOK.md</code>).</span></li>
         <li><span class="help-key">Auto-Updated by Super</span><span><strong><code>HANDOFF.md</code></strong> (shift-to-shift baton) and <strong><code>DECISIONS.md</code></strong> (running decision log) are maintained automatically by the Super during &amp; at the end of shifts — optional before Shift 1 unless you already have prior state or locked-in decisions to note.</span></li>
         <li><span class="help-key">How to Author</span><span>Run the <strong><code>cc-super-docs</code></strong> router in a Super session (voice-friendly, 1 question/turn): <strong>Project tier</strong> via <code>cc-super-manifesto</code> → <code>cc-super-geometry</code>, then <strong>Crew plane tier</strong> via <code>cc-super-charter</code> → <code>cc-super-brief</code> → <code>cc-super-playbook</code>. Click any <code>.md</code> chip in the Road Project header to preview in-app (Cmd/Ctrl-click to open on GitHub).</span></li>
@@ -6309,7 +6309,7 @@ function renderDashboardHtml(env) {
                 + '<div class="rp-docs">' + statusBadge + combinedRpDocsHtml + '</div>'
               + '</div>'
               + '<div class="rp-actions">'
-                + '<button type="button" data-rp-providers="' + esc(rp.slug) + '" data-tip="Manage project-wide API provider keys (Anthropic, OpenRouter, CheaperInference, OpenScale) & 3-tier Fore routing on ' + esc(rp.slug) + '.">🔑 API Keys' + ((Array.isArray(rp.apiProviders) && rp.apiProviders.filter((p) => p.hasApiKey).length > 0) ? (' (' + rp.apiProviders.filter((p) => p.hasApiKey).length + ')') : '') + '</button>'
+                + '<button type="button" data-rp-providers="' + esc(rp.slug) + '" data-tip="Manage project-wide API provider keys (Anthropic, OpenRouter, CheaperInference, OpenScale) & 3-tier Chief routing on ' + esc(rp.slug) + '.">🔑 API Keys' + ((Array.isArray(rp.apiProviders) && rp.apiProviders.filter((p) => p.hasApiKey).length > 0) ? (' (' + rp.apiProviders.filter((p) => p.hasApiKey).length + ')') : '') + '</button>'
                 + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Chats" data-tip="Open live chats for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Chats</a>'
                 + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
                 + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Revise this Road Project brief / docs via Voice Stand-Up.">✏️ Brief</button>'
@@ -9080,7 +9080,7 @@ function renderDashboardHtml(env) {
       });
     }
 
-    // Project-Wide API Providers & 3-Tier Fore Routing Modal
+    // Project-Wide API Providers & 3-Tier Chief Routing Modal
     const rpProvidersModal = document.getElementById('rp-providers-modal');
     const rppTitle = document.getElementById('rpp-title');
     const rppStatus = document.getElementById('rpp-status');
@@ -9160,7 +9160,7 @@ function renderDashboardHtml(env) {
           document.getElementById('rpp-route-' + tier + '-model-sel'),
           document.getElementById('rpp-route-' + tier + '-model'),
           modelVal,
-          '— pass through Fore model —'
+          '— pass through Chief model —'
         );
       }
     }
@@ -9254,7 +9254,7 @@ function renderDashboardHtml(env) {
             document.getElementById('rpp-route-' + tier + '-model-sel'),
             document.getElementById('rpp-route-' + tier + '-model'),
             '',
-            '— pass through Fore model —'
+            '— pass through Chief model —'
           );
         });
       }
@@ -9272,7 +9272,7 @@ function renderDashboardHtml(env) {
     async function openRpProvidersModal(slug) {
       if (!rpProvidersModal) return;
       activeProvidersProjectSlug = slug;
-      if (rppTitle) rppTitle.textContent = '🔑 Project API Providers & 3-Tier Fore Routing — ' + slug;
+      if (rppTitle) rppTitle.textContent = '🔑 Project API Providers & 3-Tier Chief Routing — ' + slug;
       setRppStatus('', '');
       if (rppAddForm) rppAddForm.reset();
       if (rppPreset) rppPreset.value = 'anthropic';
@@ -9352,7 +9352,7 @@ function renderDashboardHtml(env) {
         e.preventDefault();
         if (!activeProvidersProjectSlug) return;
         if (rppRoutesSubmit) rppRoutesSubmit.disabled = true;
-        setRppStatus('info', 'Saving 3-tier Fore routing defaults...');
+        setRppStatus('info', 'Saving 3-tier Chief routing defaults...');
         try {
           const val = (id) => (document.getElementById(id)?.value || '').trim();
           const res = await fetch('/api/projects/' + encodeURIComponent(activeProvidersProjectSlug) + '/model-routes', {
@@ -9371,7 +9371,7 @@ function renderDashboardHtml(env) {
             setRppStatus('err', data.error || 'Failed to save routes');
             return;
           }
-          setRppStatus('ok', '✓ Saved 3-tier Fore routing defaults for ' + activeProvidersProjectSlug + '.');
+          setRppStatus('ok', '✓ Saved 3-tier Chief routing defaults for ' + activeProvidersProjectSlug + '.');
           await loadFleet(true);
         } finally {
           if (rppRoutesSubmit) rppRoutesSubmit.disabled = false;
@@ -10467,7 +10467,7 @@ export default {
       return jsonResponse({ ok: true, removed, revokeSync });
     }
 
-    // Project-Wide Anthropic-Compatible API Provider Vault + 3-Tier Fore Routing
+    // Project-Wide Anthropic-Compatible API Provider Vault + 3-Tier Chief Routing
     const projectProvidersMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/providers$/);
     if (projectProvidersMatch && request.method === 'GET') {
       const auth = await authorizeAdmin(request, env, false);

@@ -69,7 +69,7 @@ Respect the returned `chatMode.mode` strictly:
 
 Check `workerFlavor` from `GET ${WORKER_URL}/orchestration/status` (or `./scripts/roster-discover.sh --json`):
 - **`🔧 Utility` (`bare`):** Works directly in `/workspace` (no `corhub/`, no `nexus/`, no Launch Checks L1–L8). Skip `corhub`-specific steps below; launch Claude with `cc-launch` in `/workspace`, then run **Step 6 (Charter Seeding & Tooling Secrets Check)** below.
-- **`🚧 Roadwork` (`corhub`):** Runs a strict structured lifecycle led by **Fore** *(short for Foreman — the Claude Code session agent)*. **Always read and follow `references/roadwork-engagement.md`** once Claude Code is launched! Every volume (`/workspace`) is structured according to Directive 2 and `corhub`:
+- **`🚧 Roadwork` (`corhub`):** Runs a strict structured lifecycle led by **Chief** *(short for Crew Chief — the Claude Code session agent)*. **Always read and follow `references/roadwork-engagement.md`** once Claude Code is launched! Every volume (`/workspace`) is structured according to Directive 2 and `corhub`:
   - `/workspace/CLAUDE.md` — Root beacon (`# Root beacon`, byte-identical to `corhub/skeleton/beacon/CLAUDE.md`) that stops Claude if launched outside `corhub/nexus/` and checks that `corhub/CLAUDE.md` loaded in full.
   - `/workspace/corhub/` — Full clone of `2ndcortex-labs/corhub`.
   - `/workspace/corhub/.claude/settings.local.json` — Machine settings copied from `skeleton/settings/settings.local.json` at container boot (gitignored by `corhub`; selects the `"Terse bullets"` output style and stores Claude Code folder approvals).
@@ -153,7 +153,7 @@ Check `workerFlavor` from `GET ${WORKER_URL}/orchestration/status` (or `./script
    - If the Build System does **not** have `charter.md` yet AND the crew's `super-docs` folder contains a compiled, non-stub `charter.md`:
      - Verify membrane purity first (zero mentions of `super-docs`, `Super`, `northstar.md`, `manifesto.md`, `geometry.md`, or `cc-dispatch`).
      - Hand the contents of `charter.md` to Claude Code in **natural Operator voice** via `./scripts/send-and-wait.sh`:
-       - *Roadwork:* Use Roadwork's native zero-interview receive command so Fore saves it verbatim to `nexus/roadwork/charter.md` and commits cleanly via `nexus-git` *(never write directly into `/workspace/corhub/nexus/` via `/files`)*:
+       - *Roadwork:* Use Roadwork's native zero-interview receive command so Chief saves it verbatim to `nexus/roadwork/charter.md` and commits cleanly via `nexus-git` *(never write directly into `/workspace/corhub/nexus/` via `/files`)*:
          ```text
          /roadwork-charter folder
          ## charter
@@ -222,8 +222,8 @@ Every worker container installs non-blocking Claude Code lifecycle hooks in `/wo
 
 ### Model Efficiency & Cache-Aware Switching
 Be actively mindful of Claude 5h/7d plan quota and metered API/OpenRouter spend on every shift:
-- **Act on directional cues & group by level (no cache thrashing):** Switching models mid-session forces the new model to re-read the conversation (breaking the prompt cache). On Roadwork crews, follow Fore's model cue above `O1` directly: **`switch now`** → send `/model <family>` immediately (for `heavy` skills: `atlas`, `destination`, `nav-to-destination`, `navsanity`, `intentify`, `specplan`, `make`, `map`, `guidebook`, `charter`, `audit`); **`step down to <model> for the <k> lower steps offered`** → switch down (e.g. `sonnet` for runs of `some`/`routine` skills: `ingest`, `tasksplit`, `verify-and-archive`, `spark`, `intent-insights`, `inventory`, `config`) and work those steps together; **`stay` / `stay; one lower step earns no switch`** → stay put. On Utility crews, run `sonnet` by default and switch to `opus` only for hard architecture/debugging streaks.
-- **Plan by level & keep context lean:** Switching is free at session start and cheap right after `/compact`. Read `/roadwork-inventory`'s counts-by-level line at shift start to group same-level steps on one model, run `/compact` or start fresh at clean task boundaries, and read written docs via `/files` MCP instead of asking CC/Fore to print them.
+- **Act on directional cues & group by level (no cache thrashing):** Switching models mid-session forces the new model to re-read the conversation (breaking the prompt cache). On Roadwork crews, follow Chief's model cue above `O1` directly: **`switch now`** → send `/model <family>` immediately (for `heavy` skills: `atlas`, `destination`, `nav-to-destination`, `navsanity`, `intentify`, `specplan`, `make`, `map`, `guidebook`, `charter`, `audit`); **`step down to <model> for the <k> lower steps offered`** → switch down (e.g. `sonnet` for runs of `some`/`routine` skills: `ingest`, `tasksplit`, `verify-and-archive`, `spark`, `intent-insights`, `inventory`, `config`) and work those steps together; **`stay` / `stay; one lower step earns no switch`** → stay put. On Utility crews, run `sonnet` by default and switch to `opus` only for hard architecture/debugging streaks.
+- **Plan by level & keep context lean:** Switching is free at session start and cheap right after `/compact`. Read `/roadwork-inventory`'s counts-by-level line at shift start to group same-level steps on one model, run `/compact` or start fresh at clean task boundaries, and read written docs via `/files` MCP instead of asking CC/Chief to print them.
 - **Respond to quota & billing mode:** On crews showing high 5h/7d usage in Dispatch — or metered `anthropic-api` / `openrouter` crews — batch `some`/`routine` work aggressively on `sonnet` (or `haiku` for `routine`) and reserve `opus` strictly for `heavy` steps (see `shared/PLAYBOOK.md` §7 and `references/roadwork-engagement.md`).
 
 ## 6. Human Web Terminal (`/terminal`) & Super Control (`/control`)

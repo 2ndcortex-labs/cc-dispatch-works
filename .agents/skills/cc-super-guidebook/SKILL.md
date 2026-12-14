@@ -20,7 +20,7 @@ Because knowledge compounds over time, this skill is designed for **both**:
 ## When to Use
 
 - The Operator asks to *"create a guidebook"*, *"make a guidebook template"*, *"add to our `<topic>` guidebook"*, *"update our guidebooks"*, or *"capture how we do `<topic>` across projects"*.
-- A **Super** finishes a shift (or Fore converts a crew guidebook via `/roadwork-guidebook convert <slug> to template`) and surfaces a durable org-wide SOP, vendor ruling, MCP pattern, host setup, or coding convention worth preserving for future Crews.
+- A **Super** finishes a shift (or Chief converts a crew guidebook via `/roadwork-guidebook convert <slug> to template`) and surfaces a durable org-wide SOP, vendor ruling, MCP pattern, host setup, or coding convention worth preserving for future Crews.
 - Setting up a new Road Project or Roadwork Crew and discovering that a recurring domain (e.g., `cloudflare-workers`, `typescript-standards`, `github-mcps`, `design-system`, `postgres-ops`) does not yet have a Works-wide guidebook template.
 
 ---
@@ -85,7 +85,7 @@ Walk the branches in dependency order, skipping anything already supplied by the
    - **`## Standards`:** Conventions, formats, rules, and thresholds that must hold — **each paired with its reason**.
    - **`## Stack` *(optional)*:** Ask whether this guidebook carries a preferred stack at all. If **no**, omit `## Stack` completely (and set `**Architectures:** none` if it fits no application architecture). If **yes**, capture preferred environments, frameworks, tooling, assets, and services — **with why AND what they are preferred over**.
    - **`## Vendors`:** Providers/platforms used and on what terms (pricing tier, lock-in bounds, fallback stance, compliance/access constraints). If none apply, record `- None — vendor-neutral.`
-   - **`## Judgements`:** The non-mechanical calls a human or Fore makes in this field, and on what basis (e.g., *"When to split a Worker vs keep a monolith"*, *"When to add a new dependency vs write 30 lines inline"*).
+   - **`## Judgements`:** The non-mechanical calls a human or Chief makes in this field, and on what basis (e.g., *"When to split a Worker vs keep a monolith"*, *"When to add a new dependency vs write 30 lines inline"*).
 4. **Chosen Item Parts (1 branch per chosen item):**
    - Grill concretely on each item chosen in Step 2 (exact host topology, exact MCP usage rules, language-specific style/lint rules, numbered SOP steps, concrete gotchas).
 5. **Sources (`## Sources`):**
