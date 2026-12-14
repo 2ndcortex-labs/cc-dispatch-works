@@ -5136,7 +5136,7 @@ function renderDashboardHtml(env) {
           : '';
         const cm = w.chatMode || { mode: 'advised', autoRemainingSec: 0 };
         const chatModeBadgeHtml = cm.mode === 'auto'
-          ? '<span class="badge warn" data-tip="Auto Chat active (1-hour Operator-acknowledged Super orchestration). Automatically reverts to Advised Chat on expiry or Barge.">⚡ Auto' + (cm.autoRemainingSec > 0 ? ' · ' + Math.max(1, Math.ceil(cm.autoRemainingSec / 60)) + 'm' : '') + '</span>'
+          ? '<span class="badge warn" data-tip="Auto Chat active (1-hour Operator-acknowledged Super control). Automatically reverts to Advised Chat on expiry or Barge.">⚡ Auto' + (cm.autoRemainingSec > 0 ? ' · ' + Math.max(1, Math.ceil(cm.autoRemainingSec / 60)) + 'm' : '') + '</span>'
           : (cm.mode === 'chat'
               ? '<span class="badge muted" data-tip="Chat mode: Operator-to-Crew only (Super paused).">💬 Chat Mode</span>'
               : '<span class="badge blue" data-tip="Advised Chat mode: Super posts judgement calls & suggested prompts for you to review and copy (Super cannot auto-send).">🧭 Advised' + (Array.isArray(w.superAdvice) && w.superAdvice.length > 0 ? ' (' + w.superAdvice.length + ')' : '') + '</span>');
@@ -7632,7 +7632,7 @@ function renderDashboardHtml(env) {
       const docsSectionHtml = docRows.length > 0
         ? '<div style="margin-top:8px;padding:10px 12px;border-radius:8px;background:#0d1117;border:1px solid #30363d;display:flex;flex-direction:column;gap:8px">'
             + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">'
-              + '<strong style="font-size:12.5px;color:#e6edf3">📚 Super Docs (Orchestration System)</strong>'
+              + '<strong style="font-size:12.5px;color:#e6edf3">📚 Super Docs</strong>'
               + '<span style="font-size:11px;color:#8b949e">charter.md stays on each Crew card</span>'
             + '</div>'
             + docRows.join('')

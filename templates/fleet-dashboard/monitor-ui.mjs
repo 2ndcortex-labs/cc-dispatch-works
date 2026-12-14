@@ -1506,11 +1506,11 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
   <div id="auto-chat-modal" class="warn-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="auto-modal-title">
     <div class="warn-modal">
       <h2 id="auto-modal-title">⚠️ Enable Auto Chat (1 Hour)</h2>
-      <p>You are about to enable <strong>Auto Chat</strong> (full unattended Superintendent orchestration) for <strong id="auto-modal-slug"></strong>.</p>
+      <p>You are about to enable <strong>Auto Chat</strong> (full unattended Super control) for <strong id="auto-modal-slug"></strong>.</p>
       <div class="warn-callout">
         • <strong>Time-boxed to 1 hour:</strong> Auto Chat automatically expires after 60 minutes, reverting to <strong>Advised Chat</strong> and re-engaging the Super tmux write lock.<br />
         • <strong>Interrupt anytime:</strong> Click <strong>✋ Barge</strong> (or switch back to Chat / Advised) to pause Super immediately.<br />
-        • <strong>Terms &amp; Usage:</strong> Confirm that unattended orchestration aligns with your Claude Terms of Service and account billing configuration before proceeding.
+        • <strong>Terms &amp; Usage:</strong> Confirm that unattended Super control aligns with your Claude Terms of Service and account billing configuration before proceeding.
       </div>
       <label class="warn-check-label">
         <input type="checkbox" id="auto-modal-ack" />
@@ -1716,7 +1716,7 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
         '<div class="mode-switch" role="group" aria-label="Chat mode for ' + esc(w.slug) + '">' +
           '<button type="button" class="mode-opt' + (cm.mode === 'chat' ? ' active-chat' : '') + '" data-set-mode="chat" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + ' title="Operator-to-Crew direct chat only (Super paused)">💬 Chat</button>' +
           '<button type="button" class="mode-opt' + (cm.mode === 'advised' ? ' active-advised' : '') + '" data-set-mode="advised" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + ' title="Super floats advice + suggested prompt over chat (Copy or Send)">🧭 Advised</button>' +
-          '<button type="button" class="mode-opt' + (cm.mode === 'auto' ? ' active-auto' : '') + '" data-set-mode="auto" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + ' title="Full Super orchestration for 1 hour (requires acknowledgment)">' +
+          '<button type="button" class="mode-opt' + (cm.mode === 'auto' ? ' active-auto' : '') + '" data-set-mode="auto" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + ' title="Full Super control for 1 hour (requires acknowledgment)">' +
             (cm.mode === 'auto' && cm.autoExpiresAt
               ? ('⚡ <span data-auto-expires="' + esc(cm.autoExpiresAt) + '" data-auto-prefix="Auto · ">Auto · ' + esc(autoRemText) + '</span>')
               : '⚡ Auto') +
@@ -1725,7 +1725,7 @@ export function renderProjectMonitorHtml(env = {}, { projectSlug = '' } = {}) {
 
       const autoBanner = cm.mode === 'auto'
         ? '<div class="auto-banner">' +
-            '<span>⚡ <strong>Auto Chat Active</strong> — Super has orchestration control (<strong data-auto-expires="' + esc(cm.autoExpiresAt) + '" data-auto-suffix=" remaining">' + esc(autoRemText || '60m') + ' remaining</strong>). Reverts to Advised Chat on expiry.</span>' +
+            '<span>⚡ <strong>Auto Chat Active</strong> — Super has live control (<strong data-auto-expires="' + esc(cm.autoExpiresAt) + '" data-auto-suffix=" remaining">' + esc(autoRemText || '60m') + ' remaining</strong>). Reverts to Advised Chat on expiry.</span>' +
             '<button type="button" class="barge-btn" style="padding:3px 9px;font-size:11.5px" data-barge-action="pause" data-slug="' + esc(w.slug) + '"' + (busy ? ' disabled' : '') + '>✋ Barge</button>' +
           '</div>'
         : '';

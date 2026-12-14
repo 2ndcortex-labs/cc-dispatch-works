@@ -102,7 +102,7 @@ The human Operator can step in directly in CC at any moment (via web terminal, C
 
 - **Auto-Pause (`human_barged` / HTTP `423 Locked` / `send-and-wait.sh` exit `42`):** Any human input into CC immediately locks automated `/tmux` writes.
 - **Stand down immediately:** If a crew is paused or returns `423` / exit `42`, **stop all CC writes immediately**. Never retry in a loop, attempt to bypass the lock, or self-resume control.
-- **Wait for explicit hand-back:** Do not resume leading CC until the Operator explicitly releases the pause (via `/control`, Dispatch, or `/cc-super-resume`) and/or confirms hand-back.
+- **Wait for explicit hand-back:** Do not resume leading CC until the Operator explicitly releases the pause (via `/control`, Dispatch, or `/cc-super-resume`) and/or confirms hand-back. In messages to the Operator, always use current terminology (**Super**, **Super control**, **`/cc-super-pause`**, **`/cc-super-resume`**, **Works**, **Crew**) — never legacy `Chauffeur`, `/cc-chauf-*`, or `orchestration`.
 - **Re-sync after operator intervention:** Before sending your first message after control returns, inspect recent CC state/output to absorb everything the human Operator changed or decided — then record any new rulings in `DECISIONS.md`.
 - **Operator Feedback Pause:** When you hit an ambiguity, risk, or judgment call requiring a human ruling (per `shared/PLAYBOOK.md` / `PLAYBOOK_local.md`), pause the crew via `./scripts/request-feedback.sh` and update `HANDOFF.md`.
 

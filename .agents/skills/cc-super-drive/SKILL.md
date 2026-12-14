@@ -63,7 +63,7 @@ Respect the returned `chatMode.mode` strictly:
 
   NEVER write directly to `/tmux` while in `advised` mode.
 - **`chat` (Chat — Operator Only):** Operator is chatting directly with the Crew (tmux writes locked with HTTP `423`). Do NOT send to `/tmux` and do NOT post unsolicited advice cards unless asked.
-- **`auto` (Auto Chat — 1-Hour Operator-Acknowledged Window):** Full orchestration via `send-and-wait.sh` is enabled ONLY until `chatMode.autoExpiresAt` (automatically reverts to `advised` and locks `/tmux` with `423` after 60 minutes or immediately if the Operator clicks **✋ Barge**). If `/tmux` returns `423`, immediately stop sending and switch to `advised` behavior.
+- **`auto` (Auto Chat — 1-Hour Operator-Acknowledged Window):** Full Super control via `send-and-wait.sh` is enabled ONLY until `chatMode.autoExpiresAt` (automatically reverts to `advised` and locks `/tmux` with `423` after 60 minutes or immediately if the Operator clicks **✋ Barge**). If `/tmux` returns `423`, immediately stop sending and switch to `advised` behavior.
 
 ## 3. Crew Runtime Layout (`Roadwork` vs. `Utility`) & Launching Claude Code
 

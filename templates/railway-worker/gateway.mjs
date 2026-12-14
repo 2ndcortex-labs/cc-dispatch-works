@@ -596,7 +596,7 @@ function handleGitHubAuthPost(req, res) {
           mode: 'primary',
           worker: slug,
           repo: repoSlug,
-          message: `Worker '${slug}' now has verified access to ${repoSlug} (saved to this worker's private store). Return to your orchestration session and say: done`,
+          message: `Worker '${slug}' now has verified access to ${repoSlug} (saved to this worker's private store). Return to your Super session and say: done`,
         });
       }
 
@@ -604,7 +604,7 @@ function handleGitHubAuthPost(req, res) {
         ok: true,
         mode: 'primary',
         worker: slug,
-        message: `Primary GitHub token saved and verified on worker '${slug}'. Return to your orchestration session and say: done`,
+        message: `Primary GitHub token saved and verified on worker '${slug}'. Return to your Super session and say: done`,
       });
     }
 
@@ -668,7 +668,7 @@ function handleGitHubAuthPost(req, res) {
       worker: slug,
       owner: targetRepo.owner,
       repo: repoSlug,
-      message: `Worker '${slug}' now has verified access to ${repoSlug} (saved under owner '${targetRepo.owner}'). Return to your orchestration session and say: done`,
+      message: `Worker '${slug}' now has verified access to ${repoSlug} (saved under owner '${targetRepo.owner}'). Return to your Super session and say: done`,
     });
   });
 }

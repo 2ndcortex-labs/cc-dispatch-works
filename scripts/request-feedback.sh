@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Pause orchestration on a worker to request Operator feedback on the Fleet Dashboard
-# (https://cc-orchestrations.<domain>) and optionally wait until the Operator replies.
+# Pause Super control on a Crew to request Operator feedback on CC Dispatch Works
+# (https://cc-dispatch-works.<domain>) and optionally wait until the Operator replies.
 #
 # Usage:
 #   scripts/request-feedback.sh [--org <org>] <project-slug> "<question>" [--wait] [--max-wait <sec>]
