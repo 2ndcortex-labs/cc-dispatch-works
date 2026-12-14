@@ -2991,6 +2991,8 @@ function renderDashboardHtml(env) {
     .rp-title { font-size: 16px; font-weight: 700; color: #f0f6fc; margin: 0; letter-spacing: -0.01em; }
     .rp-brief { font-size: 12.5px; color: #8b949e; line-height: 1.4; max-width: 780px; }
     .rp-docs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .rp-super-docs-group { display: inline-flex; gap: 5px; flex-wrap: wrap; align-items: center; padding: 2px 7px; border-radius: 999px; background: #161b22; border: 1px solid #30363d; }
+    .rp-super-docs-crew { font-size: 11px; color: #8b949e; font-weight: 600; }
     .rp-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; flex-shrink: 0; }
     .rp-actions button, .rp-actions a.btn { padding: 5px 10px; font-size: 12px; }
     .rp-empty {
@@ -4394,8 +4396,8 @@ function renderDashboardHtml(env) {
     </div>
   </div>
 
-  <!-- Read-Only Markdown Preview Modal (opens on ~450ms hover over any .md chip) -->
-  <div id="doc-preview-modal" class="modal-backdrop">
+  <!-- Read-Only Markdown Preview Modal (opens on click over any .md chip) -->
+  <div id="doc-preview-modal" class="modal-backdrop" style="z-index:1150">
     <div id="doc-preview-box" class="modal doc-preview-modal-box">
       <div class="modal-head">
         <h2 id="doc-preview-title" style="font-size:14.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace">📄 Document Preview</h2>
@@ -5225,9 +5227,10 @@ function renderDashboardHtml(env) {
           ? '<div class="ticker">' + (tickerRows || '<div class="tick-empty">No recent back-and-forth turns yet</div>') + '</div>'
           : '';
 
-        // Super Docs row (Docs button + ? Super Docs guide on same line as all crew .md files; click -> GitHub, hover ~450ms -> read-only modal)
+        // Crew-owned Repos & Charter row (Super-only docs live on the Project header / 👷 Supers modal)
         const docInfo = w.docs || {};
         const docRootDir = docInfo.rootDir || 'crews';
+        const isCharterDoc = (f) => /^charter(?:\\.md)?$/i.test(String(f?.relPath || f?.label || '').trim());
         const docsRowParts = [];
         if (w.urls?.nexusRepo || w.nexusRepoUrl) {
           const nxUrl = w.urls?.nexusRepo || w.nexusRepoUrl;
@@ -5254,47 +5257,70 @@ function renderDashboardHtml(env) {
             + '</a>'
           );
         }
-        if (w.urls?.docs) {
-          docsRowParts.push('<a class="btn" href="' + esc(w.urls.docs) + '" target="_blank" rel="noopener noreferrer" data-tip="Open ' + esc(docRootDir) + '/' + esc(w.slug) + ' Super Docs folder in GitHub">📄 Docs</a>');
-        }
-        docsRowParts.push('<button type="button" class="help-circle docs-help-btn" data-open-docs-help="' + esc(w.slug) + '" data-tip="About Super Docs — where they live, how Super uses them to lead ' + esc(w.slug) + ', and why to complete them before assigning a Super." aria-label="Super Docs Guide for ' + esc(w.slug) + '">?</button>');
-        if (docInfo.enabled) {
-          const mdFiles = Array.isArray(docInfo.files) ? docInfo.files : [];
-          if (mdFiles.length) {
+        const allMdFiles = docInfo.enabled && Array.isArray(docInfo.files) ? docInfo.files : [];
+        if (w.projectSlug) {
+          // Project-linked Crew: show ONLY charter.md on the Crew card; Super docs live in Project header & 👷 Supers modal
+          const charterFiles = allMdFiles.filter(isCharterDoc);
+          if (charterFiles.length) {
             docsRowParts.push(
               '<span class="docs-links">' +
-                mdFiles.map((f) => (
+                charterFiles.map((f) => (
                   '<a class="doc-md-link" href="' + esc(f.htmlUrl) + '" target="_blank" rel="noopener noreferrer"' +
                     ' data-doc-preview="1"' +
                     ' data-doc-slug="' + esc(w.slug) + '"' +
                     ' data-doc-path="' + esc(f.relPath) + '"' +
                     ' data-doc-label="' + esc(f.label) + '"' +
                     ' data-doc-edit="' + esc(f.editUrl) + '"' +
-                    ' data-tip="Click to preview ' + esc(f.label) + ' (Cmd/Ctrl-click to open on GitHub)">' +
-                    esc(f.label) +
+                    ' data-tip="Crew Charter — the only contract handed directly to ' + esc(w.slug) + ' (Click to preview, Cmd/Ctrl-click for GitHub)">' +
+                    '📜 ' + esc(f.label) +
                   '</a>'
                 )).join('') +
               '</span>'
             );
-          } else {
-            docsRowParts.push('<span class="docs-empty">No .md files in ' + esc(docRootDir) + '/' + esc(w.slug) + ' yet</span>');
           }
-        } else if (w.urls?.handoff) {
-          const fallbackTip = docInfo.needsToken
-            ? 'Click to open on GitHub. Add read-only SCL_SUPER_DOCS_RO_TOKEN to auto-list all .md files and enable hover preview.'
-            : 'Click to open on GitHub.';
-          const fallbackDocs = [
-            { label: 'HANDOFF', url: w.urls.handoff },
-            { label: 'northstar', url: w.urls.northstar },
-            { label: 'PLAYBOOK_local', url: w.urls.playbookLocal },
-          ];
-          docsRowParts.push(
-            '<span class="docs-links">' +
-              fallbackDocs.map((f) => (
-                '<a class="doc-md-link" href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer" data-tip="' + esc(fallbackTip) + '">' + esc(f.label) + '</a>'
-              )).join('') +
-            '</span>'
-          );
+        } else {
+          // Standalone unassigned Crew (no Project header): keep full docs accessible on the card
+          if (w.urls?.docs) {
+            docsRowParts.push('<a class="btn" href="' + esc(w.urls.docs) + '" target="_blank" rel="noopener noreferrer" data-tip="Open ' + esc(docRootDir) + '/' + esc(w.slug) + ' Super Docs folder in GitHub">📄 Docs</a>');
+          }
+          docsRowParts.push('<button type="button" class="help-circle docs-help-btn" data-open-docs-help="' + esc(w.slug) + '" data-tip="About Super Docs — where they live, how Super uses them to lead ' + esc(w.slug) + ', and why to complete them before assigning a Super." aria-label="Super Docs Guide for ' + esc(w.slug) + '">?</button>');
+          if (docInfo.enabled) {
+            if (allMdFiles.length) {
+              docsRowParts.push(
+                '<span class="docs-links">' +
+                  allMdFiles.map((f) => (
+                    '<a class="doc-md-link" href="' + esc(f.htmlUrl) + '" target="_blank" rel="noopener noreferrer"' +
+                      ' data-doc-preview="1"' +
+                      ' data-doc-slug="' + esc(w.slug) + '"' +
+                      ' data-doc-path="' + esc(f.relPath) + '"' +
+                      ' data-doc-label="' + esc(f.label) + '"' +
+                      ' data-doc-edit="' + esc(f.editUrl) + '"' +
+                      ' data-tip="Click to preview ' + esc(f.label) + ' (Cmd/Ctrl-click to open on GitHub)">' +
+                      esc(f.label) +
+                    '</a>'
+                  )).join('') +
+                '</span>'
+              );
+            } else {
+              docsRowParts.push('<span class="docs-empty">No .md files in ' + esc(docRootDir) + '/' + esc(w.slug) + ' yet</span>');
+            }
+          } else if (w.urls?.handoff) {
+            const fallbackTip = docInfo.needsToken
+              ? 'Click to open on GitHub. Add read-only SCL_SUPER_DOCS_RO_TOKEN to auto-list all .md files and enable preview.'
+              : 'Click to open on GitHub.';
+            const fallbackDocs = [
+              { label: 'HANDOFF', url: w.urls.handoff },
+              { label: 'northstar', url: w.urls.northstar },
+              { label: 'PLAYBOOK_local', url: w.urls.playbookLocal },
+            ];
+            docsRowParts.push(
+              '<span class="docs-links">' +
+                fallbackDocs.map((f) => (
+                  '<a class="doc-md-link" href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer" data-tip="' + esc(fallbackTip) + '">' + esc(f.label) + '</a>'
+                )).join('') +
+              '</span>'
+            );
+          }
         }
         if (!w.fullStatusAvailable) docsRowParts.push('<span class="pill">Tunnel: ' + esc(w.tunnelStatus) + '</span>');
 
@@ -5538,8 +5564,48 @@ function renderDashboardHtml(env) {
         const reposPill = '<button type="button" class="pill" style="cursor:pointer" data-rp-repos="' + esc(rp.slug) + '" data-tip="Manage Target & Reference repos, FGT vault tokens, and Crew seats on ' + esc(rp.slug) + '.">📦 ' + rpRepos.length + ' Repo' + (rpRepos.length === 1 ? '' : 's') + '</button>';
         const crewsPill = '<span class="pill">🛠️ ' + rpWorkers.length + ' Crew' + (rpWorkers.length === 1 ? '' : 's') + '</span>';
         const docsChips = rpDocs.map((d) =>
-          '<a class="doc-link" href="' + esc(d.htmlUrl || '#') + '" target="_blank" rel="noopener noreferrer">📄 ' + esc(String(d.relPath || '').replace(new RegExp('\\.md$', 'i'), '')) + '</a>'
+          '<a class="doc-link" href="' + esc(d.htmlUrl || '#') + '" target="_blank" rel="noopener noreferrer" data-tip="Project Super Doc — ' + esc(d.relPath || '') + '">📄 ' + esc(String(d.relPath || '').replace(new RegExp('\\.md$', 'i'), '')) + '</a>'
         ).join('');
+        const isCharterDocFile = (f) => /^charter(?:\\.md)?$/i.test(String(f?.relPath || f?.label || '').trim());
+        const superCrewDocsHtml = rpWorkers.map((w) => {
+          const docInfo = w.docs || {};
+          const superFiles = (docInfo.enabled && Array.isArray(docInfo.files) ? docInfo.files : []).filter((f) => !isCharterDocFile(f));
+          if (superFiles.length > 0) {
+            return '<span class="rp-super-docs-group" data-super-docs-crew="' + esc(w.slug) + '">'
+              + '<span class="rp-super-docs-crew">👷 ' + esc(w.slug) + ':</span>'
+              + '<span class="docs-links">'
+                + superFiles.map((f) => (
+                    '<a class="doc-md-link" href="' + esc(f.htmlUrl) + '" target="_blank" rel="noopener noreferrer"'
+                      + ' data-doc-preview="1"'
+                      + ' data-doc-slug="' + esc(w.slug) + '"'
+                      + ' data-doc-path="' + esc(f.relPath) + '"'
+                      + ' data-doc-label="' + esc(f.label) + '"'
+                      + ' data-doc-edit="' + esc(f.editUrl) + '"'
+                      + ' data-tip="Super Doc for ' + esc(w.slug) + ' — click to preview (Cmd/Ctrl-click for GitHub)">'
+                      + esc(f.label)
+                    + '</a>'
+                  )).join('')
+              + '</span>'
+            + '</span>';
+          }
+          if (w.urls?.handoff) {
+            const fallbackDocs = [
+              { label: 'HANDOFF', url: w.urls.handoff },
+              { label: 'PLAYBOOK_local', url: w.urls.playbookLocal },
+            ].filter((f) => Boolean(f.url));
+            if (!fallbackDocs.length) return '';
+            return '<span class="rp-super-docs-group" data-super-docs-crew="' + esc(w.slug) + '">'
+              + '<span class="rp-super-docs-crew">👷 ' + esc(w.slug) + ':</span>'
+              + '<span class="docs-links">'
+                + fallbackDocs.map((f) => (
+                    '<a class="doc-md-link" href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer" data-tip="Open ' + esc(f.label) + ' on GitHub">' + esc(f.label) + '</a>'
+                  )).join('')
+              + '</span>'
+            + '</span>';
+          }
+          return '';
+        }).filter(Boolean).join('');
+        const combinedRpDocsHtml = docsChips + superCrewDocsHtml;
         const bodyHtml = rpWorkers.length > 0
           ? '<div class="grid">' + rpWorkers.map(renderCrewCard).join('') + '</div>'
           : '<div class="rp-empty">No Crews provisioned under <strong>' + esc(rp.slug) + '</strong> yet — click <strong>👷 + Super</strong> or <strong>🛠️ + Crew</strong> above to spin one up.</div>';
@@ -5556,7 +5622,7 @@ function renderDashboardHtml(env) {
                   + crewsPill
                 + '</div>'
                 + (rp.brief ? '<div class="rp-brief">' + esc(rp.brief) + '</div>' : '')
-                + (docsChips ? '<div class="rp-docs">' + docsChips + '</div>' : '')
+                + (combinedRpDocsHtml ? '<div class="rp-docs">' + combinedRpDocsHtml + '</div>' : '')
               + '</div>'
               + '<div class="rp-actions">'
                 + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Chats" data-tip="Open live chats for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Chats</a>'
@@ -6820,7 +6886,7 @@ function renderDashboardHtml(env) {
     if (docPinBtn) {
       docPinBtn.style.display = 'none';
     }
-    gridEl.addEventListener('click', (e) => {
+    document.addEventListener('click', (e) => {
       const link = e.target && e.target.closest ? e.target.closest('a.doc-md-link') : null;
       if (!link) return;
       if (link.dataset.docPreview === '1' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
@@ -7497,32 +7563,83 @@ function renderDashboardHtml(env) {
       const rp = (Array.isArray(latestData?.roadProjects) ? latestData.roadProjects : []).find((p) => p.slug === slug);
       const supers = Array.isArray(rp?.supers) ? rp.supers : [];
       if (rpSupersTitle) rpSupersTitle.textContent = '👷 Supers on ' + slug + ' (' + supers.filter((s) => s.status !== 'ended').length + ' active)';
-      if (supers.length === 0) {
-        rpSupersList.innerHTML = '<div style="padding:12px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px;text-align:center">No Supers registered on <strong>' + esc(slug) + '</strong> yet.</div>';
-        return;
-      }
-      rpSupersList.innerHTML = supers.map((s) => {
-        const isActive = s.status !== 'ended';
-        const statusStyle = isActive
-          ? 'background:#052e16;border:1px solid #16a34a;color:#86efac'
-          : 'background:#21262d;border:1px solid #30363d;color:#8b949e';
-        const nextStatus = isActive ? 'ended' : 'active';
-        const toggleLabel = isActive ? 'End Shift' : 'Reactivate';
-        return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 11px;border-radius:8px;background:#0d1117;border:1px solid #30363d">'
-          + '<div style="min-width:0;flex:1">'
-            + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'
-              + '<strong style="font-size:13px;color:#e6edf3">' + esc(s.label || s.id) + '</strong>'
-              + '<span style="font-size:10.5px;padding:1px 6px;border-radius:999px;' + statusStyle + '">' + esc(s.status || 'active') + '</span>'
-              + '<span style="font-size:11px;color:#8b949e">' + esc(s.machine === 'other' ? 'other machine' : 'same machine') + '</span>'
+      const supersHtml = supers.length === 0
+        ? '<div style="padding:12px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px;text-align:center">No Supers registered on <strong>' + esc(slug) + '</strong> yet.</div>'
+        : supers.map((s) => {
+            const isActive = s.status !== 'ended';
+            const statusStyle = isActive
+              ? 'background:#052e16;border:1px solid #16a34a;color:#86efac'
+              : 'background:#21262d;border:1px solid #30363d;color:#8b949e';
+            const nextStatus = isActive ? 'ended' : 'active';
+            const toggleLabel = isActive ? 'End Shift' : 'Reactivate';
+            return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 11px;border-radius:8px;background:#0d1117;border:1px solid #30363d">'
+              + '<div style="min-width:0;flex:1">'
+                + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'
+                  + '<strong style="font-size:13px;color:#e6edf3">' + esc(s.label || s.id) + '</strong>'
+                  + '<span style="font-size:10.5px;padding:1px 6px;border-radius:999px;' + statusStyle + '">' + esc(s.status || 'active') + '</span>'
+                  + '<span style="font-size:11px;color:#8b949e">' + esc(s.machine === 'other' ? 'other machine' : 'same machine') + '</span>'
+                + '</div>'
+                + '<div style="font-family:ui-monospace,monospace;font-size:11px;color:#8b949e;margin-top:2px">' + esc(s.id) + '</div>'
+              + '</div>'
+              + '<div style="display:flex;gap:6px;flex-shrink:0">'
+                + '<button type="button" data-copy-super-id="' + esc(s.id) + '" style="padding:4px 8px;font-size:11.5px">📋 Copy ID</button>'
+                + '<button type="button" data-toggle-super-id="' + esc(s.id) + '" data-next-status="' + nextStatus + '" style="padding:4px 8px;font-size:11.5px' + (isActive ? ';border-color:#991b1b;color:#fca5a5' : '') + '">' + toggleLabel + '</button>'
+              + '</div>'
+            + '</div>';
+          }).join('');
+
+      const rpDocs = Array.isArray(rp?.docs) ? rp.docs : [];
+      const rpWorkers = (Array.isArray(latestData?.workers) ? latestData.workers : []).filter((w) => w.projectSlug === slug);
+      const isCharterFile = (f) => /^charter(?:\\.md)?$/i.test(String(f?.relPath || f?.label || '').trim());
+      const docRows = [];
+      if (rpDocs.length > 0) {
+        docRows.push(
+          '<div style="display:flex;flex-direction:column;gap:5px">'
+            + '<div style="font-size:11px;font-weight:600;color:#8b949e">Project Docs (' + esc(slug) + ')</div>'
+            + '<div class="docs-links" style="justify-content:flex-start">'
+              + rpDocs.map((d) => '<a class="doc-link" href="' + esc(d.htmlUrl || '#') + '" target="_blank" rel="noopener noreferrer">📄 ' + esc(String(d.relPath || '').replace(new RegExp('\\.md$', 'i'), '')) + '</a>').join('')
             + '</div>'
-            + '<div style="font-family:ui-monospace,monospace;font-size:11px;color:#8b949e;margin-top:2px">' + esc(s.id) + '</div>'
           + '</div>'
-          + '<div style="display:flex;gap:6px;flex-shrink:0">'
-            + '<button type="button" data-copy-super-id="' + esc(s.id) + '" style="padding:4px 8px;font-size:11.5px">📋 Copy ID</button>'
-            + '<button type="button" data-toggle-super-id="' + esc(s.id) + '" data-next-status="' + nextStatus + '" style="padding:4px 8px;font-size:11.5px' + (isActive ? ';border-color:#991b1b;color:#fca5a5' : '') + '">' + toggleLabel + '</button>'
+        );
+      }
+      for (const w of rpWorkers) {
+        const docInfo = w.docs || {};
+        const superFiles = (docInfo.enabled && Array.isArray(docInfo.files) ? docInfo.files : []).filter((f) => !isCharterFile(f));
+        if (superFiles.length === 0 && !w.urls?.docs) continue;
+        docRows.push(
+          '<div style="display:flex;flex-direction:column;gap:5px;padding-top:6px;border-top:1px solid #21262d">'
+            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">'
+              + '<span style="font-size:11.5px;font-weight:600;color:#c9d1d9">🛠️ ' + esc(w.slug) + ' — Super Docs</span>'
+              + (w.urls?.docs ? '<a class="btn" href="' + esc(w.urls.docs) + '" target="_blank" rel="noopener noreferrer" style="padding:2px 7px;font-size:11px">📄 GitHub</a>' : '')
+            + '</div>'
+            + (superFiles.length > 0
+                ? '<div class="docs-links" style="justify-content:flex-start">'
+                    + superFiles.map((f) => (
+                        '<a class="doc-md-link" href="' + esc(f.htmlUrl) + '" target="_blank" rel="noopener noreferrer"'
+                          + ' data-doc-preview="1"'
+                          + ' data-doc-slug="' + esc(w.slug) + '"'
+                          + ' data-doc-path="' + esc(f.relPath) + '"'
+                          + ' data-doc-label="' + esc(f.label) + '"'
+                          + ' data-doc-edit="' + esc(f.editUrl) + '">'
+                          + esc(f.label)
+                        + '</a>'
+                      )).join('')
+                  + '</div>'
+                : '<span class="docs-empty">No Super docs yet</span>')
           + '</div>'
-        + '</div>';
-      }).join('');
+        );
+      }
+      const docsSectionHtml = docRows.length > 0
+        ? '<div style="margin-top:8px;padding:10px 12px;border-radius:8px;background:#0d1117;border:1px solid #30363d;display:flex;flex-direction:column;gap:8px">'
+            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">'
+              + '<strong style="font-size:12.5px;color:#e6edf3">📚 Super Docs (Orchestration System)</strong>'
+              + '<span style="font-size:11px;color:#8b949e">charter.md stays on each Crew card</span>'
+            + '</div>'
+            + docRows.join('')
+          + '</div>'
+        : '';
+
+      rpSupersList.innerHTML = supersHtml + docsSectionHtml;
     }
 
     function openRpSupersModal(slug) {

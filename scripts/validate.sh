@@ -6539,4 +6539,26 @@ try {
 NODE_EOF
 echo "send-and-wait.sh automatic Enter nudge recovery tests passed!"
 
+# 45. Crew card shows only Charter; Super-only docs live on Project header & 👷 Supers modal
+echo "45. Testing Crew Charter vs Super Docs UI split on Dashboard..."
+node --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+
+const { default: worker } = await import('./templates/fleet-dashboard/worker.mjs');
+const res = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'fake-jwt' },
+}), { CF_DOMAIN: 'mytunnels.fyi', ORG_NAME: '2ndcortex-labs' });
+assert.equal(res.status, 200);
+const html = await res.text();
+assert.ok(html.includes('id="doc-preview-modal" class="modal-backdrop" style="z-index:1150"'), 'doc preview modal must layer above rp-supers-modal');
+assert.ok(html.includes('const isCharterDoc = (f) => /^charter(?:\\.md)?$/i.test'), 'crew card must filter to charter.md only for project-linked crews');
+assert.ok(html.includes('rp-super-docs-group'), 'project header must render per-crew Super Docs groups');
+assert.ok(html.includes('📚 Super Docs (Orchestration System)'), 'rp-supers-modal must include Super Docs section');
+assert.ok(html.includes("document.addEventListener('click', (e) => {\n      const link = e.target && e.target.closest ? e.target.closest('a.doc-md-link') : null;"), 'doc-md-link preview click handler must be bound on document');
+const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+assert.ok(scriptMatch, 'dashboard script tag missing');
+new Function(scriptMatch[1]);
+NODE_EOF
+echo "Crew Charter vs Super Docs UI split tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."
