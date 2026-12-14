@@ -4962,7 +4962,7 @@ function renderDashboardHtml(env) {
         <pre id="docs-help-prompt" class="help-prompt-pre"></pre>
       </div>
       <ul class="help-list">
-        <li><span class="help-key">Where They Live</span><span id="docs-help-arch">Stored in your Works&rsquo; private <code>super-docs</code> GitHub repo in a 2-tier layout: <strong>Project tier</strong> (<code>projects/&lt;project&gt;/</code>) and <strong>Crew plane tier</strong> (<code>projects/&lt;project&gt;/crews/&lt;slug&gt;/</code>) — strictly separate from each crew&rsquo;s <code>nexus-&lt;slug&gt;</code> and Target repos. Works-wide policy lives in <code>shared/PLAYBOOK.md</code>. Super-only docs appear in the <strong>Road Project header &amp; 👷 Supers modal</strong>; Crew cards display only <strong><code>📜 crew charter</code></strong>.</span></li>
+        <li><span class="help-key">Where They Live</span><span id="docs-help-arch">Stored in your Works&rsquo; private <code>super-docs</code> GitHub repo in a 2-tier layout: <strong>Project tier</strong> (<code>projects/&lt;project&gt;/</code>) and <strong>Super crew-plane tier</strong> (<code>projects/&lt;project&gt;/crews/&lt;slug&gt;/</code>) — strictly separate from each crew&rsquo;s <code>nexus-&lt;slug&gt;</code> and Target repos. Works-wide policy lives in <code>shared/PLAYBOOK.md</code>. The Road Project header shows only Project docs (<code>northstar</code>, <code>manifesto</code>, <code>geometry</code>); Super docs (<code>BRIEF</code>, <code>PLAYBOOK_local</code>, <code>HANDOFF</code>, <code>DECISIONS</code>) live inside the <strong>👷 Supers modal</strong>; Crew cards display only <strong><code>📜 crew charter</code></strong>.</span></li>
         <li><span class="help-key">How Super Uses Them</span><span>Every Super shift is <strong>ephemeral</strong> (can switch between Antigravity, Codex, or hosts anytime) and leads an entire <strong>Road Project</strong>. On Turn 1 it runs <code>super-docs.sh project-hydrate &lt;project&gt;</code> to load <code>shared/PLAYBOOK.md</code>, Project docs, and all Crew plane docs, directs Chief in the Operator&rsquo;s voice (never revealing <code>super-docs</code>), and saves updated handoff/decisions via <code>super-docs.sh save</code> at shift end.</span></li>
         <li><span class="help-key">Complete Before Leading</span><span><strong>Project tier:</strong> <code>northstar.md</code> (destination &amp; done) · <code>manifesto.md</code> (principles &amp; red lines) · <code>geometry.md</code> (planes, Crew Types &amp; tech stacks). <strong>Crew plane tier:</strong> <code>charter.md</code> (self-contained Build-System contract seeded to the Crew) · <code>BRIEF.md</code> (live operational scope &amp; repos) · <code>PLAYBOOK_local.md</code> (plane-specific overrides to <code>shared/PLAYBOOK.md</code>).</span></li>
         <li><span class="help-key">Auto-Updated by Super</span><span><strong><code>HANDOFF.md</code></strong> (shift-to-shift baton) and <strong><code>DECISIONS.md</code></strong> (running decision log) are maintained automatically by the Super during &amp; at the end of shifts — optional before Shift 1 unless you already have prior state or locked-in decisions to note.</span></li>
@@ -4991,7 +4991,7 @@ function renderDashboardHtml(env) {
         <li><span class="help-key">Status</span><span><strong>Super status</strong> (click <strong>✋ Operator Control</strong> to hand control back to the Super), <strong>Chat Mode</strong> (Chat / Advised / Auto), <strong>Crew Type</strong> (Roadwork / Utility), live <strong>State</strong> (Shell Idle / Get On Road / Working / Idle), Claude <strong>CC Mode</strong>, and live Railway cost.</span></li>
         <li><span class="help-key">Conversation</span><span>Side-by-side <strong>Super</strong> vs <strong>Claude Code</strong> liveness, context window fill &amp; turns (use <code>/autocompact 400k</code> in Terminal for ongoing token efficiency), and recent back-and-forth ticker.</span></li>
         <li><span class="help-key">Work</span><span>Click <strong>+ Work</strong> to queue a Dispatch work item for this crew; the box beside it displays up to 5 active/queued work items (click to open the full Orderbook).</span></li>
-        <li><span class="help-key">Controls / Docs</span><span><strong>🔑 Secrets</strong> (<code>/tooling-secrets</code>), <strong>📦 Repos</strong> (assign Target/Reference seats), <strong>💳 Billing</strong> (switch Sub vs 3-Tier Broker &amp; pick provider/models), <strong>🔄 Sync Repos</strong>, <strong>Priority (P0–P3)</strong>, <strong>✋ Take Control</strong>, <strong>📜 crew charter</strong> (click to preview; Super-only docs live in the Road Project header), <strong>🔗 nexus-&lt;slug&gt;</strong>, and <strong>🌐 Preview</strong> links.</span></li>
+        <li><span class="help-key">Controls / Docs</span><span><strong>🔑 Secrets</strong> (<code>/tooling-secrets</code>), <strong>📦 Repos</strong> (assign Target/Reference seats), <strong>💳 Billing</strong> (switch Sub vs 3-Tier Broker &amp; pick provider/models), <strong>🔄 Sync Repos</strong>, <strong>Priority (P0–P3)</strong>, <strong>✋ Take Control</strong>, <strong>📜 crew charter</strong> (click to preview; Super-only docs live inside <strong>👷 Supers</strong>), <strong>🔗 nexus-&lt;slug&gt;</strong>, and <strong>🌐 Preview</strong> links.</span></li>
         <li><span class="help-key">Session (Bottom)</span><span><strong>Corhub / CC</strong> update advisory pills, <strong>▶ /exit</strong> (cleanly exit Claude to apply updates or billing changes), and <strong>▶ Resume Session</strong> (opens Terminal and resumes the persisted Claude Code session ID).</span></li>
       </ul>
     </div>
@@ -6241,49 +6241,8 @@ function renderDashboardHtml(env) {
             + ' data-doc-path="' + esc(d.relPath || '') + '"'
             + ' data-doc-label="' + esc(docLabel) + '"'
             + ' data-doc-edit="' + esc(d.editUrl || d.htmlUrl || '#') + '"'
-            + ' data-tip="Project Super Doc (' + esc(rp.slug) + '/' + esc(d.relPath || '') + ') — click to preview (Cmd/Ctrl-click for GitHub)">📄 ' + esc(docLabel) + '</a>';
+            + ' data-tip="Project Doc (' + esc(rp.slug) + '/' + esc(d.relPath || '') + ') — click to preview (Cmd/Ctrl-click for GitHub)">📄 ' + esc(docLabel) + '</a>';
         }).join('');
-        const isCharterDocFile = (f) => /^charter(?:\\.md)?$/i.test(String(f?.relPath || f?.label || '').trim());
-        const superCrewDocsHtml = rpWorkers.map((w) => {
-          const docInfo = w.docs || {};
-          const superFiles = (docInfo.enabled && Array.isArray(docInfo.files) ? docInfo.files : [])
-            .filter((f) => f.scope !== 'project' && !isCharterDocFile(f));
-          if (superFiles.length > 0) {
-            return '<span class="rp-super-docs-group" data-super-docs-crew="' + esc(w.slug) + '">'
-              + '<span class="rp-super-docs-crew">👷 ' + esc(w.slug) + ':</span>'
-              + '<span class="docs-links">'
-                + superFiles.map((f) => (
-                    '<a class="doc-md-link" href="' + esc(f.htmlUrl) + '" target="_blank" rel="noopener noreferrer"'
-                      + ' data-doc-preview="1"'
-                      + ' data-doc-slug="' + esc(w.slug) + '"'
-                      + ' data-doc-path="' + esc(f.relPath) + '"'
-                      + ' data-doc-label="' + esc(f.label) + '"'
-                      + ' data-doc-edit="' + esc(f.editUrl) + '"'
-                      + ' data-tip="Super Doc for ' + esc(w.slug) + ' — click to preview (Cmd/Ctrl-click for GitHub)">'
-                      + esc(f.label)
-                    + '</a>'
-                  )).join('')
-              + '</span>'
-            + '</span>';
-          }
-          if (w.urls?.handoff) {
-            const fallbackDocs = [
-              { label: 'HANDOFF', url: w.urls.handoff },
-              { label: 'PLAYBOOK_local', url: w.urls.playbookLocal },
-            ].filter((f) => Boolean(f.url));
-            if (!fallbackDocs.length) return '';
-            return '<span class="rp-super-docs-group" data-super-docs-crew="' + esc(w.slug) + '">'
-              + '<span class="rp-super-docs-crew">👷 ' + esc(w.slug) + ':</span>'
-              + '<span class="docs-links">'
-                + fallbackDocs.map((f) => (
-                    '<a class="doc-md-link" href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer" data-tip="Open ' + esc(f.label) + ' on GitHub">' + esc(f.label) + '</a>'
-                  )).join('')
-              + '</span>'
-            + '</span>';
-          }
-          return '';
-        }).filter(Boolean).join('');
-        const combinedRpDocsHtml = docsChips + superCrewDocsHtml;
         const bodyHtml = rpWorkers.length > 0
           ? '<div class="grid">' + rpWorkers.map(renderCrewCard).join('') + '</div>'
           : '<div class="rp-empty">No Crews provisioned under <strong>' + esc(rp.slug) + '</strong> yet — click <strong>👷 + Super</strong> or <strong>🛠️ + Crew</strong> above to spin one up.</div>';
@@ -6307,7 +6266,7 @@ function renderDashboardHtml(env) {
                   + supersPair
                   + crewsPair
                 + '</div>'
-                + '<div class="rp-docs">' + statusBadge + combinedRpDocsHtml + '</div>'
+                + '<div class="rp-docs">' + statusBadge + docsChips + '</div>'
               + '</div>'
               + '<div class="rp-actions">'
                 + '<button type="button" data-rp-providers="' + esc(rp.slug) + '" data-tip="Manage project-wide API provider keys (Anthropic, OpenRouter, CheaperInference, OpenScale) & 3-tier Chief routing on ' + esc(rp.slug) + '.">🔑 API Keys' + ((Array.isArray(rp.apiProviders) && rp.apiProviders.filter((p) => p.hasApiKey).length > 0) ? (' (' + rp.apiProviders.filter((p) => p.hasApiKey).length + ')') : '') + '</button>'

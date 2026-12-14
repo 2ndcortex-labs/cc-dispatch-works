@@ -6590,7 +6590,7 @@ assert.equal(res.status, 200);
 const html = await res.text();
 assert.ok(html.includes('id="doc-preview-modal" class="modal-backdrop" style="z-index:1150"'), 'doc preview modal must layer above rp-supers-modal');
 assert.ok(html.includes('const isCharterDoc = (f) => /^charter(?:\\.md)?$/i.test'), 'crew card must filter to charter.md only for project-linked crews');
-assert.ok(html.includes('rp-super-docs-group'), 'project header must render per-crew Super Docs groups');
+assert.ok(!html.includes('const superCrewDocsHtml ='), 'project header must show only Project-level docs (Super docs belong strictly in 👷 Supers modal)');
 assert.ok(html.includes('📚 Super Docs'), 'rp-supers-modal must include Super Docs section');
 assert.ok(!html.includes('Super orchestration'), 'dashboard UI must use Super control instead of legacy orchestration wording');
 assert.ok(html.includes('id="shared-playbook-link"'), 'top bar must include Works-wide Playbook preview link');
@@ -6604,7 +6604,7 @@ assert.ok(html.includes('id="active-projects-pill"'), 'active projects counter s
 assert.ok(html.includes('class="top-live-row"') && html.includes('id="pause-refresh-btn"') && html.includes('🔄 Refresh Now'), 'top live row should have Live, Pause/Resume Refresh, and Refresh Now');
 assert.ok(html.includes('id="top-info-help-btn"'), 'second top row should have ? help button at far right');
 assert.ok(html.indexOf('id="fleet-grid"') < html.indexOf('id="plan-bar"'), 'CC usage tracking (#plan-bar) must sit below projects (#fleet-grid)');
-assert.ok(html.includes("'<div class=\"rp-docs\">' + statusBadge + combinedRpDocsHtml + '</div>'"), 'Docs Ready status badge must sit at left of .rp-docs row');
+assert.ok(html.includes("'<div class=\"rp-docs\">' + statusBadge + docsChips + '</div>'"), 'Docs Ready status badge must sit at left of .rp-docs row with Project docs only');
 assert.ok(html.includes('const supersPair =') && html.includes('const crewsPair ='), 'Super/Crew buttons must pair beside their count pills');
 assert.ok(!html.includes('const ghBadgeHtml ='), 'GH pill must be moved off crew cards to project level');
 assert.ok(html.includes('class="rp-repos-bar"') && html.includes('ghProjectBadgeHtml'), 'project level must include repos area with project GH pill');
