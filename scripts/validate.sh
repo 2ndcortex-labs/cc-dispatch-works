@@ -6953,6 +6953,8 @@ const dRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels
 const dHtml = await dRes.text();
 assert.ok(dHtml.includes('id="rp-providers-modal"') && dHtml.includes('id="crew-billing-modal"'));
 assert.ok(dHtml.includes('value="broker"') && dHtml.includes('🔑 API Keys') && dHtml.includes('💳 Billing'));
+assert.ok(dHtml.includes('billing-mode-pill sub') && dHtml.includes('billing-mode-pill api') && dHtml.includes('card-billing-top'), 'crew card must have top-left SUB vs API pill and top billing banner');
+assert.ok(dHtml.includes("billingTopHtml +\n            '<div class=\"card-head\">'"), 'top billing banner must render above worker-name (.card-head)');
 const dScript = dHtml.match(/<script>([\s\S]*?)<\/script>/);
 assert.ok(dScript);
 new Function(dScript[1]);

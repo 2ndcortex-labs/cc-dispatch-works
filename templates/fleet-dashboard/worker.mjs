@@ -3328,6 +3328,61 @@ function renderDashboardHtml(env) {
       gap: 5px;
       font-size: 11.5px;
     }
+    .card-billing-top {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: #0d1117;
+      border: 1px solid #21262d;
+      font-size: 11.5px;
+    }
+    .card-billing-top.is-sub { border-color: #2ea04355; }
+    .card-billing-top.is-api { border-color: #8957e566; }
+    .card-billing-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .card-billing-top-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .billing-mode-pill {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    .card-billing-models {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      align-items: center;
+      font-size: 11px;
+      color: #c9d1d9;
+    }
+    .card-billing-model-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 6px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      font-size: 10.5px;
+      color: #c9d1d9;
+    }
+    .card-billing-model-chip strong { color: #d2a8ff; font-weight: 700; }
     .crew-usage-head {
       display: flex;
       justify-content: space-between;
@@ -5445,72 +5500,119 @@ function renderDashboardHtml(env) {
         const acct = bil.account || {};
         const acctLabel = String(acct.label || acct.email || '').trim();
         const acctTier = String(acct.tier || '').trim();
-        let billingBadgeHtml = '';
-        if (w.fullStatusAvailable) {
-          if (bil.mode === 'broker') {
-            billingBadgeHtml = '<span class="badge purple" data-tip="Billing: Project Broker (3-Tier Vault via Dispatch — zero raw API keys on Crew). Click 💳 Billing to edit.">🔀 Broker (3-Tier)' + esc(costStr) + '</span>';
-          } else if (bil.mode === 'openrouter') {
-            billingBadgeHtml = '<span class="badge purple" data-tip="Billing: Pay-as-you-go via OpenRouter (' + esc(bil.providerHost || 'openrouter.ai') + (bil.defaultModel ? ' · ' + bil.defaultModel : '') + '). Consumer OAuth is parked.">🔀 ' + esc(acctLabel || 'OpenRouter') + esc(costStr) + '</span>';
-          } else if (bil.mode === 'anthropic-api' || bil.mode === 'custom-api') {
-            billingBadgeHtml = '<span class="badge warn" data-tip="Billing: Pay-as-you-go API (' + esc(bil.providerHost || 'api.anthropic.com') + '). Consumer OAuth is parked.">💳 ' + esc(acctLabel || (bil.mode === 'anthropic-api' ? 'Anthropic API' : (bil.providerHost || 'Custom API'))) + esc(costStr) + '</span>';
-          } else {
-            const subLabel = acctLabel ? (acctLabel + (acctTier ? ' (' + acctTier + ')' : '')) : 'Claude Sub';
-            billingBadgeHtml = '<span class="pill" data-tip="Claude Account: ' + esc(subLabel) + ' (OAuth persisted on /workspace; Remote Control enabled).">👤 ' + esc(subLabel) + '</span>';
-          }
-        }
-        let crewUsageStripHtml = '';
-        if (w.fullStatusAvailable && !bil.isApiBilled) {
+        const crewBilCfg = w.billingConfig || null;
+        const isBrokerMode = bil.mode === 'broker' || (!w.fullStatusAvailable && crewBilCfg?.mode === 'broker');
+        const isApiBilling = Boolean(bil.isApiBilled || isBrokerMode);
+        const crewProj = roadProjects.find((rp) => rp.slug === w.projectSlug) || null;
+
+        // Top-of-card Billing Banner (very top-left SUB vs API pill + Sub account/usage OR API provider/models)
+        const billingPillAttrs = w.projectSlug
+          ? (' data-crew-billing="' + esc(w.slug) + '" data-crew-project="' + esc(w.projectSlug) + '"')
+          : '';
+        const modePillHtml = isApiBilling
+          ? '<button type="button" class="badge purple billing-mode-pill api"' + billingPillAttrs + ' data-tip="API billing active (pay-as-you-go). Click to switch billing mode or tier routing.">API</button>'
+          : '<button type="button" class="badge ok billing-mode-pill sub"' + billingPillAttrs + ' data-tip="Subscription billing active (Claude Sub OAuth). Click to switch billing mode.">SUB</button>';
+
+        let billingTopHtml = '';
+        if (!isApiBilling) {
+          // Subscription active -> show SUB pill + account info + 5h/7d usage bars
+          const subTitle = (acctLabel || 'Claude Sub') + (acctTier ? ' (' + acctTier + ')' : '');
           const wpu = cc.planUsage || {};
           const uBars = [];
-          if (wpu.fiveHourPct !== null && wpu.fiveHourPct !== undefined) {
-            const p5 = Math.min(100, Math.max(0, Number(wpu.fiveHourPct)));
-            const f5 = p5 >= 85 ? 'high' : (p5 >= 70 ? 'mid' : 'low');
-            uBars.push(
-              '<div>' +
-                '<div class="crew-usage-row"><span>5h</span><span>' + p5 + '% used' + (wpu.fiveHourResetsAt ? ' · resets ' + esc(fmtUntil(wpu.fiveHourResetsAt)) : '') + '</span></div>' +
-                '<div class="meter-track"><div class="meter-fill ' + f5 + '" style="width:' + p5 + '%"></div></div>' +
-              '</div>'
-            );
+          if (w.fullStatusAvailable) {
+            if (wpu.fiveHourPct !== null && wpu.fiveHourPct !== undefined) {
+              const p5 = Math.min(100, Math.max(0, Number(wpu.fiveHourPct)));
+              const f5 = p5 >= 85 ? 'high' : (p5 >= 70 ? 'mid' : 'low');
+              uBars.push(
+                '<div>' +
+                  '<div class="crew-usage-row"><span>5h</span><span>' + p5 + '% used' + (wpu.fiveHourResetsAt ? ' · resets ' + esc(fmtUntil(wpu.fiveHourResetsAt)) : '') + '</span></div>' +
+                  '<div class="meter-track"><div class="meter-fill ' + f5 + '" style="width:' + p5 + '%"></div></div>' +
+                '</div>'
+              );
+            }
+            if (wpu.sevenDayPct !== null && wpu.sevenDayPct !== undefined) {
+              const p7 = Math.min(100, Math.max(0, Number(wpu.sevenDayPct)));
+              const f7 = p7 >= 85 ? 'high' : (p7 >= 70 ? 'mid' : 'low');
+              uBars.push(
+                '<div>' +
+                  '<div class="crew-usage-row"><span>7d</span><span>' + p7 + '% used' + (wpu.sevenDayResetsAt ? ' · resets ' + esc(fmtUntil(wpu.sevenDayResetsAt)) : '') + '</span></div>' +
+                  '<div class="meter-track"><div class="meter-fill ' + f7 + '" style="width:' + p7 + '%"></div></div>' +
+                '</div>'
+              );
+            }
+            if (wpu.fableSevenDayPct !== null && wpu.fableSevenDayPct !== undefined) {
+              const pf = Math.min(100, Math.max(0, Number(wpu.fableSevenDayPct)));
+              const ff = pf >= 85 ? 'high' : (pf >= 70 ? 'mid' : 'low');
+              const fReset = wpu.fableSevenDayResetsAt || wpu.sevenDayResetsAt || '';
+              uBars.push(
+                '<div>' +
+                  '<div class="crew-usage-row"><span style="color:#d2a8ff">7d Fable</span><span>' + pf + '% used' + (fReset ? ' · resets ' + esc(fmtUntil(fReset)) : '') + '</span></div>' +
+                  '<div class="meter-track"><div class="meter-fill ' + ff + '" style="width:' + pf + '%"></div></div>' +
+                '</div>'
+              );
+            }
           }
-          if (wpu.sevenDayPct !== null && wpu.sevenDayPct !== undefined) {
-            const p7 = Math.min(100, Math.max(0, Number(wpu.sevenDayPct)));
-            const f7 = p7 >= 85 ? 'high' : (p7 >= 70 ? 'mid' : 'low');
-            uBars.push(
-              '<div>' +
-                '<div class="crew-usage-row"><span>7d</span><span>' + p7 + '% used' + (wpu.sevenDayResetsAt ? ' · resets ' + esc(fmtUntil(wpu.sevenDayResetsAt)) : '') + '</span></div>' +
-                '<div class="meter-track"><div class="meter-fill ' + f7 + '" style="width:' + p7 + '%"></div></div>' +
-              '</div>'
-            );
-          }
-          if (wpu.fableSevenDayPct !== null && wpu.fableSevenDayPct !== undefined) {
-            const pf = Math.min(100, Math.max(0, Number(wpu.fableSevenDayPct)));
-            const ff = pf >= 85 ? 'high' : (pf >= 70 ? 'mid' : 'low');
-            const fReset = wpu.fableSevenDayResetsAt || wpu.sevenDayResetsAt || '';
-            uBars.push(
-              '<div>' +
-                '<div class="crew-usage-row"><span style="color:#d2a8ff">7d Fable</span><span>' + pf + '% used' + (fReset ? ' · resets ' + esc(fmtUntil(fReset)) : '') + '</span></div>' +
-                '<div class="meter-track"><div class="meter-fill ' + ff + '" style="width:' + pf + '%"></div></div>' +
-              '</div>'
-            );
-          }
-          if (uBars.length > 0) {
-            const subTitle = (acctLabel || 'Claude Sub') + (acctTier ? ' (' + acctTier + ')' : '');
-            const wpmMap = {
-              sprint: { cls: 'ok', label: 'Sprint' },
-              conserve: { cls: 'warn', label: 'Conserve' },
-              hard_cap: { cls: 'warn', label: 'Cap' },
-              normal: { cls: 'blue', label: 'On Pace' },
-            };
-            const wpm = wpmMap[rat.planMode || 'normal'] || wpmMap.normal;
-            crewUsageStripHtml =
-              '<div class="crew-usage-strip">' +
-                '<div class="crew-usage-head">' +
+          const wpmMap = {
+            sprint: { cls: 'ok', label: 'Sprint' },
+            conserve: { cls: 'warn', label: 'Conserve' },
+            hard_cap: { cls: 'warn', label: 'Cap' },
+            normal: { cls: 'blue', label: 'On Pace' },
+          };
+          const wpm = wpmMap[rat.planMode || 'normal'] || wpmMap.normal;
+          billingTopHtml =
+            '<div class="card-billing-top is-sub">' +
+              '<div class="card-billing-top-row">' +
+                '<div class="card-billing-top-left">' +
+                  modePillHtml +
                   '<span class="crew-usage-acct" title="' + esc(acct.email || subTitle) + '">👤 ' + esc(subTitle) + '</span>' +
-                  '<span class="badge ' + wpm.cls + '" style="padding:1px 7px;font-size:10.5px">' + wpm.label + '</span>' +
                 '</div>' +
-                '<div class="crew-usage-bars">' + uBars.join('') + '</div>' +
-              '</div>';
+                (w.fullStatusAvailable && uBars.length > 0 ? '<span class="badge ' + wpm.cls + '" style="padding:1px 7px;font-size:10.5px">' + wpm.label + '</span>' : '') +
+              '</div>' +
+              (uBars.length > 0 ? '<div class="crew-usage-bars">' + uBars.join('') + '</div>' : '') +
+            '</div>';
+        } else {
+          // API active -> show API pill + provider info + mapped/active models (no Sub info)
+          const apiSourceLabel = isBrokerMode
+            ? '🔀 Project Broker (3-Tier)'
+            : (bil.mode === 'openrouter'
+                ? ('🔀 ' + (acctLabel || 'OpenRouter'))
+                : (bil.mode === 'anthropic-api'
+                    ? ('💳 ' + (acctLabel || 'Anthropic API'))
+                    : ('💳 ' + (acctLabel || bil.providerHost || 'Custom API'))));
+          const modelChips = [];
+          if (isBrokerMode) {
+            const projRoutes = crewProj?.modelRoutes || {};
+            for (const tier of ['opus', 'sonnet', 'haiku']) {
+              const cProv = String(crewBilCfg?.[tier + '_provider'] || '').trim();
+              const cMod = String(crewBilCfg?.[tier + '_model'] || '').trim();
+              const pProv = String(projRoutes?.[tier]?.provider_slug || '').trim();
+              const pMod = String(projRoutes?.[tier]?.model_id || '').trim();
+              const effProv = cProv || pProv || 'auto';
+              const effMod = cMod || (cProv && cProv !== pProv ? '' : pMod) || 'default';
+              modelChips.push('<span class="card-billing-model-chip"><strong>' + tier + '</strong> ' + esc(effProv) + (effMod !== 'default' ? (' · ' + esc(effMod)) : '') + '</span>');
+            }
+          } else {
+            const activeModel = String(cc.model || bil.defaultModel || '').trim();
+            if (bil.providerHost) {
+              modelChips.push('<span class="card-billing-model-chip"><strong>host</strong> ' + esc(bil.providerHost) + '</span>');
+            }
+            if (activeModel) {
+              modelChips.push('<span class="card-billing-model-chip"><strong>model</strong> ' + esc(activeModel) + '</span>');
+            }
           }
+          if (cc.model && isBrokerMode) {
+            modelChips.push('<span class="card-billing-model-chip"><strong>active</strong> ' + esc(cc.model) + '</span>');
+          }
+          billingTopHtml =
+            '<div class="card-billing-top is-api">' +
+              '<div class="card-billing-top-row">' +
+                '<div class="card-billing-top-left">' +
+                  modePillHtml +
+                  '<span class="crew-usage-acct">' + esc(apiSourceLabel + costStr) + '</span>' +
+                '</div>' +
+              '</div>' +
+              (modelChips.length > 0 ? '<div class="card-billing-models">' + modelChips.join('') + '</div>' : '') +
+            '</div>';
         }
         let railwayBadgeHtml = '';
         if (w.railway && w.railway.currentUsd !== null && w.railway.currentUsd !== undefined) {
@@ -5538,7 +5640,6 @@ function renderDashboardHtml(env) {
             flavorBadgeHtml +
             '<span class="badge ' + esc(modeInfo.cls) + '" data-tip="' + esc(modeInfo.tip) + '">' + esc(modeInfo.text) + '</span>' +
             (w.fullStatusAvailable ? '<span class="badge ' + esc(ccPermInfo.cls) + '" data-tip="' + esc(ccPermInfo.tip) + '">' + esc(ccPermInfo.text) + '</span>' : '') +
-            billingBadgeHtml +
             railwayBadgeHtml +
           '</div>';
 
@@ -5884,6 +5985,7 @@ function renderDashboardHtml(env) {
 
         return (
           '<section class="card ' + st.cardCls + '">' +
+            billingTopHtml +
             '<div class="card-head">' +
               '<div class="card-head-left">' +
                 '<div class="worker-name"><span class="dot ' + st.dotCls + '"></span>' + esc(w.slug) + '</div>' +
@@ -5897,7 +5999,6 @@ function renderDashboardHtml(env) {
             '<div class="card-sec">' +
               '<div class="card-sec-label">Status</div>' +
               modeStripHtml +
-              crewUsageStripHtml +
               rationStripHtml +
               staleStripHtml +
               externalWaitsStripHtml +
