@@ -3003,7 +3003,9 @@ function renderDashboardHtml(env) {
     .rp-title-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
     .rp-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .rp-title { font-size: 16px; font-weight: 700; color: #f0f6fc; margin: 0; letter-spacing: -0.01em; }
-    .rp-brief { font-size: 12.5px; color: #8b949e; line-height: 1.4; max-width: 780px; }
+    .rp-brief { font-size: 12.5px; color: #9ecbff; line-height: 1.4; font-weight: 500; margin-bottom: 8px; }
+    .rp-pill-pair { display: inline-flex; align-items: center; gap: 4px; }
+    .rp-pill-pair button.rp-inline-btn { padding: 3px 8px; font-size: 11.5px; border-radius: 7px; }
     .rp-docs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .rp-super-docs-group { display: inline-flex; gap: 5px; flex-wrap: wrap; align-items: center; padding: 2px 7px; border-radius: 999px; background: #161b22; border: 1px solid #30363d; }
     .rp-super-docs-crew { font-size: 11px; color: #8b949e; font-weight: 600; }
@@ -3474,6 +3476,7 @@ function renderDashboardHtml(env) {
       display: none;
       grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
       gap: 12px;
+      margin-top: 22px;
       margin-bottom: 18px;
       padding: 14px 16px;
       background: #161b22;
@@ -3852,11 +3855,11 @@ function renderDashboardHtml(env) {
       </div>
     </header>
 
-    <section id="plan-bar" class="plan-bar"></section>
     <div id="banner" class="banner" role="status"></div>
     <main id="fleet-grid" class="projects-stack">
       <div class="empty">Loading Road Projects and Crews in this Works...</div>
     </main>
+    <section id="plan-bar" class="plan-bar"></section>
   </div>
 
   <!-- Quick Create Road Project Stub Modal -->
@@ -5658,27 +5661,36 @@ function renderDashboardHtml(env) {
           ? '<div class="grid">' + rpWorkers.map(renderCrewCard).join('') + '</div>'
           : '<div class="rp-empty">No Crews provisioned under <strong>' + esc(rp.slug) + '</strong> yet — click <strong>👷 + Super</strong> or <strong>🛠️ + Crew</strong> above to spin one up.</div>';
 
+        const supersPair = '<span class="rp-pill-pair">'
+          + supersPill
+          + '<button type="button" class="rp-inline-btn" data-rp-new-super="' + esc(rp.slug) + '" data-tip="Assign a Superintendent (Super) to ' + esc(rp.slug) + '.">👷 + Super</button>'
+        + '</span>';
+        const reposPair = '<span class="rp-pill-pair">'
+          + reposPill
+          + '<button type="button" class="rp-inline-btn" data-rp-repos="' + esc(rp.slug) + '" data-tip="Manage Target & Reference repos, encrypted FGT tokens, and Crew seats on ' + esc(rp.slug) + '.">📦 Repos</button>'
+        + '</span>';
+        const crewsPair = '<span class="rp-pill-pair">'
+          + crewsPill
+          + '<button type="button" class="rp-inline-btn primary" data-rp-new-crew="' + esc(rp.slug) + '" data-tip="Provision a new Crew under ' + esc(rp.slug) + '.">🛠️ + Crew</button>'
+        + '</span>';
+
         sectionHtmlList.push(
           '<section class="road-project-section" data-road-project="' + esc(rp.slug) + '">'
+            + (rp.brief ? '<div class="rp-brief">' + esc(rp.brief) + '</div>' : '')
             + '<div class="rp-header">'
               + '<div class="rp-title-group">'
                 + '<div class="rp-title-row">'
                   + '<h2 class="rp-title">🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + '</h2>'
-                  + statusBadge
-                  + supersPill
-                  + reposPill
-                  + crewsPill
+                  + supersPair
+                  + reposPair
+                  + crewsPair
                 + '</div>'
-                + (rp.brief ? '<div class="rp-brief">' + esc(rp.brief) + '</div>' : '')
-                + (combinedRpDocsHtml ? '<div class="rp-docs">' + combinedRpDocsHtml + '</div>' : '')
+                + '<div class="rp-docs">' + statusBadge + combinedRpDocsHtml + '</div>'
               + '</div>'
               + '<div class="rp-actions">'
                 + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Chats" data-tip="Open live chats for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Chats</a>'
-                + '<button type="button" data-rp-repos="' + esc(rp.slug) + '" data-tip="Manage Target & Reference repos, encrypted FGT tokens, and Crew seats on ' + esc(rp.slug) + '.">📦 Repos</button>'
                 + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
                 + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Revise this Road Project brief / docs via Voice Stand-Up.">✏️ Brief</button>'
-                + '<button type="button" data-rp-new-super="' + esc(rp.slug) + '" data-tip="Assign a Superintendent (Super) to ' + esc(rp.slug) + '.">👷 + Super</button>'
-                + '<button type="button" data-rp-new-crew="' + esc(rp.slug) + '" class="primary" data-tip="Provision a new Crew under ' + esc(rp.slug) + '.">🛠️ + Crew</button>'
               + '</div>'
             + '</div>'
             + bodyHtml

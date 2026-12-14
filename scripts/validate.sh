@@ -6567,6 +6567,9 @@ assert.ok(html.includes('📋 + Project Brief'), 'Project Brief button should sa
 assert.ok(html.includes('id="active-projects-pill"'), 'active projects counter should sit next to Works title');
 assert.ok(html.includes('class="top-live-row"') && html.includes('id="pause-refresh-btn"') && html.includes('🔄 Refresh Now'), 'top live row should have Live, Pause/Resume Refresh, and Refresh Now');
 assert.ok(html.includes('id="top-info-help-btn"'), 'second top row should have ? help button at far right');
+assert.ok(html.indexOf('id="fleet-grid"') < html.indexOf('id="plan-bar"'), 'CC usage tracking (#plan-bar) must sit below projects (#fleet-grid)');
+assert.ok(html.includes("'<div class=\"rp-docs\">' + statusBadge + combinedRpDocsHtml + '</div>'"), 'Docs Ready status badge must sit at left of .rp-docs row');
+assert.ok(html.includes('const supersPair =') && html.includes('const reposPair =') && html.includes('const crewsPair ='), 'Super/Repos/Crew buttons must pair beside their count pills');
 assert.ok(html.includes("document.addEventListener('click', (e) => {\n      const link = e.target && e.target.closest ? e.target.closest('a.doc-md-link') : null;"), 'doc-md-link preview click handler must be bound on document');
 const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
 assert.ok(scriptMatch, 'dashboard script tag missing');
