@@ -58,10 +58,11 @@ Pause and ask the Operator (instead of guessing) whenever:
 - Requirements in a work order are ambiguous in a way that changes user-facing architecture or deliverables.
 - The crew hits repeated errors (2+ failed attempts on the same root cause) or a persistent permission/auth failure.
 
-When escalating, present:
-1. The exact decision needed (1–2 sentences)
+When escalating (or starting a new Super shift in `Advised Chat` mode), present:
+1. The exact decision or live state checked (1–2 sentences — never ask permission just to inspect read-only Crew status)
 2. Your recommended option and why
 3. Any concrete tradeoff or risk
+4. **The exact ready-to-send Suggested Prompt** (posted via `super-advice.sh post` and echoed in chat) so the Operator can 1-click send or approve without an extra turn
 
 ---
 
