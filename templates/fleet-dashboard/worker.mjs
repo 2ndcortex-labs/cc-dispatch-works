@@ -3007,6 +3007,64 @@ function renderDashboardHtml(env) {
     .rp-pill-pair { display: inline-flex; align-items: center; gap: 4px; }
     .rp-pill-pair button.rp-inline-btn { padding: 3px 8px; font-size: 11.5px; border-radius: 7px; }
     .rp-docs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .rp-repos-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: #161b22;
+      border: 1px solid #21262d;
+    }
+    .rp-repo-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .rp-repo-sep {
+      width: 1px;
+      height: 18px;
+      background: #30363d;
+      flex-shrink: 0;
+    }
+    .rp-repo-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+    }
+    .rp-repo-pill.target { border-color: #2ea04388; }
+    .rp-repo-pill.reference { border-color: #1f6feb88; }
+    .rp-repo-pill a {
+      color: #79c0ff;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .rp-repo-pill a:hover { text-decoration: underline; }
+    .rp-repo-seat {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      background: #1a2f23;
+      color: #7ee787;
+      border: 1px solid #2ea04366;
+    }
+    .rp-repo-seat.unassigned {
+      background: #21262d;
+      color: #8b949e;
+      border-color: #30363d;
+      font-weight: 500;
+    }
     .rp-super-docs-group { display: inline-flex; gap: 5px; flex-wrap: wrap; align-items: center; padding: 2px 7px; border-radius: 999px; background: #161b22; border: 1px solid #30363d; }
     .rp-super-docs-crew { font-size: 11px; color: #8b949e; font-weight: 600; }
     .rp-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; flex-shrink: 0; }
@@ -5080,12 +5138,6 @@ function renderDashboardHtml(env) {
             '</span>'
           : '';
 
-        const ghBadgeHtml = w.githubConnected === true
-          ? '<a class="badge ok gh-badge" href="' + esc(w.urls.githubAuth) + '" target="_blank" rel="noopener noreferrer" data-tip="GitHub repo access active (' + esc(w.githubAccount || 'connected') + '). Click to manage at /github-auth.">GH ✓' + (w.githubAccount ? ' ' + esc(w.githubAccount) : '') + '</a>'
-          : (w.githubConnected === false
-              ? '<a class="badge warn gh-badge" href="' + esc(w.urls.githubAuth) + '" target="_blank" rel="noopener noreferrer" data-tip="GitHub repo token not connected yet. Click to connect at /github-auth.">GH ⚠</a>'
-              : '');
-
         const statusBadgeHtml = st.clickableResume
           ? '<button type="button" class="badge ' + st.badgeCls + ' badge-btn" data-toggle="resume" data-slug="' + esc(w.slug) + '" data-tip="Operator control is active — the Crew is still running, but Super write access is locked. Click here to hand control back to the Super (same as typing /cc-super-resume inside the Crew Claude Code chat).">' + esc(st.badgeText) + '</button>'
           : '<span class="badge ' + st.badgeCls + '" data-tip="Current Super status for ' + esc(w.slug) + '.">' + esc(st.badgeText) + '</span>';
@@ -5542,7 +5594,6 @@ function renderDashboardHtml(env) {
                 headTermBtnHtml +
               '</div>' +
               '<div class="card-head-right">' +
-                ghBadgeHtml +
                 '<button type="button" class="help-circle" data-open-card-help="' + esc(w.slug) + '" data-tip="Crew card guide & full New-Machine Assign Super prompt for ' + esc(w.slug) + '." aria-label="Help for ' + esc(w.slug) + '">?</button>' +
               '</div>' +
             '</div>' +
@@ -5604,8 +5655,85 @@ function renderDashboardHtml(env) {
               : '<span class="badge warn">Briefing</span>');
         const rpRepos = Array.isArray(rp.repos) ? rp.repos : [];
         const supersPill = '<button type="button" class="pill" style="cursor:pointer" data-rp-supers="' + esc(rp.slug) + '" data-tip="Inspect Supers on ' + esc(rp.slug) + ', copy source_id, or end finished shifts.">👷 ' + activeSupers.length + ' Super' + (activeSupers.length === 1 ? '' : 's') + '</button>';
-        const reposPill = '<button type="button" class="pill" style="cursor:pointer" data-rp-repos="' + esc(rp.slug) + '" data-tip="Manage Target & Reference repos, FGT vault tokens, and Crew seats on ' + esc(rp.slug) + '.">📦 ' + rpRepos.length + ' Repo' + (rpRepos.length === 1 ? '' : 's') + '</button>';
         const crewsPill = '<span class="pill">🛠️ ' + rpWorkers.length + ' Crew' + (rpWorkers.length === 1 ? '' : 's') + '</span>';
+
+        // Project-level GitHub auth pill (aggregated from project crews)
+        const ghConnectedWorkers = rpWorkers.filter((w) => w.githubConnected === true);
+        const ghDisconnectedWorkers = rpWorkers.filter((w) => w.githubConnected === false);
+        const ghPrimaryAcct = (ghConnectedWorkers.find((w) => w.githubAccount) || {}).githubAccount || '';
+        const ghTargetUrl = (ghDisconnectedWorkers[0]?.urls?.githubAuth)
+          || (ghConnectedWorkers[0]?.urls?.githubAuth)
+          || (rpWorkers[0]?.urls?.githubAuth)
+          || '';
+        let ghProjectBadgeHtml = '';
+        if (ghDisconnectedWorkers.length > 0) {
+          const discList = ghDisconnectedWorkers.map((w) => w.slug).join(', ');
+          const ghWarnLabel = ghConnectedWorkers.length > 0
+            ? ('GH ⚠ ' + ghConnectedWorkers.length + '/' + (ghConnectedWorkers.length + ghDisconnectedWorkers.length))
+            : 'GH ⚠';
+          ghProjectBadgeHtml = ghTargetUrl
+            ? '<a class="badge warn gh-badge" href="' + esc(ghTargetUrl) + '" target="_blank" rel="noopener noreferrer" data-tip="GitHub auth not connected on: ' + esc(discList) + '. Click to connect at /github-auth.">' + esc(ghWarnLabel) + '</a>'
+            : '<span class="badge warn gh-badge" data-tip="GitHub auth not connected on: ' + esc(discList) + '.">' + esc(ghWarnLabel) + '</span>';
+        } else if (ghConnectedWorkers.length > 0) {
+          const connList = ghConnectedWorkers.map((w) => w.slug).join(', ');
+          ghProjectBadgeHtml = ghTargetUrl
+            ? '<a class="badge ok gh-badge" href="' + esc(ghTargetUrl) + '" target="_blank" rel="noopener noreferrer" data-tip="GitHub repo access active' + (ghPrimaryAcct ? (' (' + esc(ghPrimaryAcct) + ')') : '') + ' on ' + esc(connList) + '. Click to manage at /github-auth.">GH ✓' + (ghPrimaryAcct ? ' ' + esc(ghPrimaryAcct) : '') + '</a>'
+            : '<span class="badge ok gh-badge" data-tip="GitHub repo access active on ' + esc(connList) + '.">GH ✓' + (ghPrimaryAcct ? ' ' + esc(ghPrimaryAcct) : '') + '</span>';
+        } else {
+          ghProjectBadgeHtml = '<span class="badge muted gh-badge" data-tip="GitHub /github-auth status will appear once a Crew in ' + esc(rp.slug) + ' is online.">GH ○</span>';
+        }
+
+        // Split project repos into Target (R/W) and Reference (RO) groups
+        const targetRepoEntries = [];
+        const refRepoEntries = [];
+        for (const r of rpRepos) {
+          const seats = Array.isArray(r.seats) ? r.seats : [];
+          const tSeats = seats.filter((s) => s.role === 'target');
+          const rSeats = seats.filter((s) => s.role === 'reference');
+          const roOnly = Boolean(r.hasRoToken && !r.hasRwToken);
+          if (tSeats.length > 0 || (seats.length === 0 && !roOnly)) {
+            targetRepoEntries.push({ repo: r, seats: tSeats });
+          }
+          if (rSeats.length > 0 || (seats.length === 0 && roOnly)) {
+            refRepoEntries.push({ repo: r, seats: rSeats });
+          }
+        }
+        const targetRepoPillsHtml = targetRepoEntries.map(({ repo: r, seats }) => {
+          const seatsHtml = seats.length > 0
+            ? seats.map((s) => '<span class="rp-repo-seat" data-tip="Crew ' + esc(s.crew_slug) + ' holds a Target (R/W) seat on ' + esc(r.full_name) + (s.branch_prefix ? ' · branch ' + esc(s.branch_prefix) : '') + '">' + esc(s.crew_slug) + '</span>').join('')
+            : '<span class="rp-repo-seat unassigned" data-tip="No Crew assigned a Target seat yet — click 📦 Repos on a Crew card to assign.">unassigned</span>';
+          return '<span class="rp-repo-pill target">'
+            + '<a href="' + esc(r.html_url || '#') + '" target="_blank" rel="noopener noreferrer" data-tip="Target repo: ' + esc(r.full_name) + ' (branch: ' + esc(r.default_branch || 'main') + ')">' + esc(r.repo_name || r.full_name) + '</a>'
+            + seatsHtml
+          + '</span>';
+        }).join('');
+        const refRepoPillsHtml = refRepoEntries.map(({ repo: r, seats }) => {
+          const refTip = 'Reference (RO) repo: ' + (r.full_name || r.repo_name) + (seats.length ? (' · used by ' + seats.map((s) => s.crew_slug).join(', ')) : ' · unassigned');
+          return '<span class="rp-repo-pill reference">'
+            + '<a href="' + esc(r.html_url || '#') + '" target="_blank" rel="noopener noreferrer" data-tip="' + esc(refTip) + '">' + esc(r.repo_name || r.full_name) + '</a>'
+          + '</span>';
+        }).join('');
+
+        const rpReposAreaHtml =
+          '<div class="rp-repos-bar" data-rp-repos-area="' + esc(rp.slug) + '">'
+            + ghProjectBadgeHtml
+            + '<span class="rp-repo-sep" aria-hidden="true"></span>'
+            + '<div class="rp-repo-group">'
+              + '<span class="rp-pill-pair">'
+                + '<button type="button" class="pill" style="cursor:pointer" data-rp-repos="' + esc(rp.slug) + '" data-rp-repos-mode="target" data-tip="Manage Target (R/W) repos and tokens on ' + esc(rp.slug) + '.">🛠️ ' + targetRepoEntries.length + ' Target</button>'
+                + '<button type="button" class="rp-inline-btn" data-rp-repos="' + esc(rp.slug) + '" data-rp-repos-mode="target" data-tip="Add a Target (R/W) repository to ' + esc(rp.slug) + '.">+ Target</button>'
+              + '</span>'
+              + targetRepoPillsHtml
+            + '</div>'
+            + '<span class="rp-repo-sep" aria-hidden="true"></span>'
+            + '<div class="rp-repo-group">'
+              + '<span class="rp-pill-pair">'
+                + '<button type="button" class="pill" style="cursor:pointer" data-rp-repos="' + esc(rp.slug) + '" data-rp-repos-mode="reference" data-tip="Manage Reference (RO) repos and tokens on ' + esc(rp.slug) + '.">📖 ' + refRepoEntries.length + ' Reference</button>'
+                + '<button type="button" class="rp-inline-btn" data-rp-repos="' + esc(rp.slug) + '" data-rp-repos-mode="reference" data-tip="Add a Reference (RO) repository to ' + esc(rp.slug) + '.">+ Reference</button>'
+              + '</span>'
+              + refRepoPillsHtml
+            + '</div>'
+          + '</div>';
         const docsChips = rpDocs.map((d) => {
           const docLabel = String(d.label || d.relPath || '').replace(new RegExp('\\.md$', 'i'), '');
           return '<a class="doc-link doc-md-link" href="' + esc(d.htmlUrl || '#') + '" target="_blank" rel="noopener noreferrer"'
@@ -5665,10 +5793,6 @@ function renderDashboardHtml(env) {
           + supersPill
           + '<button type="button" class="rp-inline-btn" data-rp-new-super="' + esc(rp.slug) + '" data-tip="Assign a Superintendent (Super) to ' + esc(rp.slug) + '.">👷 + Super</button>'
         + '</span>';
-        const reposPair = '<span class="rp-pill-pair">'
-          + reposPill
-          + '<button type="button" class="rp-inline-btn" data-rp-repos="' + esc(rp.slug) + '" data-tip="Manage Target & Reference repos, encrypted FGT tokens, and Crew seats on ' + esc(rp.slug) + '.">📦 Repos</button>'
-        + '</span>';
         const crewsPair = '<span class="rp-pill-pair">'
           + crewsPill
           + '<button type="button" class="rp-inline-btn primary" data-rp-new-crew="' + esc(rp.slug) + '" data-tip="Provision a new Crew under ' + esc(rp.slug) + '.">🛠️ + Crew</button>'
@@ -5682,7 +5806,6 @@ function renderDashboardHtml(env) {
                 + '<div class="rp-title-row">'
                   + '<h2 class="rp-title">🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + '</h2>'
                   + supersPair
-                  + reposPair
                   + crewsPair
                 + '</div>'
                 + '<div class="rp-docs">' + statusBadge + combinedRpDocsHtml + '</div>'
@@ -5693,6 +5816,7 @@ function renderDashboardHtml(env) {
                 + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Revise this Road Project brief / docs via Voice Stand-Up.">✏️ Brief</button>'
               + '</div>'
             + '</div>'
+            + rpReposAreaHtml
             + bodyHtml
           + '</section>'
         );
@@ -5892,7 +6016,7 @@ function renderDashboardHtml(env) {
 
       const rpReposBtn = e.target.closest('button[data-rp-repos]');
       if (rpReposBtn) {
-        openRpReposModal(rpReposBtn.dataset.rpRepos);
+        openRpReposModal(rpReposBtn.dataset.rpRepos, rpReposBtn.dataset.rpReposMode || '');
         return;
       }
 
@@ -7982,16 +8106,30 @@ function renderDashboardHtml(env) {
       }
     }
 
-    async function openRpReposModal(slug) {
+    async function openRpReposModal(slug, mode) {
       if (!rpReposModal) return;
       activeReposProjectSlug = slug;
-      if (rprTitle) rprTitle.textContent = '📦 Project Repos & Tokens — ' + slug;
-      setRprStatus('', '');
+      const cleanMode = mode === 'target' ? 'target' : (mode === 'reference' ? 'reference' : '');
+      if (rprTitle) {
+        rprTitle.textContent = cleanMode === 'target'
+          ? ('🛠️ Target Repos & Tokens — ' + slug)
+          : (cleanMode === 'reference'
+              ? ('📖 Reference Repos & Tokens — ' + slug)
+              : ('📦 Project Repos & Tokens — ' + slug));
+      }
+      if (cleanMode === 'target') {
+        setRprStatus('info', 'Adding a Target (R/W) repo: enter owner/repo below (optional R/W FGT if not using /github-auth), then assign a Crew seat via 📦 Repos on a Crew card.');
+      } else if (cleanMode === 'reference') {
+        setRprStatus('info', 'Adding a Reference (RO) repo: enter owner/repo below with a Read-Only FGT (sufficient alone), then assign a Reference seat via 📦 Repos on a Crew card.');
+      } else {
+        setRprStatus('', '');
+      }
       if (rprAddForm) rprAddForm.reset();
       if (rprBranchInput) rprBranchInput.value = 'main';
       updateRprFgtGuide();
       if (rprList) rprList.innerHTML = '<div style="color:#8b949e;font-size:12px">Loading repositories...</div>';
       rpReposModal.classList.add('open');
+      if (rprRepoInput) setTimeout(() => { try { rprRepoInput.focus(); } catch {} }, 40);
       await loadRpRepos(slug);
     }
 

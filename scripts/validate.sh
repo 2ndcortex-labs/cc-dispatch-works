@@ -6605,7 +6605,11 @@ assert.ok(html.includes('class="top-live-row"') && html.includes('id="pause-refr
 assert.ok(html.includes('id="top-info-help-btn"'), 'second top row should have ? help button at far right');
 assert.ok(html.indexOf('id="fleet-grid"') < html.indexOf('id="plan-bar"'), 'CC usage tracking (#plan-bar) must sit below projects (#fleet-grid)');
 assert.ok(html.includes("'<div class=\"rp-docs\">' + statusBadge + combinedRpDocsHtml + '</div>'"), 'Docs Ready status badge must sit at left of .rp-docs row');
-assert.ok(html.includes('const supersPair =') && html.includes('const reposPair =') && html.includes('const crewsPair ='), 'Super/Repos/Crew buttons must pair beside their count pills');
+assert.ok(html.includes('const supersPair =') && html.includes('const crewsPair ='), 'Super/Crew buttons must pair beside their count pills');
+assert.ok(!html.includes('const ghBadgeHtml ='), 'GH pill must be moved off crew cards to project level');
+assert.ok(html.includes('class="rp-repos-bar"') && html.includes('ghProjectBadgeHtml'), 'project level must include repos area with project GH pill');
+assert.ok(html.includes('data-rp-repos-mode="target"') && html.includes('+ Target') && html.includes('data-rp-repos-mode="reference"') && html.includes('+ Reference'), 'project repos area must have separate Target and Reference pills / + buttons');
+assert.ok(html.includes('class="rp-repo-seat"'), 'project Target repos must show which crews hold seats');
 assert.ok(html.includes("document.addEventListener('click', (e) => {\n      const link = e.target && e.target.closest ? e.target.closest('a.doc-md-link') : null;"), 'doc-md-link preview click handler must be bound on document');
 const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
 assert.ok(scriptMatch, 'dashboard script tag missing');
