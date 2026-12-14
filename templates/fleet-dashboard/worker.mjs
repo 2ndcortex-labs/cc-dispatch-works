@@ -3081,11 +3081,39 @@ function renderDashboardHtml(env) {
     }
     .top-live-row {
       display: flex;
-      justify-content: flex-end;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .top-live-controls {
+      display: inline-flex;
       align-items: center;
       gap: 7px;
       flex-wrap: wrap;
-      margin-bottom: 8px;
+    }
+    .this-works-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .this-works-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      font-size: 13px;
+      color: #8b949e;
+      font-weight: 500;
+    }
+    .this-works-pill strong {
+      color: #f0f6fc;
+      font-weight: 700;
     }
     .top-info-row {
       font-size: 13px;
@@ -4128,12 +4156,14 @@ function renderDashboardHtml(env) {
 <body>
   <div class="wrap">
     <div class="top-live-row">
-      <span id="heartbeat-pill" class="pill"><span class="dot green pulse"></span>Live</span>
-      <button id="pause-refresh-btn" type="button" style="padding:3px 10px;font-size:11.5px;border-radius:999px" data-tip="Pause or resume automatic dashboard refresh polling.">⏸ Pause Refresh</button>
-      <button id="refresh-btn" type="button" style="padding:3px 10px;font-size:11.5px;border-radius:999px">🔄 Refresh Now</button>
+      <h1>🏗️ CC Dispatch Works</h1>
+      <div class="top-live-controls">
+        <span id="heartbeat-pill" class="pill"><span class="dot green pulse"></span>Live</span>
+        <button id="pause-refresh-btn" type="button" style="padding:3px 10px;font-size:11.5px;border-radius:999px" data-tip="Pause or resume automatic dashboard refresh polling.">⏸ Pause Refresh</button>
+        <button id="refresh-btn" type="button" style="padding:3px 10px;font-size:11.5px;border-radius:999px">🔄 Refresh Now</button>
+      </div>
     </div>
     <div class="top-info-row sub">
-      ${org ? `<span class="pill">Works: ${escapeHtml(org)}</span>` : ''}
       <span class="pill">Domain: ${escapeHtml(domain)}</span>
       <span id="summary-pill" class="pill">Loading Works...</span>
       <span id="fleet-railway-pill" class="pill" style="display:none"></span>
@@ -4145,7 +4175,11 @@ function renderDashboardHtml(env) {
     </div>
     <header>
       <div class="title-row">
-        <h1>CC Dispatch Works <span id="active-projects-pill" class="pill" style="display:none;font-size:12px;font-weight:600"></span> <span id="attention-badge" class="badge warn" style="display:none"></span></h1>
+        <div class="this-works-bar">
+          ${org ? `<span class="this-works-pill">This Works: <strong>${escapeHtml(org)}</strong></span>` : ''}
+          <span id="active-projects-pill" class="pill" style="display:none;font-size:12px;font-weight:600"></span>
+          <span id="attention-badge" class="badge warn" style="display:none"></span>
+        </div>
         <div class="works-create-bar" aria-label="Create and help actions">
           <button id="open-quick-project-btn" class="primary" type="button" data-tip="Quickly create a new Road Project stub (ready immediately for Crews &amp; Supers).">+ Project</button>
           <button id="open-new-project-btn" type="button" data-tip="Launch or revise a Voice Stand-Up Project Brief for any Road Project, or manage active Stand-Up links.">📋 + Project Brief</button>

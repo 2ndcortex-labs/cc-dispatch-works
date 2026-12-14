@@ -1379,7 +1379,8 @@ try {
   assert.ok(html.includes('Use +Work button to add work item'));
   assert.ok(html.includes('+ Work'));
   assert.ok(html.includes('+ New Crew'));
-  assert.ok(html.includes('Works: 2ndcortex-labs'));
+  assert.ok(html.includes('This Works: <strong>2ndcortex-labs</strong>'))
+  assert.ok(html.includes('<h1>🏗️ CC Dispatch Works</h1>'));
   assert.ok(html.includes('id="fleet-railway-pill"'));
   assert.ok(html.includes('id="new-worker-modal"'));
   assert.ok(html.includes('id="nw-flavor"'));
