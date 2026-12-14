@@ -183,9 +183,22 @@ export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs 
   const projectTopDocs = {};
   const projectCrews = {};
   const guidebookEntries = [];
+  let sharedPlaybook = null;
 
   for (const item of tree) {
     if (!item || item.type !== 'blob' || typeof item.path !== 'string') continue;
+
+    // 0a. Works-wide Shared Playbook: shared/PLAYBOOK.md
+    if (item.path === 'shared/PLAYBOOK.md') {
+      sharedPlaybook = {
+        relPath: 'PLAYBOOK.md',
+        path: 'shared/PLAYBOOK.md',
+        label: 'PLAYBOOK',
+        htmlUrl: `https://github.com/${activeRepo}/blob/main/shared/PLAYBOOK.md`,
+        editUrl: `https://github.com/${activeRepo}/edit/main/shared/PLAYBOOK.md`,
+      };
+      continue;
+    }
 
     // 0. Works-wide Guidebook Templates: guidebooks/<kebab-slug>.md (strictly top-level, never .source.md)
     const gbMatch = item.path.match(/^guidebooks\/([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/);
@@ -255,7 +268,20 @@ export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs 
     }
   }
 
-  // Attach parent project's northstar/manifesto/geometry docs to each nested crew's chip list
+  // Drop stale legacy flat crews/<slug>/* or workers/<slug>/* files whenever a crew
+  // already exists in the 2-tier projects/<project>/crews/<slug>/ hierarchy.
+  for (const slug of Object.keys(slugProject)) {
+    const map = bySlugMap[slug];
+    if (!map) continue;
+    for (const [k, entry] of map.entries()) {
+      if (!entry.project) {
+        map.delete(k);
+      }
+    }
+  }
+
+  // Attach parent project's northstar/manifesto/geometry docs to each nested crew's index
+  // (used by getWorkerDocContent('@project/...'); UI renders project docs at the Project tier only)
   for (const [slug, project] of Object.entries(slugProject)) {
     const topMap = projectTopDocs[project];
     if (!topMap) continue;
@@ -282,11 +308,15 @@ export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs 
   for (const project of new Set([...Object.keys(projectTopDocs), ...Object.keys(projectCrews)])) {
     projects[project] = {
       crews: Array.from(projectCrews[project] || []).sort(),
-      docs: Array.from((projectTopDocs[project] || new Map()).values()).map((d) => ({
-        relPath: d.fileName,
-        path: d.fullPath,
-        htmlUrl: `https://github.com/${activeRepo}/blob/main/${encodePathSegments(d.fullPath)}`,
-      })),
+      docs: Array.from((projectTopDocs[project] || new Map()).values())
+        .sort((a, b) => docSortKey(`@project/${a.fileName}`).localeCompare(docSortKey(`@project/${b.fileName}`)))
+        .map((d) => ({
+          relPath: d.fileName,
+          path: d.fullPath,
+          label: d.fileName.replace(/\.md$/i, ''),
+          htmlUrl: `https://github.com/${activeRepo}/blob/main/${encodePathSegments(d.fullPath)}`,
+          editUrl: `https://github.com/${activeRepo}/edit/main/${encodePathSegments(d.fullPath)}`,
+        })),
     };
   }
 
@@ -300,6 +330,7 @@ export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs 
     bySlug,
     projects,
     guidebooks: guidebookEntries,
+    sharedPlaybook,
     error: '',
   };
   treeCache = { key: cacheKey, fetchedAtMs: nowMs, data: summary };
@@ -433,8 +464,49 @@ export async function getProjectDocContent(env = {}, projectSlug = '', fileName 
     const result = {
       ok: true,
       projectSlug: cleanProj,
+      relPath: cleanFile,
       path: fullPath,
       htmlUrl: `https://github.com/${repo}/blob/main/${encodePathSegments(fullPath)}`,
+      editUrl: `https://github.com/${repo}/edit/main/${encodePathSegments(fullPath)}`,
+      content,
+    };
+    if (contentCache.size > 100) {
+      const firstKey = contentCache.keys().next().value;
+      if (firstKey) contentCache.delete(firstKey);
+    }
+    contentCache.set(cacheKey, { fetchedAtMs: nowMs, data: result });
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+export async function getSharedDocContent(env = {}, fileName = 'PLAYBOOK.md', { forceFresh = false, nowMs = Date.now() } = {}) {
+  const cleanFile = String(fileName || '').trim().replace(/^\/+/, '');
+  if (!/^[A-Za-z0-9._-]+\.md$/i.test(cleanFile)) return null;
+  const candidates = resolveDocsRepoCandidates(env);
+  if (!candidates.length) return null;
+  const repo = candidates[0];
+  const token = resolveDocsToken(env);
+  const fullPath = `shared/${cleanFile}`;
+  const cacheKey = `shared:${repo}:${fullPath}`;
+  const cached = contentCache.get(cacheKey);
+  if (!forceFresh && cached && (nowMs - cached.fetchedAtMs) < CONTENT_CACHE_TTL_MS) {
+    return cached.data;
+  }
+  try {
+    const res = await fetch(`${GITHUB_API_BASE}/repos/${repo}/contents/${encodePathSegments(fullPath)}?ref=main`, {
+      headers: githubHeaders(token, 'application/vnd.github.raw+json'),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const content = await res.text();
+    const result = {
+      ok: true,
+      relPath: cleanFile,
+      path: fullPath,
+      htmlUrl: `https://github.com/${repo}/blob/main/${encodePathSegments(fullPath)}`,
+      editUrl: `https://github.com/${repo}/edit/main/${encodePathSegments(fullPath)}`,
       content,
     };
     if (contentCache.size > 100) {

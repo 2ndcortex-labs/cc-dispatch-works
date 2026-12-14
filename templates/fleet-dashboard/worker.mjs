@@ -89,6 +89,7 @@ import {
   ensureProjectGitHubRepo,
   getGuidebookTemplate,
   getProjectDocContent,
+  getSharedDocContent,
   getWorkerDocContent,
   hasGitHubAdminToken,
   listFleetWorkerDocs,
@@ -1388,6 +1389,7 @@ export async function handleFleetApi(env, { forceFresh = false } = {}) {
         count: Array.isArray(docsSummary?.guidebooks) ? docsSummary.guidebooks.length : 0,
         items: Array.isArray(docsSummary?.guidebooks) ? docsSummary.guidebooks : [],
       },
+      sharedPlaybook: docsSummary?.sharedPlaybook || null,
       fleetPlan: {
         claude: fleetClaudePlan,
         claudeAccounts,
@@ -1517,6 +1519,10 @@ export async function handleWorkerAction(request, env, slug, action) {
       if (currentMode.storedMode === 'auto' || currentMode.mode === 'auto') {
         await setCrewChatMode(env.DB, slug, { mode: DEFAULT_CHAT_MODE, actor: 'human-barge' });
       }
+    } catch {}
+  } else if (action === 'resume' && env.DB) {
+    try {
+      await setCrewChatMode(env.DB, slug, { mode: 'auto', acknowledged: true, actor: 'dashboard-operator' });
     } catch {}
   }
   return jsonResponse({ ok: true, ...res.data });
@@ -3810,6 +3816,7 @@ function renderDashboardHtml(env) {
       <span id="fleet-turns-pill" class="pill" style="display:none"></span>
       <span id="fleet-orders-pill" class="pill" style="display:none"></span>
       <button id="guidebooks-pill-btn" type="button" class="pill" style="cursor:pointer;display:none" title="Works-wide Roadwork Guidebook Templates (super-docs/guidebooks/)">📚 Guidebooks (0)</button>
+      <a id="shared-playbook-link" href="#" target="_blank" rel="noopener noreferrer" class="pill doc-md-link" data-doc-preview="1" data-doc-shared="PLAYBOOK.md" style="display:none;text-decoration:none;color:#9ecbff" data-tip="Works-wide Shared Super Playbook (shared/PLAYBOOK.md) — click to preview (Cmd/Ctrl-click for GitHub)">📖 Playbook</a>
       <a id="hippocampus-pill-link" href="#" target="_blank" rel="noopener noreferrer" class="pill" style="display:none;text-decoration:none;color:#9ecbff" title="Connected standalone Hippocampus hub (Work Orders, Ideas, Context &amp; News)">🧠 Hippocampus</a>
       <span id="heartbeat-pill" class="pill"><span class="dot green pulse"></span>Live</span>
       <button id="refresh-btn" type="button" style="margin-left:auto;padding:3px 10px;font-size:11.5px;border-radius:999px">🔄 Refresh</button>
@@ -4826,10 +4833,10 @@ function renderDashboardHtml(env) {
         return { cardCls: 'state-attention', dotCls: 'amber pulse', badgeCls: 'warn', badgeText: w.claudeActivity === 'waiting_permission' ? 'Permission Prompt' : 'Waiting Input' };
       }
       if (w.orchestrationPaused) {
-        const reasonLabel = w.pausedReason === 'auto-barge'
-          ? 'Operator Control'
-          : (w.pausedReason || 'Operator Control');
-        return { cardCls: 'state-barge', dotCls: 'purple', badgeCls: 'purple', badgeText: 'Super: Paused (' + reasonLabel + ')', clickableResume: true };
+        const reasonSuffix = (w.pausedReason && w.pausedReason !== 'auto-barge' && w.pausedReason !== 'advised-chat' && w.pausedReason !== 'chat-only')
+          ? ' (' + w.pausedReason + ')'
+          : '';
+        return { cardCls: 'state-barge', dotCls: 'purple', badgeCls: 'purple', badgeText: '✋ Operator Control' + reasonSuffix, clickableResume: true };
       }
       if (w.staleOrder) {
         return { cardCls: 'state-attention', dotCls: 'amber pulse', badgeCls: 'warn', badgeText: 'Stale Order · ' + w.staleOrder.silentMinutes + 'm' };
@@ -4954,6 +4961,17 @@ function renderDashboardHtml(env) {
         const gbCnt = Number(data.guidebookTemplates.count || 0);
         gbPillBtn.style.display = 'inline-flex';
         gbPillBtn.textContent = '📚 Guidebooks (' + gbCnt + ')';
+      }
+      const sharedPbEl = document.getElementById('shared-playbook-link');
+      if (sharedPbEl) {
+        if (data.sharedPlaybook && data.sharedPlaybook.htmlUrl) {
+          sharedPbEl.href = data.sharedPlaybook.htmlUrl;
+          sharedPbEl.dataset.docEdit = data.sharedPlaybook.editUrl || data.sharedPlaybook.htmlUrl;
+          sharedPbEl.dataset.docPath = 'PLAYBOOK.md';
+          sharedPbEl.style.display = 'inline-flex';
+        } else {
+          sharedPbEl.style.display = 'none';
+        }
       }
       const hippoLink = document.getElementById('hippocampus-pill-link');
       if (hippoLink) {
@@ -5399,9 +5417,9 @@ function renderDashboardHtml(env) {
             '</div>'
           : '';
 
-        // Only show Pause Super when active (when paused, click 'Super: Paused' badge in card header to resume)
+        // Only show Take Control when Super write access is active (when locked, click '✋ Operator Control' badge in card header to hand back)
         const quickToggle = (w.online && w.fullStatusAvailable && !w.orchestrationPaused)
-          ? '<button type="button" class="pause" data-toggle="pause" data-slug="' + esc(w.slug) + '" data-tip="Pause Super automation so you can steer manually (click Super: Paused to resume).">⏸ Pause Super</button>'
+          ? '<button type="button" class="pause" data-toggle="pause" data-slug="' + esc(w.slug) + '" data-tip="Take manual control of this Crew (locks Super write access; Crew keeps running). Click ✋ Operator Control in the header to hand back.">✋ Take Control</button>'
           : '';
 
         // Stale / Orphaned Order alert strip
@@ -5566,13 +5584,21 @@ function renderDashboardHtml(env) {
         const supersPill = '<button type="button" class="pill" style="cursor:pointer" data-rp-supers="' + esc(rp.slug) + '" data-tip="Inspect Supers on ' + esc(rp.slug) + ', copy source_id, or end finished shifts.">👷 ' + activeSupers.length + ' Super' + (activeSupers.length === 1 ? '' : 's') + '</button>';
         const reposPill = '<button type="button" class="pill" style="cursor:pointer" data-rp-repos="' + esc(rp.slug) + '" data-tip="Manage Target & Reference repos, FGT vault tokens, and Crew seats on ' + esc(rp.slug) + '.">📦 ' + rpRepos.length + ' Repo' + (rpRepos.length === 1 ? '' : 's') + '</button>';
         const crewsPill = '<span class="pill">🛠️ ' + rpWorkers.length + ' Crew' + (rpWorkers.length === 1 ? '' : 's') + '</span>';
-        const docsChips = rpDocs.map((d) =>
-          '<a class="doc-link" href="' + esc(d.htmlUrl || '#') + '" target="_blank" rel="noopener noreferrer" data-tip="Project Super Doc — ' + esc(d.relPath || '') + '">📄 ' + esc(String(d.relPath || '').replace(new RegExp('\\.md$', 'i'), '')) + '</a>'
-        ).join('');
+        const docsChips = rpDocs.map((d) => {
+          const docLabel = String(d.label || d.relPath || '').replace(new RegExp('\\.md$', 'i'), '');
+          return '<a class="doc-link doc-md-link" href="' + esc(d.htmlUrl || '#') + '" target="_blank" rel="noopener noreferrer"'
+            + ' data-doc-preview="1"'
+            + ' data-doc-project="' + esc(rp.slug) + '"'
+            + ' data-doc-path="' + esc(d.relPath || '') + '"'
+            + ' data-doc-label="' + esc(docLabel) + '"'
+            + ' data-doc-edit="' + esc(d.editUrl || d.htmlUrl || '#') + '"'
+            + ' data-tip="Project Super Doc (' + esc(rp.slug) + '/' + esc(d.relPath || '') + ') — click to preview (Cmd/Ctrl-click for GitHub)">📄 ' + esc(docLabel) + '</a>';
+        }).join('');
         const isCharterDocFile = (f) => /^charter(?:\\.md)?$/i.test(String(f?.relPath || f?.label || '').trim());
         const superCrewDocsHtml = rpWorkers.map((w) => {
           const docInfo = w.docs || {};
-          const superFiles = (docInfo.enabled && Array.isArray(docInfo.files) ? docInfo.files : []).filter((f) => !isCharterDocFile(f));
+          const superFiles = (docInfo.enabled && Array.isArray(docInfo.files) ? docInfo.files : [])
+            .filter((f) => f.scope !== 'project' && !isCharterDocFile(f));
           if (superFiles.length > 0) {
             return '<span class="rp-super-docs-group" data-super-docs-crew="' + esc(w.slug) + '">'
               + '<span class="rp-super-docs-crew">👷 ' + esc(w.slug) + ':</span>'
@@ -6824,12 +6850,14 @@ function renderDashboardHtml(env) {
       }, 320);
     }
 
-    async function openDocPreview(slug, relPath, htmlUrl, editUrl) {
+    async function openDocPreview(target, relPath, htmlUrl, editUrl, kind = 'crew') {
       if (!docPreviewModal || !docPreviewBody) return;
-      const key = slug + ':' + relPath;
+      const scopeKind = kind === 'project' || kind === 'shared' ? kind : 'crew';
+      const titlePrefix = scopeKind === 'shared' ? 'shared' : target;
+      const key = scopeKind + ':' + titlePrefix + ':' + relPath;
       docActiveKey = key;
       setDocPin(false);
-      if (docPreviewTitle) docPreviewTitle.textContent = '📄 ' + slug + ' / ' + relPath;
+      if (docPreviewTitle) docPreviewTitle.textContent = '📄 ' + titlePrefix + ' / ' + relPath;
       if (docViewGh) docViewGh.href = htmlUrl || '#';
       if (docEditGh) docEditGh.href = editUrl || htmlUrl || '#';
       docPreviewModal.classList.add('open');
@@ -6842,7 +6870,12 @@ function renderDashboardHtml(env) {
 
       docPreviewBody.innerHTML = '<div class="tick-empty">Loading ' + esc(relPath) + '...</div>';
       try {
-        const res = await fetch('/api/workers/' + encodeURIComponent(slug) + '/docs/content?path=' + encodeURIComponent(relPath), {
+        const apiUrl = scopeKind === 'project'
+          ? ('/api/projects/' + encodeURIComponent(target) + '/docs/content?path=' + encodeURIComponent(relPath))
+          : (scopeKind === 'shared'
+              ? ('/api/shared-docs/content?path=' + encodeURIComponent(relPath))
+              : ('/api/workers/' + encodeURIComponent(target) + '/docs/content?path=' + encodeURIComponent(relPath)));
+        const res = await fetch(apiUrl, {
           headers: { 'X-Requested-With': 'fetch' },
         });
         const data = await res.json().catch(() => ({ ok: false, error: 'Failed to load preview' }));
@@ -6895,7 +6928,13 @@ function renderDashboardHtml(env) {
       if (link.dataset.docPreview === '1' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
         e.preventDefault();
         hideTip();
-        openDocPreview(link.dataset.docSlug, link.dataset.docPath, link.href, link.dataset.docEdit);
+        if (link.dataset.docProject) {
+          openDocPreview(link.dataset.docProject, link.dataset.docPath, link.href, link.dataset.docEdit, 'project');
+        } else if (link.dataset.docShared) {
+          openDocPreview('shared', link.dataset.docShared, link.href, link.dataset.docEdit, 'shared');
+        } else {
+          openDocPreview(link.dataset.docSlug, link.dataset.docPath, link.href, link.dataset.docEdit, 'crew');
+        }
         return;
       }
       openGitHubDocPopup(e, link.href);
@@ -7600,14 +7639,23 @@ function renderDashboardHtml(env) {
           '<div style="display:flex;flex-direction:column;gap:5px">'
             + '<div style="font-size:11px;font-weight:600;color:#8b949e">Project Docs (' + esc(slug) + ')</div>'
             + '<div class="docs-links" style="justify-content:flex-start">'
-              + rpDocs.map((d) => '<a class="doc-link" href="' + esc(d.htmlUrl || '#') + '" target="_blank" rel="noopener noreferrer">📄 ' + esc(String(d.relPath || '').replace(new RegExp('\\.md$', 'i'), '')) + '</a>').join('')
+              + rpDocs.map((d) => {
+                  const docLabel = String(d.label || d.relPath || '').replace(new RegExp('\\.md$', 'i'), '');
+                  return '<a class="doc-md-link" href="' + esc(d.htmlUrl || '#') + '" target="_blank" rel="noopener noreferrer"'
+                    + ' data-doc-preview="1"'
+                    + ' data-doc-project="' + esc(slug) + '"'
+                    + ' data-doc-path="' + esc(d.relPath || '') + '"'
+                    + ' data-doc-label="' + esc(docLabel) + '"'
+                    + ' data-doc-edit="' + esc(d.editUrl || d.htmlUrl || '#') + '">📄 ' + esc(docLabel) + '</a>';
+                }).join('')
             + '</div>'
           + '</div>'
         );
       }
       for (const w of rpWorkers) {
         const docInfo = w.docs || {};
-        const superFiles = (docInfo.enabled && Array.isArray(docInfo.files) ? docInfo.files : []).filter((f) => !isCharterFile(f));
+        const superFiles = (docInfo.enabled && Array.isArray(docInfo.files) ? docInfo.files : [])
+          .filter((f) => f.scope !== 'project' && !isCharterFile(f));
         if (superFiles.length === 0 && !w.urls?.docs) continue;
         docRows.push(
           '<div style="display:flex;flex-direction:column;gap:5px;padding-top:6px;border-top:1px solid #21262d">'
@@ -9344,6 +9392,27 @@ export default {
         const status = Number(err?.status || 400);
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
       }
+    }
+
+    const projDocMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/docs\/content$/);
+    if (request.method === 'GET' && projDocMatch) {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      const doc = await getProjectDocContent(env, projDocMatch[1], url.searchParams.get('path') || '', {
+        forceFresh: url.searchParams.get('refresh') === '1',
+      });
+      if (!doc) return jsonResponse({ ok: false, error: 'Project document not found.' }, 404);
+      return jsonResponse(doc);
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/shared-docs/content') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      const doc = await getSharedDocContent(env, url.searchParams.get('path') || 'PLAYBOOK.md', {
+        forceFresh: url.searchParams.get('refresh') === '1',
+      });
+      if (!doc) return jsonResponse({ ok: false, error: 'Shared document not found.' }, 404);
+      return jsonResponse(doc);
     }
 
     // Cross-fleet Orderbook & Progress endpoints (Admin Bearer / External Ingest / Dashboard UI)

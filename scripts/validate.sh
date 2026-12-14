@@ -1369,7 +1369,7 @@ try {
   assert.ok(html.includes('✦ CC'));
   assert.ok(html.includes('🔔 ASK'));
   assert.ok(html.includes('Operator Feedback Requested'));
-  assert.ok(html.includes('Super: Paused'));
+  assert.ok(html.includes('✋ Operator Control'));
   assert.ok(html.includes('Priority 0 — Critical'));
   assert.ok(html.includes('mode-strip'));
   assert.ok(html.includes('id="tip-box"'));
@@ -2295,8 +2295,10 @@ try {
   assert.ok(termHtml.includes('id="prompt-primary-btn"') && termHtml.includes('id="prompts-menu-btn"'), 'wrapper should include context-aware quick prompt controls');
   assert.ok(termHtml.includes('id="help-btn"'), 'wrapper should include ? help button');
   assert.ok(termHtml.includes('id="help-backdrop"'), 'wrapper should include help guide dialog');
-  assert.ok(termHtml.includes('id="help-snapshot"') && termHtml.includes('id="help-full-prompt"') && termHtml.includes('id="help-copy-full-btn"'), 'wrapper should include dynamic help snapshot and full prompt copy box');
-  assert.ok(termHtml.includes('👷 Assign Super') && termHtml.includes('Super, take the lead on '), 'wrapper should use Assign Super label and Super prompt');
+  assert.ok(termHtml.includes('id="help-snapshot"') && termHtml.includes('id="help-full-prompt"') && termHtml.includes('id="help-copy-full-btn"'), 'wrapper should include dynamic help snapshot and fallback prompt copy box');
+  assert.ok(!termHtml.includes('id="pickup-btn"'), 'wrapper should not include legacy per-crew Assign Super button on top bar');
+  assert.ok(termHtml.includes('id="flavor-pill"') && termHtml.includes('id="exit-claude-btn"') && termHtml.includes('id="upd-corhub-pill"') && termHtml.includes('id="upd-cc-pill"'), 'wrapper should include Crew Type, /exit, and Corhub/CC update advisory pills');
+  assert.ok(termHtml.includes('✋ Take Control') && termHtml.includes('✋ Operator Control'), 'wrapper should use Operator Control / Take Control terminology');
   assert.ok(termHtml.includes('src="/terminal/?embed=1"'), 'wrapper should embed raw ttyd');
   assert.ok(termHtml.includes('href="/terminal/?raw=1"'), 'wrapper should include Raw escape hatch link');
   assert.ok(termHtml.includes('Auto-resuming last Claude session'), 'wrapper should announce auto-resume');
@@ -6555,10 +6557,43 @@ assert.ok(html.includes('const isCharterDoc = (f) => /^charter(?:\\.md)?$/i.test
 assert.ok(html.includes('rp-super-docs-group'), 'project header must render per-crew Super Docs groups');
 assert.ok(html.includes('📚 Super Docs'), 'rp-supers-modal must include Super Docs section');
 assert.ok(!html.includes('Super orchestration'), 'dashboard UI must use Super control instead of legacy orchestration wording');
+assert.ok(html.includes('id="shared-playbook-link"'), 'top bar must include Works-wide Playbook preview link');
+assert.ok(html.includes('data-doc-project="'), 'project docs must use unified click-to-preview modal');
+assert.ok(html.includes("f.scope !== 'project'"), 'per-crew Super Docs must exclude duplicated @project/* docs');
+assert.ok(html.includes('✋ Operator Control') && html.includes('✋ Take Control'), 'dashboard must use aligned Operator Control / Take Control labels');
 assert.ok(html.includes("document.addEventListener('click', (e) => {\n      const link = e.target && e.target.closest ? e.target.closest('a.doc-md-link') : null;"), 'doc-md-link preview click handler must be bound on document');
 const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
 assert.ok(scriptMatch, 'dashboard script tag missing');
 new Function(scriptMatch[1]);
+
+// Verify docs.mjs drops stale legacy crews/<slug>/* files for 2-tier project crews & indexes shared/PLAYBOOK.md
+const { listFleetWorkerDocs, resetDocsCache } = await import('./templates/fleet-dashboard/docs.mjs');
+const origFetch45 = globalThis.fetch;
+globalThis.fetch = async (url) => {
+  if (String(url).includes('/git/trees/main')) {
+    return new Response(JSON.stringify({
+      tree: [
+        { type: 'blob', path: 'shared/PLAYBOOK.md', sha: 's1' },
+        { type: 'blob', path: 'projects/test/northstar.md', sha: 'p1' },
+        { type: 'blob', path: 'projects/test/crews/test-worker/charter.md', sha: 'c1' },
+        { type: 'blob', path: 'projects/test/crews/test-worker/BRIEF.md', sha: 'c2' },
+        { type: 'blob', path: 'crews/test-worker/manifesto.md', sha: 'legacy1' },
+      ],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  return new Response('Not found', { status: 404 });
+};
+try {
+  resetDocsCache();
+  const idx = await listFleetWorkerDocs({ SUPER_DOCS_REPO: '2ndcortex-labs/super-docs', SUPER_DOCS_RO_TOKEN: 'tok' }, { forceFresh: true });
+  assert.ok(idx.sharedPlaybook && idx.sharedPlaybook.path === 'shared/PLAYBOOK.md', 'shared/PLAYBOOK.md must be indexed');
+  const twDocs = idx.bySlug['test-worker'] || [];
+  assert.ok(!twDocs.some((d) => d.path === 'crews/test-worker/manifesto.md'), 'legacy flat crews/<slug>/* must not bleed into 2-tier project crew');
+  assert.ok(twDocs.some((d) => d.path === 'projects/test/crews/test-worker/BRIEF.md'));
+} finally {
+  globalThis.fetch = origFetch45;
+  resetDocsCache();
+}
 NODE_EOF
 echo "Crew Charter vs Super Docs UI split tests passed!"
 

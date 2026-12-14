@@ -2550,29 +2550,32 @@ function renderTerminalWrapperPage(initialLaunch = null) {
   <header id="bar">
     <div class="group">
       <span class="slug"><span id="state-dot" class="dot"></span><span id="slug-label">${escapeHtml(slug)}</span></span>
+      <span id="flavor-pill" class="pill hidden" data-tip="Crew Type (Roadwork vs. Utility)."></span>
       <a id="gh-pill" class="pill hidden" href="/github-auth" target="_blank" rel="noopener noreferrer" data-tip="GitHub repo access status. Click to open /github-auth."></a>
       <button id="state-pill" class="pill" type="button" style="cursor:default;font-family:inherit;" data-tip="Live tmux pane & Claude Code activity (auto-refreshes every 5s).">Connecting…</button>
-      <span id="billing-pill" class="pill hidden" data-tip="Active Claude billing mode for this worker."></span>
+      <span id="billing-pill" class="pill hidden" data-tip="Active Claude billing mode for this crew."></span>
       <button id="model-effort-btn" class="pill pill-btn" type="button" data-tip="Active Claude model & thinking effort. Click to switch model or effort level live (and save to settings.json).">⚙ Model · default ▾</button>
       <button id="ctx-pill" class="pill pill-btn hidden" type="button" data-tip="Context window fill (amber ≥70%, red ≥85%). Click to run /compact or to compact and set ongoing context efficiency run /autocompact XXXk on the command line (suggest /autocompact 400k).">Ctx 0% ▾</button>
       <span id="quota-pill" class="pill hidden" data-tip="Rolling 5-hour and 7-day claude.ai subscription quota usage (shown only in claude sub mode)."></span>
+      <span id="upd-corhub-pill" class="pill hidden"></span>
+      <span id="upd-cc-pill" class="pill hidden"></span>
       <span id="tool-pill" class="pill hidden" data-tip="Tool Claude Code is currently executing."></span>
       <span id="notice-pill" class="pill blue${initialNotice ? '' : ' hidden'}">${escapeHtml(initialNotice)}</span>
     </div>
     <div class="group">
-      <button id="launch-primary-btn" class="btn primary hidden" type="button" data-tip="Launch or resume Claude Code in the idle tmux shell via cc-launch.">▶ Launch Claude</button>
+      <button id="launch-primary-btn" class="btn primary hidden" type="button" data-tip="Launch or resume Claude Code in the idle tmux shell via cc-launch (auto-applies pending Corhub/CC updates).">▶ Launch Claude</button>
       <button id="launch-fresh-btn" class="btn hidden" type="button" data-tip="Start a brand-new Claude Code session via cc-launch --fresh (ignores previous session ID).">✨ Fresh</button>
+      <button id="exit-claude-btn" class="btn hidden" type="button" data-tip="Send /exit to cleanly exit Claude Code in tmux (then click ▶ Resume Claude to auto-apply any pending updates and resume).">▶ /exit</button>
       <button id="prompt-primary-btn" class="btn primary hidden" type="button" data-tip="Context-aware 1-click prompt for idle Claude Code."></button>
       <button id="prompts-menu-btn" class="btn hidden" type="button" data-tip="Context-aware 1-click quick prompts to send when Claude Code is idle.">⚡ ▾</button>
       <button id="sugg-btn" class="btn subtle" type="button" data-tip="Claude's greyed-out next-prompt suggestions are OFF by default to save tokens. Click to turn ON (costs extra background tokens on every turn).">💡 Sugg: Off</button>
-      <button id="pickup-btn" class="btn hidden" type="button" data-tip="Copies &quot;Super, take the lead on ${escapeHtml(slug)}.&quot; for an existing cc-super chat (make sure you've run 'Get On Road' if crew init isn't complete yet). Need the full prompt for a new machine or blank chat? Click ? on the far right.">👷 Assign Super</button>
-      <button id="toggle-super-btn" class="btn pause" type="button" data-paused="0" data-tip="Pause Super automation so you can steer manually (same as /cc-super-pause). Click '⏸ Super Paused' on the left to resume; use 'Get On Road' if crew init is not complete.">⏸ Pause</button>
+      <button id="toggle-super-btn" class="btn pause" type="button" data-paused="0" data-tip="Take manual control of this Crew (locks Super write access; Crew keeps running). Click '✋ Operator Control' on the left to hand control back.">✋ Take Control</button>
       <button id="preview-btn" class="btn subtle" type="button" data-tip="Private operator previews (/workspace/preview/ files &amp; auto-detected live dev servers). Click to open or copy links.">🌐 Preview ▾</button>
       <a class="btn subtle" href="/control" target="_blank" rel="noopener noreferrer" data-tip="Open this crew's /control page.">Control</a>
       <a id="dispatch-link" class="btn subtle" href="#" target="_blank" rel="noopener noreferrer" data-tip="Open the Works-wide CC Dispatch Works dashboard.">Dispatch</a>
       <a class="btn subtle" href="/terminal/?raw=1" data-tip="Escape hatch (/terminal/?raw=1): opens plain ttyd with no status bar and no auto-launch.">Raw</a>
       <button id="collapse-btn" class="btn subtle" type="button" data-tip="Collapse status bar into a corner pill for full-screen terminal space.">▴</button>
-      <button id="help-btn" class="btn subtle" type="button" data-tip="Live crew guide, bar legend, and full New-Machine Assign Super prompt." aria-label="Terminal bar help">?</button>
+      <button id="help-btn" class="btn subtle" type="button" data-tip="Live crew guide and terminal bar legend." aria-label="Terminal bar help">?</button>
     </div>
   </header>
 
@@ -2662,11 +2665,11 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       </div>
       <div id="help-snapshot"></div>
       <div class="help-sec">
-        <h3>New Machine / Cold Chat — Assign Super Prompt</h3>
+        <h3>Assigning a Super (Road Project Level)</h3>
         <div class="help-prompt-box">
           <div class="help-prompt-head">
-            <span>Zero secrets — paste into a blank Codex or Antigravity session to self-setup &amp; assign Super.</span>
-            <button id="help-copy-full-btn" class="btn primary" type="button">📋 Copy Full Prompt</button>
+            <span>Supers lead an entire Road Project (1 Super → N Crews) — assign one from <strong>Dispatch → Road Project → 👷 + Super</strong>, or copy this fallback prompt for a standalone/cold session:</span>
+            <button id="help-copy-full-btn" class="btn primary" type="button">📋 Copy Fallback Prompt</button>
           </div>
           <pre id="help-full-prompt">Loading live prompt…</pre>
         </div>
@@ -2674,27 +2677,29 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       <div class="help-sec">
         <h3>Left — Live Status Indicators</h3>
         <ul class="help-list">
+          <li><span class="help-key">🚧 Roadwork / 🔧 Utility</span><span>This Crew's type (structured Roadwork lifecycle vs. lightweight Utility workspace).</span></li>
           <li><span class="help-key">GH ✓ / GH ⚠</span><span>Whether this crew has a verified GitHub token connected. Click to manage tokens at <code>/github-auth</code>.</span></li>
-          <li><span class="help-key">State Pill</span><span>Shows live tmux &amp; Claude state: <strong>Working</strong>, <strong>Claude Idle</strong>, <strong>Super Paused</strong> (click directly to resume!), <strong>Needs Input</strong>, <strong>Shell Idle</strong>, or a running foreground command.</span></li>
+          <li><span class="help-key">State Pill</span><span>Shows live tmux &amp; Claude state: <strong>Working</strong>, <strong>Claude Idle</strong>, <strong>✋ Operator Control</strong> (Crew is running; Super write access is locked — click to hand back!), <strong>Needs Input</strong>, <strong>Shell Idle</strong>, or a running command.</span></li>
           <li><span class="help-key">🔑 Billing (claude sub)</span><span><strong>Billing mode:</strong> interactive claude.ai Pro/Max <strong>subscription</strong> (OAuth persisted on <code>/workspace</code>; enables Claude Remote Control).</span></li>
           <li><span class="help-key">💳 API / 🔀 OpenRouter</span><span><strong>Billing mode:</strong> pay-as-you-go API key or OpenRouter gateway billing with live session spend (<code>$x.xx</code>). Consumer OAuth is automatically parked so it can never fall back silently.</span></li>
           <li><span class="help-key">⚙ Model · effort ▾</span><span>Shows active Claude model &amp; thinking effort. <strong>Click to switch</strong> model or effort live (applies via <code>/model</code> &amp; <code>/effort</code> when idle and persists to <code>settings.json</code>).</span></li>
           <li><span class="help-key">Ctx % ▾</span><span>Context window fill (amber ≥70%, red ≥85%). <strong>Click</strong> to run <code>/compact</code> or <code>/autocompact 400k</code>, or run <code>/autocompact XXXk</code> on the command line to set ongoing context efficiency and save tokens.</span></li>
           <li><span class="help-key">5h % · 7d %</span><span>Rolling 5-hour and 7-day subscription quota usage (shown only in <code>claude sub</code> mode).</span></li>
+          <li><span class="help-key">🔴/🟢 Corhub · CC</span><span>Live update advisory pills. When red, click <strong>▶ /exit</strong> then <strong>▶ Resume Claude</strong> to auto-apply updates.</span></li>
         </ul>
       </div>
       <div class="help-sec">
         <h3>Right — Context-Aware Controls</h3>
         <ul class="help-list">
-          <li><span class="help-key">▶ Launch / Resume</span><span>Appears only when tmux is at an idle bash shell. Runs <code>cc-launch</code> (automatically passes <code>--resume</code> if a prior session exists). Opening <code>/terminal</code> also auto-launches when idle while never interrupting a running session.</span></li>
+          <li><span class="help-key">▶ Launch / Resume</span><span>Appears when tmux is at an idle bash shell. Runs <code>cc-launch</code> (auto-applies pending Corhub/CC updates and passes <code>--resume</code> if a prior session exists).</span></li>
+          <li><span class="help-key">▶ /exit</span><span>Cleanly exits the running Claude Code session in tmux (turns red when Corhub or CC updates are ready to install on next resume).</span></li>
           <li><span class="help-key">✨ Fresh</span><span>Starts a brand-new Claude session via <code>cc-launch --fresh</code> (ignoring the previous session ID).</span></li>
           <li><span class="help-key">🛣️ Get On Road / 🔄 Get Back On Road</span><span>Road-readiness button (shown only when Claude is idle): <strong>Get On Road</strong> when crew init is not complete yet (fresh <code>corhub/nexus</code>), <strong>Get Back On Road</strong> right after a restart/resume to re-run <code>corhub</code> L1–L8 launch checks, and hidden once rolling.</span></li>
           <li><span class="help-key">⚡ ▾</span><span>Quick-prompts menu (status update, checkpoint/handoff summary, or launch checks) when Claude is idle.</span></li>
           <li><span class="help-key">💡 Sugg: Off / On</span><span>Toggles Claude Code's greyed-out next-prompt suggestions in <code>settings.json</code>. <strong>Off by default</strong> — turning it on costs extra background tokens on every turn.</span></li>
-          <li><span class="help-key">👷 Assign Super</span><span>Copies <code>Super, take the lead on ${escapeHtml(slug)}.</code> for an existing <code>cc-super</code> chat (run <strong>Get On Road</strong> first if crew init isn't complete). For a fresh machine or blank chat, copy the <strong>Full Prompt</strong> box at the top of this guide.</span></li>
-          <li><span class="help-key">⏸ Pause</span><span>Pauses Super automation so you can steer manually (same as <code>/cc-super-pause</code>). Once paused, click the purple <strong>⏸ Super Paused</strong> pill on the left (or send <code>/cc-super-resume</code>) to resume.</span></li>
+          <li><span class="help-key">✋ Take Control</span><span>Locks Super write access so you can steer this Crew manually (same as <code>/cc-super-pause</code> in Claude Code; the Crew keeps running). Click the purple <strong>✋ Operator Control</strong> pill on the left (or send <code>/cc-super-resume</code> in Claude Code) to hand control back.</span></li>
           <li><span class="help-key">🌐 Preview ▾</span><span>Opens private operator previews (files in <code>/workspace/preview/</code> and auto-detected live dev servers on ports 3000/5173/4321/8000/4000/8088) at <code>https://${escapeHtml(slug)}-preview.&lt;domain&gt;</code>.</span></li>
-          <li><span class="help-key">Control / Dispatch</span><span>Quick links to this crew's <code>/control</code> page and the roster-wide Dispatch dashboard.</span></li>
+          <li><span class="help-key">Control / Dispatch</span><span>Quick links to this crew's <code>/control</code> page and the Works-wide CC Dispatch Works dashboard.</span></li>
           <li><span class="help-key">Raw</span><span>Escape hatch (<code>/terminal/?raw=1</code>): opens plain <code>ttyd</code> with no status bar and no auto-launch.</span></li>
           <li><span class="help-key">▴ / ?</span><span>Collapse the bar into a corner pill, or open this live guide.</span></li>
         </ul>
@@ -2725,20 +2730,23 @@ function renderTerminalWrapperPage(initialLaunch = null) {
     const tipBoxEl = document.getElementById('tip-box');
     const frameEl = document.getElementById('term-frame');
     const stateDotEl = document.getElementById('state-dot');
+    const flavorPillEl = document.getElementById('flavor-pill');
     const statePillEl = document.getElementById('state-pill');
     const billingPillEl = document.getElementById('billing-pill');
     const modelEffortBtn = document.getElementById('model-effort-btn');
     const ctxPillEl = document.getElementById('ctx-pill');
     const quotaPillEl = document.getElementById('quota-pill');
+    const updCorhubPillEl = document.getElementById('upd-corhub-pill');
+    const updCcPillEl = document.getElementById('upd-cc-pill');
     const toolPillEl = document.getElementById('tool-pill');
     const ghPillEl = document.getElementById('gh-pill');
     const noticePillEl = document.getElementById('notice-pill');
     const launchPrimaryBtn = document.getElementById('launch-primary-btn');
     const launchFreshBtn = document.getElementById('launch-fresh-btn');
+    const exitClaudeBtn = document.getElementById('exit-claude-btn');
     const promptPrimaryBtn = document.getElementById('prompt-primary-btn');
     const promptsMenuBtn = document.getElementById('prompts-menu-btn');
     const suggBtn = document.getElementById('sugg-btn');
-    const pickupBtn = document.getElementById('pickup-btn');
     const toggleSuperBtn = document.getElementById('toggle-super-btn');
     const dispatchLinkEl = document.getElementById('dispatch-link');
     const feedbackStripEl = document.getElementById('feedback-strip');
@@ -2930,7 +2938,7 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       if (!isBare && !nexusInit) {
         items.push({
           label: '🛣️ Get On Road',
-          desc: 'Worker init incomplete — kick off corhub L1–L8 setup',
+          desc: 'Crew init incomplete — kick off corhub L1–L8 setup',
           prompt: 'Run launch checks',
           highlight: true,
         });
@@ -2990,6 +2998,14 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       const ctxPct = Number(claudeTel.contextPct || 0);
       const claudeIdle = paneStatus === 'claude_running' && activity !== 'working';
 
+      // 0. Crew Type pill (Roadwork vs. Utility)
+      const isBareFlavor = (term.workerFlavor || st.workerFlavor) === 'bare';
+      flavorPillEl.className = isBareFlavor ? 'pill' : 'pill blue';
+      flavorPillEl.textContent = isBareFlavor ? '🔧 Utility' : '🚧 Roadwork';
+      flavorPillEl.dataset.tip = isBareFlavor
+        ? 'Utility Crew (lightweight direct /workspace mode)'
+        : 'Roadwork Crew (structured corhub lifecycle)';
+
       // 1. Live state dot + pill
       let dotCls = 'dot';
       let pillCls = 'pill';
@@ -3001,7 +3017,7 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       } else if (paused) {
         dotCls = 'dot purple';
         pillCls = 'pill purple';
-        label = '⏸ Super Paused';
+        label = '✋ Operator Control';
       } else if (paneStatus === 'claude_running') {
         if (activity === 'working') {
           dotCls = 'dot green';
@@ -3033,7 +3049,7 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       statePillEl.style.cursor = paused ? 'pointer' : 'default';
       statePillEl.dataset.paused = paused ? '1' : '0';
       statePillEl.dataset.tip = paused
-        ? "Super is paused — click here to resume Super oversight (same as /cc-super-resume). Use 'Get On Road' if crew init is not complete yet."
+        ? "Operator control is active — this Crew is still running, but Super write access is locked. Click here to hand control back to the Super (same as typing /cc-super-resume in Claude Code)."
         : 'Live tmux pane & Claude Code activity (auto-refreshes every 5s).';
       statePillEl.textContent = label;
 
@@ -3147,11 +3163,11 @@ function renderTerminalWrapperPage(initialLaunch = null) {
         }
         promptPrimaryBtn.classList.add('hidden');
         promptsMenuBtn.classList.add('hidden');
-        pickupBtn.classList.add('hidden');
+        exitClaudeBtn.classList.add('hidden');
       } else if (paneStatus === 'claude_running') {
         launchPrimaryBtn.classList.add('hidden');
         launchFreshBtn.classList.add('hidden');
-        pickupBtn.classList.remove('hidden');
+        exitClaudeBtn.classList.remove('hidden');
 
         if (claudeIdle) {
           promptsMenuBtn.classList.remove('hidden');
@@ -3175,16 +3191,49 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       } else {
         launchPrimaryBtn.classList.add('hidden');
         launchFreshBtn.classList.add('hidden');
+        exitClaudeBtn.classList.add('hidden');
         promptPrimaryBtn.classList.add('hidden');
         promptsMenuBtn.classList.add('hidden');
-        pickupBtn.classList.add('hidden');
       }
 
-      // 10. Super Pause button (hidden when paused — click '⏸ Super Paused' pill on the left to resume)
+      // 9b. Corhub & Claude Code update advisory pills + /exit highlight
+      const upd = st.updates || null;
+      const chUpd = upd && upd.corhub;
+      const ccUpd = upd && upd.claudeCode;
+      let anyUpdateReady = false;
+      if (chUpd && chUpd.applicable && chUpd.status !== 'unknown') {
+        const chReady = Boolean(chUpd.updateAvailable);
+        if (chReady) anyUpdateReady = true;
+        updCorhubPillEl.className = chReady ? 'pill err' : 'pill ok';
+        updCorhubPillEl.textContent = chReady ? '🔴 Corhub Update' : '🟢 Corhub';
+        updCorhubPillEl.dataset.tip = chReady
+          ? ('New Corhub commit ready (' + (chUpd.localSha || '?') + ' → ' + (chUpd.remoteSha || '?') + '). Click ▶ /exit then ▶ Resume Claude to auto-update.')
+          : ('Corhub up to date (' + (chUpd.localSha || 'current') + ').');
+      } else {
+        updCorhubPillEl.className = 'pill hidden';
+      }
+      if (ccUpd && ccUpd.status !== 'unknown') {
+        const ccReady = Boolean(ccUpd.updateAvailable);
+        if (ccReady) anyUpdateReady = true;
+        updCcPillEl.className = ccReady ? 'pill err' : 'pill ok';
+        updCcPillEl.textContent = ccReady ? '🔴 CC Update' : ('🟢 CC' + (ccUpd.localVersion ? ' v' + ccUpd.localVersion : ''));
+        updCcPillEl.dataset.tip = ccReady
+          ? ('Claude Code update ready (v' + (ccUpd.localVersion || '?') + ' → v' + (ccUpd.latestVersion || '?') + '). Click ▶ /exit then ▶ Resume Claude to auto-install.')
+          : ('Claude Code up to date' + (ccUpd.localVersion ? ' (v' + ccUpd.localVersion + ')' : '') + '.');
+      } else {
+        updCcPillEl.className = 'pill hidden';
+      }
+      exitClaudeBtn.style.borderColor = anyUpdateReady ? '#f85149' : '';
+      exitClaudeBtn.style.color = anyUpdateReady ? '#ffa198' : '';
+      exitClaudeBtn.dataset.tip = anyUpdateReady
+        ? 'Updates ready! Click ▶ /exit, then click ▶ Resume Claude to auto-apply updates and resume.'
+        : 'Send /exit to cleanly exit the running Claude Code session in tmux.';
+
+      // 10. Take Control button (hidden when Operator Control is already active — click '✋ Operator Control' pill on the left to hand back)
       toggleSuperBtn.dataset.paused = paused ? '1' : '0';
       toggleSuperBtn.className = paused ? 'btn pause hidden' : 'btn pause';
-      toggleSuperBtn.textContent = '⏸ Pause';
-      toggleSuperBtn.dataset.tip = "Pause Super automation so you can steer manually (same as /cc-super-pause). Click '⏸ Super Paused' on the left to resume; use 'Get On Road' if crew init is not complete.";
+      toggleSuperBtn.textContent = '✋ Take Control';
+      toggleSuperBtn.dataset.tip = "Take manual control of this Crew (locks Super write access; Crew keeps running). Click '✋ Operator Control' on the left to hand control back.";
 
       // 11. Operator feedback strip (only if Super is waiting on human input)
       if (feedback.waiting) {
@@ -3566,19 +3615,29 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       }
     });
 
-    pickupBtn.addEventListener('click', async () => {
-      const prompt = 'Super, take the lead on ' + SLUG + '.';
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(prompt);
-          showNotice('Copied "' + prompt + '" (new machine? see ?)', 'ok', 4200);
-        } else {
-          showNotice(prompt, 'blue', 4200);
-        }
-      } catch {
-        showNotice(prompt, 'blue', 4200);
+    exitClaudeBtn.addEventListener('click', async () => {
+      const activity = latestStatus && (latestStatus.claudeActivity || latestStatus.state);
+      if (activity === 'working' && !confirm('Claude Code is currently working. Send /exit anyway?')) {
+        return;
       }
-      focusTerminal();
+      exitClaudeBtn.disabled = true;
+      try {
+        const res = await fetch('/terminal/prompt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          body: JSON.stringify({ prompt: '/exit', force: true, preserveSuper: true }),
+        });
+        const data = await res.json().catch(() => ({ ok: false }));
+        if (res.ok && data.ok) {
+          showNotice('Sent /exit — click ▶ Resume Claude once idle to apply updates', 'blue', 4500);
+        } else {
+          showNotice(data.error || 'Failed to send /exit', 'warn', 4000);
+        }
+      } finally {
+        exitClaudeBtn.disabled = false;
+        setTimeout(pollStatus, 900);
+        focusTerminal();
+      }
     });
 
     helpCopyFullBtn.addEventListener('click', async () => {
@@ -3589,7 +3648,7 @@ function renderTerminalWrapperPage(initialLaunch = null) {
           const orig = helpCopyFullBtn.textContent;
           helpCopyFullBtn.textContent = '✓ Copied';
           setTimeout(() => { helpCopyFullBtn.textContent = orig; }, 1600);
-          showNotice('Copied full Assign Super prompt', 'ok', 3500);
+          showNotice('Copied fallback Super prompt', 'ok', 3500);
         } else {
           showNotice('Select & copy prompt from Help box', 'blue', 3500);
         }
@@ -3609,7 +3668,7 @@ function renderTerminalWrapperPage(initialLaunch = null) {
         });
         const data = await res.json().catch(() => ({ ok: false }));
         if (res.ok && data.ok) {
-          showNotice(data.paused ? '⏸ Super paused' : '▶ Super resumed', data.paused ? 'purple' : 'ok', 3500);
+          showNotice(data.paused ? '✋ Operator control active (Super locked)' : '▶ Handed control back to Super', data.paused ? 'purple' : 'ok', 3500);
         }
       } finally {
         toggleSuperBtn.disabled = false;
