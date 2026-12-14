@@ -55,7 +55,7 @@ done
 
 WORKER_FLAVOR="$(printf '%s' "${WORKER_FLAVOR:-roadwork}" | tr '[:upper:]' '[:lower:]')"
 if [ "${WORKER_FLAVOR}" = "bare" ] || [ "${WORKER_FLAVOR}" = "utility" ] || [ "${WORKER_FLAVOR}" = "solo" ] || [ "${WORKER_FLAVOR}" = "express" ]; then
-  LAUNCH_DIR="${WORKSPACE_DIR}"
+  LAUNCH_DIR="${WORKSPACE_DIR}/corhub/nexus"
   mkdir -p "${LAUNCH_DIR}"
 else
   LAUNCH_DIR="${WORKSPACE_DIR}/corhub/nexus"

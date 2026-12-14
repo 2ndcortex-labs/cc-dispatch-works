@@ -3154,7 +3154,7 @@ function renderTerminalWrapperPage(initialLaunch = null) {
           launchPrimaryBtn.dataset.launchMode = 'auto';
           launchPrimaryBtn.dataset.tip = lastSid
             ? 'Runs cc-launch (auto-resumes last Claude session via --resume).'
-            : (isBare ? 'Runs cc-launch to start Claude Code in /workspace.' : 'Runs cc-launch to start Claude Code in /workspace/corhub/nexus.');
+            : (isBare ? 'Runs cc-launch to start Claude Code in /workspace/corhub/nexus (utility stub).' : 'Runs cc-launch to start Claude Code in /workspace/corhub/nexus.');
           if (lastSid) {
             launchFreshBtn.classList.remove('hidden');
           } else {

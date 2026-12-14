@@ -50,6 +50,13 @@ fi
 setup_corhub_instance() {
   local root="${WORKSPACE_DIR}"
 
+  # If this crew was previously a Utility crew with a stub corhub/ directory,
+  # cleanly remove the stub so a real Roadwork (corhub) clone & init can proceed.
+  if [ -f "${root}/corhub/.utility-stub" ] && [ ! -d "${root}/corhub/.git" ]; then
+    echo "[entrypoint] Utility stub detected in ${root}/corhub — removing stub to promote to full Roadwork (corhub) instance."
+    rm -rf "${root}/corhub"
+  fi
+
   # If already set up on persistent volume, skip fresh clone
   if [ -d "${root}/corhub" ] || [ -e "${root}/CLAUDE.md" ]; then
     echo "[entrypoint] Existing instance detected in ${root} (corhub/ or CLAUDE.md present). Skipping fresh clone."
@@ -184,8 +191,58 @@ setup_corhub_instance() {
   fi
 }
 
+setup_utility_corhub_stub() {
+  local root="${WORKSPACE_DIR}"
+  # Never clobber a real Roadwork corhub clone if one already exists on /workspace
+  if [ -d "${root}/corhub/.git" ]; then
+    echo "[entrypoint] WORKER_FLAVOR=bare — real corhub/.git detected; leaving intact."
+    return 0
+  fi
+
+  mkdir -p "${root}/corhub/nexus"
+  if [ ! -f "${root}/corhub/.utility-stub" ]; then
+    cat > "${root}/corhub/.utility-stub" << 'STUB_EOF'
+# Marker created by entrypoint.sh for Utility (bare) crews.
+# If this crew is later promoted to Roadwork (WORKER_FLAVOR=roadwork),
+# entrypoint.sh detects this marker and replaces the stub with a clean corhub clone.
+STUB_EOF
+  fi
+
+  if [ ! -f "${root}/corhub/README.md" ]; then
+    cat > "${root}/corhub/README.md" << 'CORHUB_README_EOF'
+# corhub (Utility Crew Stub)
+
+This directory is a placeholder stub created for a **Utility** crew so its workspace layout matches Roadwork crews (`/workspace/corhub/nexus`).
+
+- No Corhub repository or Roadwork lifecycle is installed here.
+- Target and reference repositories are cloned directly under `/workspace/<repo>`, and the crew charter (if seeded) lives at `/workspace/charter.md`.
+- **Promoting to Roadwork later:** Switch `WORKER_FLAVOR` to `roadwork` and restart. Because `.utility-stub` is present (and no `.git` repo exists here), `entrypoint.sh` will automatically replace this stub with a fresh Corhub clone.
+CORHUB_README_EOF
+  fi
+
+  if [ ! -f "${root}/corhub/nexus/README.md" ]; then
+    local remote_line=""
+    if [ -n "${NEXUS_GIT_REMOTE:-}" ]; then
+      remote_line="- Reserved Nexus remote: \`${NEXUS_GIT_REMOTE}\` (kept clean with \`README.md\` on \`main\` so Corhub fresh-init succeeds if promoted to Roadwork)."
+    else
+      remote_line="- No \`NEXUS_GIT_REMOTE\` is configured yet."
+    fi
+    cat > "${root}/corhub/nexus/README.md" << NEXUS_README_EOF
+# nexus (Utility Crew Stub)
+
+This directory is a placeholder launch folder for a **Utility** crew so Claude Code starts in \`/workspace/corhub/nexus\` just like Roadwork crews.
+
+- Claude Code has \`/workspace\` in its \`permissions.additionalDirectories\`, so target/reference repos under \`/workspace/<repo>\` and \`/workspace/charter.md\` are directly accessible.
+${remote_line}
+- **Promoting to Roadwork later:** Do not store irreplaceable files inside \`/workspace/corhub/\` — when promoted to \`WORKER_FLAVOR=roadwork\`, the stub \`/workspace/corhub/\` directory is replaced by a clean Corhub clone whose \`nexus/\` contains only \`.gitkeep\`.
+NEXUS_README_EOF
+  fi
+
+  echo "[entrypoint] WORKER_FLAVOR=bare — ensured utility corhub/nexus stub in ${root}/corhub/nexus."
+}
+
 if [ "${WORKER_FLAVOR}" = "bare" ]; then
-  echo "[entrypoint] WORKER_FLAVOR=bare — skipping corhub setup (empty ${WORKSPACE_DIR})."
+  setup_utility_corhub_stub
 else
   setup_corhub_instance
 fi
@@ -244,6 +301,16 @@ if (isApiBilled || process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 // Default promptSuggestionEnabled to false (saves background tokens; toggleable from the /terminal bar)
 if (typeof cfg.promptSuggestionEnabled !== 'boolean') {
   cfg.promptSuggestionEnabled = false;
+}
+
+// For Utility (bare) crews launching from /workspace/corhub/nexus, grant seamless access to /workspace
+// (where target/reference repos and charter.md live) without out-of-folder permission prompts.
+if (String(process.env.WORKER_FLAVOR || '').toLowerCase() === 'bare') {
+  const wsDir = String(process.env.WORKSPACE_DIR || '/workspace').trim() || '/workspace';
+  const perms = (cfg.permissions && typeof cfg.permissions === 'object') ? cfg.permissions : {};
+  const addDirs = Array.isArray(perms.additionalDirectories) ? [...perms.additionalDirectories] : [];
+  if (!addDirs.includes(wsDir)) addDirs.push(wsDir);
+  cfg.permissions = { ...perms, additionalDirectories: addDirs };
 }
 
 fs.writeFileSync(settingsFile, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
@@ -368,12 +435,8 @@ fi
 # ---------------------------------------------------------------------------
 # 2. Ensure Persistent Tmux Session (claude-work) Rooted at launch dir
 # ---------------------------------------------------------------------------
-if [ "${WORKER_FLAVOR}" = "bare" ]; then
-  LAUNCH_DIR="${WORKSPACE_DIR}"
-else
-  LAUNCH_DIR="${WORKSPACE_DIR}/corhub/nexus"
-  [ -d "${LAUNCH_DIR}" ] || LAUNCH_DIR="${WORKSPACE_DIR}"
-fi
+LAUNCH_DIR="${WORKSPACE_DIR}/corhub/nexus"
+[ -d "${LAUNCH_DIR}" ] || LAUNCH_DIR="${WORKSPACE_DIR}"
 
 if ! tmux has-session -t "${TMUX_SESSION}" 2>/dev/null; then
   tmux new-session -d -s "${TMUX_SESSION}" -c "${LAUNCH_DIR}"

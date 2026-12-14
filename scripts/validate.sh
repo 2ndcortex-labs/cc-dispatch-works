@@ -6646,4 +6646,65 @@ try {
 NODE_EOF
 echo "Crew Charter vs Super Docs UI split tests passed!"
 
+# 46. Utility crews get stub corhub/nexus (auto-upgradable to Roadwork) + auto-created nexus-<slug> repo
+echo "46. Testing Utility crew corhub/nexus stub, promotion cleanup, additionalDirectories, & nexus auto-create..."
+node --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+const entrypointSrc = fs.readFileSync('./templates/railway-worker/entrypoint.sh', 'utf8');
+assert.ok(entrypointSrc.includes('setup_utility_corhub_stub()'), 'entrypoint.sh must define setup_utility_corhub_stub');
+assert.ok(entrypointSrc.includes('.utility-stub'), 'entrypoint.sh must create and detect .utility-stub marker');
+assert.ok(entrypointSrc.includes('additionalDirectories'), 'entrypoint.sh must grant /workspace additionalDirectories for Utility crews');
+
+const ccLaunchSrc = fs.readFileSync('./templates/railway-worker/cc-launch', 'utf8');
+assert.ok(ccLaunchSrc.includes('LAUNCH_DIR="${WORKSPACE_DIR}/corhub/nexus"'), 'cc-launch must launch from corhub/nexus');
+assert.ok(!ccLaunchSrc.includes('LAUNCH_DIR="${WORKSPACE_DIR}"\n'), 'cc-launch must no longer launch Utility crews directly in /workspace');
+
+const workerSrc = fs.readFileSync('./templates/fleet-dashboard/worker.mjs', 'utf8');
+assert.ok(workerSrc.includes('const createNexusRepo = body.createNexusRepo !== false;'), 'backend must allow nexus auto-create for both Roadwork and Utility crews');
+assert.ok(workerSrc.includes("if (nwNexusWrapEl) nwNexusWrapEl.style.display = 'flex';"), 'New Crew modal must show nexus auto-create for Utility crews too');
+assert.ok(workerSrc.includes('const createNexusRepo = Boolean(nwCreateNexusEl ? nwCreateNexusEl.checked : true);'), 'New Crew modal submit must send createNexusRepo for Utility crews too');
+
+// Functional check: run setup_utility_corhub_stub + configure_claude_hooks in a temp workspace
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-util-stub-'));
+try {
+  const ws = path.join(tmpRoot, 'workspace');
+  const cfgDir = path.join(ws, '.config', 'claude');
+  fs.mkdirSync(cfgDir, { recursive: true });
+  const stubFn = entrypointSrc.match(/setup_utility_corhub_stub\(\) \{[\s\S]*?\n\}\n/)?.[0];
+  const hooksStart = entrypointSrc.indexOf('configure_claude_hooks() {');
+  const hooksNodeEnd = entrypointSrc.indexOf('\nNODE_EOF\n', hooksStart);
+  const hooksEnd = entrypointSrc.indexOf('\n}\n', hooksNodeEnd);
+  const hooksFn = (hooksStart >= 0 && hooksNodeEnd > hooksStart && hooksEnd > hooksNodeEnd)
+    ? entrypointSrc.slice(hooksStart, hooksEnd + 2)
+    : '';
+  assert.ok(stubFn && hooksFn, 'must extract setup_utility_corhub_stub and configure_claude_hooks');
+  const script = `#!/usr/bin/env bash
+set -euo pipefail
+export WORKSPACE_DIR="${ws}"
+export WORKER_FLAVOR="bare"
+export CLAUDE_CONFIG_DIR="${cfgDir}"
+export NEXUS_GIT_REMOTE="https://github.com/2ndcortex-labs/nexus-util-demo"
+${stubFn}
+${hooksFn}
+setup_utility_corhub_stub
+configure_claude_hooks
+`;
+  execFileSync('bash', ['-c', script], { stdio: 'pipe' });
+  assert.ok(fs.existsSync(path.join(ws, 'corhub', '.utility-stub')), '.utility-stub must exist');
+  assert.ok(fs.readFileSync(path.join(ws, 'corhub', 'README.md'), 'utf8').includes('Utility Crew Stub'));
+  const nexusReadme = fs.readFileSync(path.join(ws, 'corhub', 'nexus', 'README.md'), 'utf8');
+  assert.ok(nexusReadme.includes('nexus-util-demo'), 'nexus stub README should reference NEXUS_GIT_REMOTE');
+  const settings = JSON.parse(fs.readFileSync(path.join(cfgDir, 'settings.json'), 'utf8'));
+  assert.ok(Array.isArray(settings.permissions?.additionalDirectories) && settings.permissions.additionalDirectories.includes(ws), 'settings.json must include WORKSPACE_DIR in permissions.additionalDirectories');
+} finally {
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+}
+NODE_EOF
+echo "Utility crew corhub/nexus stub & nexus auto-create tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."
