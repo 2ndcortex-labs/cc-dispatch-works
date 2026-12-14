@@ -265,6 +265,95 @@ function cloneRepoIfMissing(destDir, cloneUrl, defaultBranch, gitConfigFile, opt
   return { status: 'clone_failed', error: safeErr };
 }
 
+export function resolveAutoModeSettingsFile(options = {}) {
+  if (options.autoModeSettingsFile) return options.autoModeSettingsFile;
+  return path.join(path.resolve(resolveWorkspaceDir(options)), 'corhub', '.claude', 'settings.local.json');
+}
+
+/**
+ * Sync Claude Code `autoMode.environment` ("Trusted repo:" and "Source control:") into
+ * `<workspace>/corhub/.claude/settings.local.json` (gitignored, project-local, overrides user settings).
+ * Preserves `$defaults` and every other key/entry from Corhub's skeleton settings.local.json.
+ * Reference (RO) repos are intentionally excluded from `Source control:`.
+ */
+export function syncClaudeAutoModeEnvironment(reposList = [], options = {}) {
+  const settingsPath = resolveAutoModeSettingsFile(options);
+  const nexusFullName = normalizeFullName(
+    options.nexusRepoUrl !== undefined ? options.nexusRepoUrl : (process.env.NEXUS_GIT_REMOTE || '')
+  );
+
+  const seen = new Set();
+  const targetFullNames = [];
+  for (const r of (Array.isArray(reposList) ? reposList : [])) {
+    if (!r || String(r.role || 'target').toLowerCase() !== 'target') continue;
+    const fn = normalizeFullName(r.fullName || r.htmlUrl || r.cloneUrl || '');
+    if (!fn) continue;
+    const key = fn.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    targetFullNames.push(fn);
+  }
+
+  const sourceControlRepos = [...targetFullNames];
+  if (nexusFullName && !seen.has(nexusFullName.toLowerCase())) {
+    seen.add(nexusFullName.toLowerCase());
+    sourceControlRepos.push(nexusFullName);
+  }
+
+  const trustedRepo = targetFullNames[0] || nexusFullName || '';
+
+  const exists = fs.existsSync(settingsPath);
+  if (!exists && sourceControlRepos.length === 0) {
+    return { updated: false, path: settingsPath, trustedRepo: '', sourceControlRepos: [] };
+  }
+
+  let cfg = {};
+  if (exists) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) cfg = parsed;
+    } catch {
+      cfg = {};
+    }
+  }
+
+  const prevAuto = (cfg.autoMode && typeof cfg.autoMode === 'object' && !Array.isArray(cfg.autoMode))
+    ? { ...cfg.autoMode }
+    : {};
+  const prevEnv = Array.isArray(prevAuto.environment) ? prevAuto.environment : [];
+  const preserved = prevEnv.filter((entry) => {
+    const s = String(entry || '').trim();
+    if (!s) return false;
+    if (/^Trusted repo:/i.test(s)) return false;
+    if (/^Source control:/i.test(s)) return false;
+    return true;
+  });
+
+  const nextEnv = [];
+  if (!preserved.includes('$defaults')) {
+    nextEnv.push('$defaults');
+  }
+  for (const item of preserved) {
+    if (!nextEnv.includes(item)) nextEnv.push(item);
+  }
+  if (trustedRepo) {
+    nextEnv.push(`Trusted repo: github.com/${trustedRepo}`);
+  }
+  if (sourceControlRepos.length > 0) {
+    nextEnv.push(`Source control: ${sourceControlRepos.map((n) => `github.com/${n}`).join(', ')}`);
+  }
+
+  cfg.autoMode = { ...prevAuto, environment: nextEnv };
+  writeAtomicFile(settingsPath, JSON.stringify(cfg, null, 2) + '\n', 0o644);
+
+  return {
+    updated: true,
+    path: settingsPath,
+    trustedRepo,
+    sourceControlRepos,
+  };
+}
+
 export function syncCrewRepos(payload = {}, options = {}) {
   const workspaceDir = path.resolve(resolveWorkspaceDir(options));
   const gitConfigFile = resolveGitConfigFile(options);
@@ -424,11 +513,19 @@ export function syncCrewRepos(payload = {}, options = {}) {
     });
   }
 
+  // 6. Sync Claude Code autoMode.environment (Trusted repo + tight per-crew Source control)
+  const autoMode = syncClaudeAutoModeEnvironment(nextRepos, {
+    ...options,
+    workspaceDir,
+    nexusRepoUrl: payload.nexusRepoUrl !== undefined ? payload.nexusRepoUrl : options.nexusRepoUrl,
+  });
+
   return {
     ok: true,
     updatedAt,
     revokedCount: revokedNames.size,
     results,
+    autoMode,
   };
 }
 

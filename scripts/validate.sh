@@ -6707,4 +6707,77 @@ configure_claude_hooks
 NODE_EOF
 echo "Utility crew corhub/nexus stub & nexus auto-create tests passed!"
 
+# 47. Claude Code autoMode.environment (Trusted repo + tight per-crew Source control) synced into corhub/.claude/settings.local.json
+echo "47. Testing Claude autoMode.environment (Trusted repo & Source control) sync into corhub/.claude/settings.local.json..."
+node --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const { syncCrewRepos, syncClaudeAutoModeEnvironment } = await import('./templates/railway-worker/crew-repos.mjs');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-automode-'));
+try {
+  const ws = path.join(tmp, 'workspace');
+  const cfgDir = path.join(ws, '.config');
+  const settingsPath = path.join(ws, 'corhub', '.claude', 'settings.local.json');
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  fs.writeFileSync(settingsPath, JSON.stringify({
+    permissions: { allow: ['Read'] },
+    autoMode: { environment: ['$defaults', 'Custom rule: keep me'] },
+  }, null, 2));
+
+  // 1. Sync 1 Target repo + 1 Reference repo + nexusRepoUrl -> Reference excluded from Source control, existing keys preserved
+  const r1 = syncCrewRepos({
+    autoClone: false,
+    nexusRepoUrl: 'https://github.com/2ndcortex-labs/nexus-alpha',
+    repos: [
+      { repoId: 'r1', fullName: '2ndcortex-labs/app-web', role: 'target', mountDir: 'app-web', secretKey: 'REPO_APP_WEB_TOKEN' },
+      { repoId: 'r2', fullName: '2ndcortex-labs/shared-docs', role: 'reference', mountDir: 'shared-docs', secretKey: 'REPO_SHARED_DOCS_TOKEN' },
+    ],
+  }, { workspaceDir: ws, configDir: cfgDir, secretsFile: path.join(cfgDir, 'crew-secrets.env'), skipTmux: true });
+
+  assert.equal(r1.ok, true);
+  assert.equal(r1.autoMode.trustedRepo, '2ndcortex-labs/app-web');
+  assert.deepEqual(r1.autoMode.sourceControlRepos, ['2ndcortex-labs/app-web', '2ndcortex-labs/nexus-alpha']);
+
+  const saved1 = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  assert.deepEqual(saved1.permissions, { allow: ['Read'] }, 'existing skeleton keys must be preserved');
+  assert.deepEqual(saved1.autoMode.environment, [
+    '$defaults',
+    'Custom rule: keep me',
+    'Trusted repo: github.com/2ndcortex-labs/app-web',
+    'Source control: github.com/2ndcortex-labs/app-web, github.com/2ndcortex-labs/nexus-alpha',
+  ]);
+
+  // 2. Revoke Target repo -> Trusted repo falls back to nexus-alpha, Source control drops app-web
+  const r2 = syncCrewRepos({
+    autoClone: false,
+    nexusRepoUrl: 'https://github.com/2ndcortex-labs/nexus-alpha',
+    repos: [],
+    revoke: [{ fullName: '2ndcortex-labs/app-web', secretKey: 'REPO_APP_WEB_TOKEN' }],
+  }, { workspaceDir: ws, configDir: cfgDir, secretsFile: path.join(cfgDir, 'crew-secrets.env'), skipTmux: true });
+
+  assert.equal(r2.ok, true);
+  assert.equal(r2.autoMode.trustedRepo, '2ndcortex-labs/nexus-alpha');
+  assert.deepEqual(r2.autoMode.sourceControlRepos, ['2ndcortex-labs/nexus-alpha']);
+
+  const saved2 = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  assert.deepEqual(saved2.autoMode.environment, [
+    '$defaults',
+    'Custom rule: keep me',
+    'Trusted repo: github.com/2ndcortex-labs/nexus-alpha',
+    'Source control: github.com/2ndcortex-labs/nexus-alpha',
+  ]);
+
+  // 3. Direct boot-time helper call works cleanly
+  const r3 = syncClaudeAutoModeEnvironment([], { workspaceDir: ws, nexusRepoUrl: '2ndcortex-labs/nexus-alpha' });
+  assert.equal(r3.updated, true);
+  assert.equal(r3.trustedRepo, '2ndcortex-labs/nexus-alpha');
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+NODE_EOF
+echo "Claude autoMode.environment sync tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."

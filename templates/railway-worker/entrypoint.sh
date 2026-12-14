@@ -247,6 +247,17 @@ else
   setup_corhub_instance
 fi
 
+# Sync Claude Code autoMode.environment (Trusted repo + Source control) into corhub/.claude/settings.local.json
+# Runs strictly after setup_corhub_instance so fresh-clone Check 6 has already passed.
+if [ -f /app/crew-repos.mjs ] && { [ -n "${NEXUS_GIT_REMOTE:-}" ] || [ -f "${XDG_CONFIG_HOME}/crew-repos.json" ]; }; then
+  node --input-type=module -e '
+    import { readReposManifest, syncClaudeAutoModeEnvironment } from "/app/crew-repos.mjs";
+    const manifest = readReposManifest();
+    const res = syncClaudeAutoModeEnvironment(manifest.repos);
+    if (res.updated) console.log("[entrypoint] Synced autoMode.environment ->", res.path, "(trusted:", res.trustedRepo || "none", ")");
+  ' || echo "[entrypoint] WARN: Could not sync autoMode.environment on boot."
+fi
+
 # ---------------------------------------------------------------------------
 # 1b. Configure User-Level Claude Code Observational Hooks (${CLAUDE_CONFIG_DIR}/settings.json)
 #     Stored on the persistent /workspace volume (strictly outside /workspace/corhub/

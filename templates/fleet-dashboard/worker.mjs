@@ -1747,6 +1747,13 @@ async function syncCrewReposToContainer(
   }
   const vaultSecret = resolveRepoVaultSecret(env);
   const allSeats = env.DB ? await listCrewRepos(env.DB, crewSlug, { includeEncrypted: true }) : [];
+  let nexusRepoUrl = '';
+  if (env.DB) {
+    try {
+      const crewMap = await getCrewProjectMap(env.DB);
+      nexusRepoUrl = crewMap?.[String(crewSlug || '').trim().toLowerCase()]?.nexus_repo_url || '';
+    } catch {}
+  }
   const targetSeats = Array.isArray(repoIds)
     ? allSeats.filter((s) => repoIds.includes(s.repo_id))
     : allSeats;
@@ -1802,7 +1809,7 @@ async function syncCrewReposToContainer(
       'Content-Type': 'application/json',
     },
     'POST',
-    JSON.stringify({ repos: payloadRepos, revoke: revokeEntries, autoClone }),
+    JSON.stringify({ repos: payloadRepos, revoke: revokeEntries, autoClone, nexusRepoUrl }),
     25000
   );
 
