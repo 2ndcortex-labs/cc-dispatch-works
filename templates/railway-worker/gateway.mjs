@@ -1279,7 +1279,7 @@ function handleExpectPrompt(req, res) {
       pausedAt: lock.pausedAt,
       pausedReason: lock.pausedReason,
       seq: merged.seq,
-      message: `Super is paused on crew '${slug}' (operator control active${lock.pausedReason ? `: ${lock.pausedReason}` : ''}). Wait for /cc-super-resume or resume via /control.`,
+      message: `Super write access is locked on crew '${slug}' (Operator control active${lock.pausedReason ? `: ${lock.pausedReason}` : ''}; the Crew itself is still running). To hand control back: click the purple 'Super: Paused' pill on the Dispatch card, click 'Resume Super' on the Crew's /control web page, or send /cc-super-resume inside the Crew's Claude Code chat.`,
     }));
   }
 
@@ -4257,7 +4257,7 @@ export const server = http.createServer((req, res) => {
             id: info.id,
             error: {
               code: -32001,
-              message: `ORCHESTRATION_PAUSED: Operator control is active on crew '${slug}'${lock.pausedReason ? ` (${lock.pausedReason})` : ''}${lock.pausedAt ? ` since ${lock.pausedAt}` : ''}. Read-only inspection is allowed; wait for /cc-super-resume or resume via /control.`,
+              message: `ORCHESTRATION_PAUSED: Super write access is locked on crew '${slug}' (Operator control active${lock.pausedReason ? `: ${lock.pausedReason}` : ''}${lock.pausedAt ? ` since ${lock.pausedAt}` : ''}; the Crew itself is still running). Read-only inspection is allowed; to hand control back, click the purple 'Super: Paused' pill on Dispatch, click 'Resume Super' on the Crew's /control web page, or send /cc-super-resume inside the Crew's Claude Code chat.`,
             },
           }));
         }

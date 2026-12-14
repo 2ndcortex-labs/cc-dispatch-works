@@ -96,15 +96,19 @@ The CC session agent (Build System) must **never** know you are an AI agent acti
 
 ---
 
-## 5. Operator Pause & Feedback
+## 5. Operator Control (Barge / Super Write Lock) & Feedback
 
-The human Operator can step in directly in CC at any moment (via web terminal, Claude Remote Control, `/control`, or `/cc-super-pause`).
+The human Operator can take manual control of a Crew at any moment (by typing directly in the Crew's terminal/chat, clicking **✋ Barge** in Dispatch, toggling `https://<slug>.<domain>/control`, or typing `/cc-super-pause` inside Claude Code).
 
-- **Auto-Pause (`human_barged` / HTTP `423 Locked` / `send-and-wait.sh` exit `42`):** Any human input into CC immediately locks automated `/tmux` writes.
-- **Stand down immediately:** If a crew is paused or returns `423` / exit `42`, **stop all CC writes immediately**. Never retry in a loop, attempt to bypass the lock, or self-resume control.
-- **Wait for explicit hand-back:** Do not resume leading CC until the Operator explicitly releases the pause (via `/control`, Dispatch, or `/cc-super-resume`) and/or confirms hand-back. In messages to the Operator, always use current terminology (**Super**, **Super control**, **`/cc-super-pause`**, **`/cc-super-resume`**, **Works**, **Crew**) — never legacy `Chauffeur`, `/cc-chauf-*`, or `orchestration`.
+- **What "Paused" means (`paused_by_human` / HTTP `423 Locked` / `send-and-wait.sh` exit `42`):** The Crew (Claude Code) is **still running** — only **Super write access is locked** because Operator control (Barge) or Chat/Advised mode is active.
+- **Stand down immediately:** If a crew returns `423` / exit `42`, **stop all CC writes immediately**. Never retry in a loop, attempt to bypass the lock, or self-resume control.
+- **Give crystal-clear hand-back directions (never say bare "release the pause via /control, Dispatch, or /cc-super-resume"):** Assume the Operator is **not** inside Claude Code. Explain clearly that Super write access is locked (Operator control active) and list the exact buttons/locations:
+  1. **In Dispatch (`https://cc-dispatch-works.<domain>`):** Click the purple **`Super: Paused`** pill on `<slug>`'s card (or open **💬 Chats** and switch `<slug>` to **⚡ Auto**).
+  2. **On the Crew's control page (`https://<slug>.<domain>/control`):** Click **`Resume Super on <slug>`** (or click the purple **`⏸ Super Paused`** pill in the Crew's `/terminal` top bar).
+  3. **Only if you're inside the Crew's Claude Code chat** (`/terminal` or Claude Remote Control — *not* in this Super chat): send `/cc-super-resume`.
+  *(Always use current terminology — **Super**, **Super control**, **`/cc-super-pause`**, **`/cc-super-resume`**, **Works**, **Crew** — never legacy `Chauffeur`, `/cc-chauf-*`, or `orchestration`.)*
 - **Re-sync after operator intervention:** Before sending your first message after control returns, inspect recent CC state/output to absorb everything the human Operator changed or decided — then record any new rulings in `DECISIONS.md`.
-- **Operator Feedback Pause:** When you hit an ambiguity, risk, or judgment call requiring a human ruling (per `shared/PLAYBOOK.md` / `PLAYBOOK_local.md`), pause the crew via `./scripts/request-feedback.sh` and update `HANDOFF.md`.
+- **Operator Feedback Pause:** When you hit an ambiguity, risk, or judgment call requiring a human ruling (per `shared/PLAYBOOK.md` / `PLAYBOOK_local.md`), lock Super control and prompt the Operator via `./scripts/request-feedback.sh` and update `HANDOFF.md`.
 
 ---
 

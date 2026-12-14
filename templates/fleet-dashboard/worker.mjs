@@ -4826,7 +4826,10 @@ function renderDashboardHtml(env) {
         return { cardCls: 'state-attention', dotCls: 'amber pulse', badgeCls: 'warn', badgeText: w.claudeActivity === 'waiting_permission' ? 'Permission Prompt' : 'Waiting Input' };
       }
       if (w.orchestrationPaused) {
-        return { cardCls: 'state-barge', dotCls: 'purple', badgeCls: 'purple', badgeText: 'Super: Paused' + (w.pausedReason ? ' (' + w.pausedReason + ')' : ''), clickableResume: true };
+        const reasonLabel = w.pausedReason === 'auto-barge'
+          ? 'Operator Control'
+          : (w.pausedReason || 'Operator Control');
+        return { cardCls: 'state-barge', dotCls: 'purple', badgeCls: 'purple', badgeText: 'Super: Paused (' + reasonLabel + ')', clickableResume: true };
       }
       if (w.staleOrder) {
         return { cardCls: 'state-attention', dotCls: 'amber pulse', badgeCls: 'warn', badgeText: 'Stale Order · ' + w.staleOrder.silentMinutes + 'm' };
@@ -5044,7 +5047,7 @@ function renderDashboardHtml(env) {
               : '');
 
         const statusBadgeHtml = st.clickableResume
-          ? '<button type="button" class="badge ' + st.badgeCls + ' badge-btn" data-toggle="resume" data-slug="' + esc(w.slug) + '" data-tip="Super is paused — click here to resume Super oversight (same as /cc-super-resume).">' + esc(st.badgeText) + '</button>'
+          ? '<button type="button" class="badge ' + st.badgeCls + ' badge-btn" data-toggle="resume" data-slug="' + esc(w.slug) + '" data-tip="Operator control is active — the Crew is still running, but Super write access is locked. Click here to hand control back to the Super (same as typing /cc-super-resume inside the Crew Claude Code chat).">' + esc(st.badgeText) + '</button>'
           : '<span class="badge ' + st.badgeCls + '" data-tip="Current Super status for ' + esc(w.slug) + '.">' + esc(st.badgeText) + '</span>';
 
         // Row 2: Super status + Crew Type + Road/Session State + Claude Permission Mode + Billing
