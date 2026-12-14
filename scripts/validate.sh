@@ -6987,4 +6987,114 @@ new Function(dScript[1]);
 NODE_EOF
 echo "Project API Provider Vault & 3-Tier Fore LLM Broker Proxy tests passed!"
 
+# 49. 2-Org GitHub Model (Ops Org vs Project Target Org) + Auto-Populated Target Repos Dropdown
+echo "49. Testing 2-Org GitHub Model (Ops Org vs Project Target Org) & Target Repo Auto-Population..."
+node --no-warnings --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+
+const { default: worker } = await import('./templates/fleet-dashboard/worker.mjs');
+const obMod = await import('./templates/fleet-dashboard/orderbook.mjs');
+
+const sqlite = new DatabaseSync(':memory:');
+sqlite.exec(fs.readFileSync('./templates/fleet-dashboard/schema.sql', 'utf8'));
+const db = {
+  prepare(sql) {
+    let bound = [];
+    const stmt = {
+      bind(...args) { bound = args; return stmt; },
+      async first() { return sqlite.prepare(sql).get(...bound) ?? null; },
+      async all() { return { results: sqlite.prepare(sql).all(...bound) }; },
+      async run() {
+        const info = sqlite.prepare(sql).run(...bound);
+        return { success: true, meta: { changes: Number(info.changes || 0) } };
+      },
+    };
+    return stmt;
+  },
+};
+
+const env = {
+  DB: db,
+  CF_DOMAIN: 'mytunnels.fyi',
+  ORG_NAME: '2ndcortex-labs',
+  GITHUB_ADMIN_TOKEN: 'ghp_ops_org_tok',
+  MCP_BASE_SECRET: 'test-target-org-secret-49',
+};
+
+await obMod.upsertRoadProject(db, { slug: 'proj-2org', name: 'Two Org Proj', status: 'active' });
+
+const seenCalls = [];
+const origFetch49 = globalThis.fetch;
+globalThis.fetch = async (url, init) => {
+  const authHdr = new Headers(init?.headers).get('authorization') || '';
+  seenCalls.push({ url: String(url), authHdr });
+  if (String(url).includes('/orgs/2ndcortex-labs/repos')) {
+    return new Response(JSON.stringify([
+      { name: 'super-docs', full_name: '2ndcortex-labs/super-docs', owner: { login: '2ndcortex-labs' }, default_branch: 'main', private: true },
+      { name: 'nexus-test-worker', full_name: '2ndcortex-labs/nexus-test-worker', owner: { login: '2ndcortex-labs' }, default_branch: 'main', private: true },
+      { name: 'real-app', full_name: '2ndcortex-labs/real-app', owner: { login: '2ndcortex-labs' }, default_branch: 'main', private: true },
+    ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  if (String(url).includes('/orgs/acme-prod/repos')) {
+    return new Response(JSON.stringify([
+      { name: 'web-portal', full_name: 'acme-prod/web-portal', owner: { login: 'acme-prod' }, default_branch: 'main', private: true },
+      { name: 'api-core', full_name: 'acme-prod/api-core', owner: { login: 'acme-prod' }, default_branch: 'develop', private: true },
+    ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  return new Response('Not found', { status: 404 });
+};
+try {
+  // 1. Default same-org: lists 2ndcortex-labs and filters out super-docs & nexus-*
+  const r1 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/proj-2org/target-org-repos', {
+    headers: { 'Cf-Access-Jwt-Assertion': 'fake' },
+  }), env);
+  assert.equal(r1.status, 200);
+  const d1 = await r1.json();
+  assert.equal(d1.opsOrg, '2ndcortex-labs');
+  assert.equal(d1.targetOrg, '2ndcortex-labs');
+  assert.equal(d1.isSeparateOrg, false);
+  assert.deepEqual(d1.repos.map((r) => r.full_name), ['2ndcortex-labs/real-app']);
+
+  // 2. Set separate Target Org (acme-prod) + encrypted org PAT
+  const setRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/proj-2org/target-org', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'Cf-Access-Jwt-Assertion': 'fake', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify({ targetGhOrg: 'acme-prod', targetGhToken: 'ghp_acme_prod_secret_99' }),
+  }), env);
+  assert.equal(setRes.status, 200);
+  const setJson = await setRes.json();
+  assert.equal(setJson.project.target_gh_org, 'acme-prod');
+  assert.equal(setJson.project.hasTargetGhToken, true);
+
+  const rawRow = sqlite.prepare("SELECT target_gh_token_enc FROM road_projects WHERE slug = 'proj-2org'").get();
+  assert.ok(rawRow.target_gh_token_enc && !rawRow.target_gh_token_enc.includes('ghp_acme_prod_secret_99'), 'Target Org token must be encrypted in D1');
+
+  // 3. Listing target-org-repos now queries acme-prod with decrypted acme-prod token
+  const r2 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/proj-2org/target-org-repos', {
+    headers: { 'Cf-Access-Jwt-Assertion': 'fake' },
+  }), env);
+  assert.equal(r2.status, 200);
+  const d2 = await r2.json();
+  assert.equal(d2.opsOrg, '2ndcortex-labs');
+  assert.equal(d2.targetOrg, 'acme-prod');
+  assert.equal(d2.isSeparateOrg, true);
+  assert.deepEqual(d2.repos.map((r) => r.full_name), ['acme-prod/web-portal', 'acme-prod/api-core']);
+  assert.ok(seenCalls.some((c) => c.url.includes('/orgs/acme-prod/repos') && c.authHdr === 'Bearer ghp_acme_prod_secret_99'));
+} finally {
+  globalThis.fetch = origFetch49;
+}
+
+const dashRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
+  headers: { 'Cf-Access-Jwt-Assertion': 'fake' },
+}), env);
+const dashHtml = await dashRes.text();
+assert.ok(dashHtml.includes('id="rpr-target-org-bar"') && dashHtml.includes('id="rpr-org-repo-select"'));
+const dashScript = dashHtml.match(/<script>([\s\S]*?)<\/script>/);
+assert.ok(dashScript);
+new Function(dashScript[1]);
+NODE_EOF
+echo "2-Org GitHub Model & Target Repo Auto-Population tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."

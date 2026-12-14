@@ -1218,6 +1218,7 @@ export async function ensureProjectGitHubRepo(
     description = '',
     privateRepo = true,
     autoInit = true,
+    tokenOverride = '',
     apiBase = GITHUB_API_BASE,
     fetchImpl = fetch,
   } = {}
@@ -1226,12 +1227,12 @@ export async function ensureProjectGitHubRepo(
   if (!parsed) {
     return { ok: false, skipped: false, error: 'Invalid GitHub owner/repo name.' };
   }
-  const token = cleanToken(env.GITHUB_ADMIN_TOKEN);
+  const token = cleanToken(tokenOverride || env.GITHUB_ADMIN_TOKEN);
   if (!token) {
     return {
       ok: false,
       skipped: true,
-      reason: 'GITHUB_ADMIN_TOKEN is not configured on CC Dispatch Works.',
+      reason: 'No GitHub org token configured (set Project Target Org token or SCL_GITHUB_ADMIN_TOKEN on Works).',
     };
   }
   const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
@@ -1304,4 +1305,83 @@ export async function ensureProjectGitHubRepo(
     fullName: parsed.fullName,
     error: `GitHub create for ${parsed.fullName} failed (HTTP ${createRes.status}): ${errBody.message || 'check SCL_GITHUB_ADMIN_TOKEN permissions'}`,
   };
+}
+
+const INTERNAL_WORKS_REPO_NAMES = new Set([
+  'super-docs',
+  'cc-dispatch-works',
+  'cc-super',
+  'corhub',
+]);
+
+/**
+ * List existing repositories in a GitHub org (or personal user account) for Target repo auto-population.
+ * Filters out internal Works repos (`nexus-*`, `super-docs`, `cc-dispatch-works`, `cc-super`, `corhub`).
+ */
+export async function listGitHubOrgRepos(
+  env = {},
+  {
+    orgName = '',
+    tokenOverride = '',
+    includeInternal = false,
+    apiBase = GITHUB_API_BASE,
+    fetchImpl = fetch,
+  } = {}
+) {
+  const owner = String(orgName || resolveGitHubOwner(env) || '').trim().replace(/^@/, '');
+  if (!owner) {
+    return { ok: false, owner: '', repos: [], error: 'No GitHub org configured.' };
+  }
+  const token = cleanToken(tokenOverride || env.GITHUB_ADMIN_TOKEN);
+  if (!token) {
+    return { ok: false, skipped: true, owner, repos: [], error: 'No GitHub token configured for ' + owner };
+  }
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  const headers = githubHeaders(token);
+
+  let res = await fetchImpl(
+    `${base}/orgs/${encodeURIComponent(owner)}/repos?per_page=100&sort=updated&direction=desc`,
+    { method: 'GET', headers }
+  );
+  if (res.status === 404) {
+    // Personal user account fallback: use /user/repos?affiliation=owner to include private repos owned by this user
+    res = await fetchImpl(
+      `${base}/user/repos?per_page=100&sort=updated&direction=desc&affiliation=owner`,
+      { method: 'GET', headers }
+    );
+  }
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    return {
+      ok: false,
+      owner,
+      status: res.status,
+      repos: [],
+      error: `GitHub repo list for ${owner} failed (HTTP ${res.status}): ${errBody.message || 'check token permissions'}`,
+    };
+  }
+  const raw = await res.json().catch(() => []);
+  const items = Array.isArray(raw) ? raw : [];
+  const ownerLower = owner.toLowerCase();
+  const repos = items
+    .filter((r) => r && r.name && !r.archived)
+    .filter((r) => String(r.owner?.login || owner).toLowerCase() === ownerLower)
+    .filter((r) => {
+      if (includeInternal) return true;
+      const n = String(r.name).toLowerCase();
+      if (n.startsWith('nexus-')) return false;
+      if (INTERNAL_WORKS_REPO_NAMES.has(n)) return false;
+      return true;
+    })
+    .map((r) => ({
+      name: String(r.name),
+      owner: String(r.owner?.login || owner),
+      full_name: String(r.full_name || `${owner}/${r.name}`),
+      html_url: String(r.html_url || `https://github.com/${owner}/${r.name}`),
+      default_branch: String(r.default_branch || 'main'),
+      private: Boolean(r.private),
+      description: String(r.description || '').slice(0, 140),
+    }));
+
+  return { ok: true, owner, count: repos.length, repos };
 }

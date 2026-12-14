@@ -68,6 +68,7 @@ import {
   updateIdea,
   updateProjectRepoById,
   updateProjectSuperStatus,
+  updateProjectTargetOrg,
   updateRoadProject,
   updateStagedDocBundleStatus,
   updateWorkOrder,
@@ -103,6 +104,7 @@ import {
   getWorkerDocContent,
   hasGitHubAdminToken,
   listFleetWorkerDocs,
+  listGitHubOrgRepos,
   listGuidebookTemplates,
   parseGeometryPlanes,
   parseGitHubRepoInput,
@@ -1765,10 +1767,18 @@ async function syncCrewReposToContainer(
   const vaultSecret = resolveRepoVaultSecret(env);
   const allSeats = env.DB ? await listCrewRepos(env.DB, crewSlug, { includeEncrypted: true }) : [];
   let nexusRepoUrl = '';
+  let projectTargetOrg = '';
+  let projectTargetOrgTokenEnc = '';
   if (env.DB) {
     try {
       const crewMap = await getCrewProjectMap(env.DB);
-      nexusRepoUrl = crewMap?.[String(crewSlug || '').trim().toLowerCase()]?.nexus_repo_url || '';
+      const crewInfo = crewMap?.[String(crewSlug || '').trim().toLowerCase()] || null;
+      nexusRepoUrl = crewInfo?.nexus_repo_url || '';
+      if (crewInfo?.project_slug) {
+        const projRow = await getRoadProject(env.DB, crewInfo.project_slug, { includeEncrypted: true }).catch(() => null);
+        projectTargetOrg = String(projRow?.target_gh_org || '').trim().toLowerCase();
+        projectTargetOrgTokenEnc = projRow?._targetGhTokenEnc || '';
+      }
     } catch {}
   }
   const targetSeats = Array.isArray(repoIds)
@@ -1777,9 +1787,13 @@ async function syncCrewReposToContainer(
 
   const payloadRepos = [];
   for (const seat of targetSeats) {
-    const encTok = seat.role === 'reference'
+    let encTok = seat.role === 'reference'
       ? (seat._roTokenEnc || seat._rwTokenEnc || '')
       : (seat._rwTokenEnc || '');
+    // Fallback for Target seats: if no per-repo R/W FGT is stored, inherit Project's Target Org token when owner matches
+    if (!encTok && seat.role === 'target' && projectTargetOrgTokenEnc && projectTargetOrg && String(seat.owner || '').toLowerCase() === projectTargetOrg) {
+      encTok = projectTargetOrgTokenEnc;
+    }
     let plainToken = '';
     if (encTok && vaultSecret) {
       try {
@@ -4394,6 +4408,36 @@ function renderDashboardHtml(env) {
       <div style="font-size:12px;color:#8b949e;line-height:1.45">
         Register repositories once at the Road Project level and administer their optional <strong>AES-256-GCM encrypted Fine-Grained GitHub Tokens (FGT)</strong> — both R/W and RO tokens are optional (reference-only repos need only an RO token). Assign repos to individual crews from each Crew card's <strong>📦 Repos</strong> button.
       </div>
+      <div id="rpr-target-org-bar" style="padding:9px 11px;border-radius:9px;background:#0d1117;border:1px solid #30363d;display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span style="color:#8b949e">Ops Org (<code style="font-size:11px">super-docs</code> / <code style="font-size:11px">nexus-*</code>):</span>
+            <strong id="rpr-ops-org-label" style="color:#c9d1d9">—</strong>
+            <span style="color:#484f58">|</span>
+            <span style="color:#8b949e">Target Org:</span>
+            <strong id="rpr-target-org-label" style="color:#7ee787">—</strong>
+            <span id="rpr-target-org-tok-badge"></span>
+          </div>
+          <button type="button" id="rpr-toggle-target-org-btn" style="padding:3px 9px;font-size:11px">⚙️ Change Target Org</button>
+        </div>
+        <form id="rpr-target-org-form" style="display:none;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid #21262d">
+          <div style="font-size:11.5px;color:#8b949e">Leave Target Org blank to inherit the Works Ops Org. Set a separate GitHub org (and optional org-scoped PAT) to keep <code>super-docs</code>/<code>nexus-*</code> separate from Target repos.</div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="rpr-target-org-input">Target GitHub Org / Owner (blank = Works Ops Org)</label>
+              <input id="rpr-target-org-input" type="text" placeholder="e.g. acme-prod (or leave blank)" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="rpr-target-org-token">Target Org GitHub PAT (optional, AES-256-GCM encrypted)</label>
+              <input id="rpr-target-org-token" type="password" placeholder="github_pat_... (blank = keep existing / use Works token)" autocomplete="off" />
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:6px">
+            <button type="button" id="rpr-target-org-cancel" style="padding:4px 9px;font-size:11.5px">Cancel</button>
+            <button type="submit" id="rpr-target-org-save" class="primary" style="padding:4px 10px;font-size:11.5px">💾 Save Target Org</button>
+          </div>
+        </form>
+      </div>
       <div id="rpr-status" class="nw-status" role="status"></div>
       <div id="rpr-list" style="display:flex;flex-direction:column;gap:10px"></div>
 
@@ -4401,6 +4445,10 @@ function renderDashboardHtml(env) {
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
           <strong style="font-size:13px;color:#f0f6fc">➕ Add Repository to Road Project</strong>
           <a class="btn" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" style="padding:4px 10px;font-size:11.5px;border-color:#2ea043;color:#7ee787">↗ Create Fine-Grained Token on GitHub</a>
+        </div>
+        <div id="rpr-org-repo-wrap" class="field" style="display:none">
+          <label for="rpr-org-repo-select" id="rpr-org-repo-label">Pick Existing Target Repo from Target Org</label>
+          <select id="rpr-org-repo-select"></select>
         </div>
         <div class="form-grid">
           <div class="field">
@@ -8538,10 +8586,125 @@ function renderDashboardHtml(env) {
       }
     }
 
+    const rprOpsOrgLabel = document.getElementById('rpr-ops-org-label');
+    const rprTargetOrgLabel = document.getElementById('rpr-target-org-label');
+    const rprTargetOrgTokBadge = document.getElementById('rpr-target-org-tok-badge');
+    const rprToggleTargetOrgBtn = document.getElementById('rpr-toggle-target-org-btn');
+    const rprTargetOrgForm = document.getElementById('rpr-target-org-form');
+    const rprTargetOrgInput = document.getElementById('rpr-target-org-input');
+    const rprTargetOrgToken = document.getElementById('rpr-target-org-token');
+    const rprTargetOrgCancel = document.getElementById('rpr-target-org-cancel');
+    const rprTargetOrgSave = document.getElementById('rpr-target-org-save');
+    const rprOrgRepoWrap = document.getElementById('rpr-org-repo-wrap');
+    const rprOrgRepoLabel = document.getElementById('rpr-org-repo-label');
+    const rprOrgRepoSelect = document.getElementById('rpr-org-repo-select');
+    let activeTargetOrgReposCache = [];
+    let activeTargetOrgName = '';
+    let activeReposModalMode = '';
+
+    if (rprToggleTargetOrgBtn && rprTargetOrgForm) {
+      rprToggleTargetOrgBtn.addEventListener('click', () => {
+        rprTargetOrgForm.style.display = rprTargetOrgForm.style.display === 'flex' ? 'none' : 'flex';
+      });
+    }
+    if (rprTargetOrgCancel && rprTargetOrgForm) {
+      rprTargetOrgCancel.addEventListener('click', () => { rprTargetOrgForm.style.display = 'none'; });
+    }
+    if (rprTargetOrgForm) {
+      rprTargetOrgForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!activeReposProjectSlug) return;
+        if (rprTargetOrgSave) rprTargetOrgSave.disabled = true;
+        setRprStatus('info', 'Saving Target Org settings...');
+        try {
+          const res = await fetch('/api/projects/' + encodeURIComponent(activeReposProjectSlug) + '/target-org', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({
+              targetGhOrg: (rprTargetOrgInput?.value || '').trim(),
+              targetGhToken: (rprTargetOrgToken?.value || '').trim(),
+            }),
+          });
+          const data = await res.json().catch(() => ({ ok: false }));
+          if (!res.ok || !data.ok) {
+            setRprStatus('err', data.error || 'Failed to save Target Org');
+            return;
+          }
+          if (rprTargetOrgToken) rprTargetOrgToken.value = '';
+          rprTargetOrgForm.style.display = 'none';
+          setRprStatus('ok', '✓ Updated Target Org for ' + activeReposProjectSlug + '.');
+          await loadRpTargetOrgRepos(activeReposProjectSlug, activeReposModalMode);
+          await loadFleet(true);
+        } finally {
+          if (rprTargetOrgSave) rprTargetOrgSave.disabled = false;
+        }
+      });
+    }
+    if (rprOrgRepoSelect) {
+      rprOrgRepoSelect.addEventListener('change', () => {
+        const v = rprOrgRepoSelect.value;
+        if (v === '__create__') {
+          if (rprCreateGh) rprCreateGh.checked = true;
+          if (rprRepoInput) {
+            rprRepoInput.value = activeTargetOrgName ? (activeTargetOrgName + '/') : '';
+            rprRepoInput.focus();
+          }
+          updateRprFgtGuide();
+          return;
+        }
+        const match = activeTargetOrgReposCache.find((r) => r.full_name === v);
+        if (match) {
+          if (rprCreateGh) rprCreateGh.checked = false;
+          if (rprRepoInput) rprRepoInput.value = match.full_name;
+          if (rprBranchInput) rprBranchInput.value = match.default_branch || 'main';
+          updateRprFgtGuide();
+        }
+      });
+    }
+
+    async function loadRpTargetOrgRepos(slug, mode) {
+      const showPicker = mode !== 'reference';
+      if (rprOrgRepoWrap) rprOrgRepoWrap.style.display = showPicker ? 'flex' : 'none';
+      if (rprOrgRepoSelect && showPicker) {
+        rprOrgRepoSelect.innerHTML = '<option value="">Loading repos from Target Org...</option>';
+      }
+      try {
+        const res = await fetch('/api/projects/' + encodeURIComponent(slug) + '/target-org-repos', {
+          headers: { 'X-Requested-With': 'fetch' },
+        });
+        const data = await res.json().catch(() => ({ ok: false }));
+        if (!res.ok || !data.ok) return;
+        activeTargetOrgName = data.targetOrg || data.opsOrg || '';
+        if (rprOpsOrgLabel) rprOpsOrgLabel.textContent = data.opsOrg || '—';
+        if (rprTargetOrgLabel) {
+          rprTargetOrgLabel.textContent = (data.targetOrg || '—') + (data.isSeparateOrg ? ' (separate)' : ' (same as Ops)');
+        }
+        if (rprTargetOrgTokBadge) {
+          rprTargetOrgTokBadge.innerHTML = data.hasTargetGhToken
+            ? '<span class="badge ok" style="font-size:10px">🔑 Org PAT set</span>'
+            : (data.isSeparateOrg
+                ? '<span class="badge warn" style="font-size:10px">⚠ Set Org PAT for auto-pop</span>'
+                : '<span class="badge muted" style="font-size:10px">Uses Works token</span>');
+        }
+        if (rprTargetOrgInput) rprTargetOrgInput.value = data.isSeparateOrg ? (data.targetOrg || '') : '';
+        if (rprOrgRepoLabel) rprOrgRepoLabel.textContent = 'Pick Existing Target Repo in ' + (activeTargetOrgName || 'Target Org');
+        activeTargetOrgReposCache = Array.isArray(data.repos) ? data.repos : [];
+        if (rprOrgRepoSelect && showPicker) {
+          const opts = ['<option value="">— pick an existing repo in ' + esc(activeTargetOrgName || 'org') + ' (' + activeTargetOrgReposCache.length + ') —</option>'];
+          for (const r of activeTargetOrgReposCache) {
+            opts.push('<option value="' + esc(r.full_name) + '">' + (r.private ? '🔒 ' : '🌐 ') + esc(r.full_name) + ' (' + esc(r.default_branch || 'main') + ')</option>');
+          }
+          opts.push('<option value="__create__">➕ Create new private repo in ' + esc(activeTargetOrgName || 'Target Org') + '...</option>');
+          rprOrgRepoSelect.innerHTML = opts.join('');
+        }
+      } catch {}
+    }
+
     async function openRpReposModal(slug, mode) {
       if (!rpReposModal) return;
       activeReposProjectSlug = slug;
       const cleanMode = mode === 'target' ? 'target' : (mode === 'reference' ? 'reference' : '');
+      activeReposModalMode = cleanMode;
       if (rprTitle) {
         rprTitle.textContent = cleanMode === 'target'
           ? ('🛠️ Target Repos & Tokens — ' + slug)
@@ -8550,19 +8713,20 @@ function renderDashboardHtml(env) {
               : ('📦 Project Repos & Tokens — ' + slug));
       }
       if (cleanMode === 'target') {
-        setRprStatus('info', 'Adding a Target (R/W) repo: enter owner/repo below (optional R/W FGT if not using /github-auth), then assign a Crew seat via 📦 Repos on a Crew card.');
+        setRprStatus('info', 'Adding a Target (R/W) repo: pick an existing repo from your Target Org below (or create a new one), then assign a Crew seat via 📦 Repos on a Crew card.');
       } else if (cleanMode === 'reference') {
-        setRprStatus('info', 'Adding a Reference (RO) repo: enter owner/repo below with a Read-Only FGT (sufficient alone), then assign a Reference seat via 📦 Repos on a Crew card.');
+        setRprStatus('info', 'Adding a Reference (RO) repo: enter any owner/repo or GitHub URL below with an optional Read-Only FGT, then assign a Reference seat via 📦 Repos on a Crew card.');
       } else {
         setRprStatus('', '');
       }
       if (rprAddForm) rprAddForm.reset();
+      if (rprTargetOrgForm) rprTargetOrgForm.style.display = 'none';
       if (rprBranchInput) rprBranchInput.value = 'main';
       updateRprFgtGuide();
       if (rprList) rprList.innerHTML = '<div style="color:#8b949e;font-size:12px">Loading repositories...</div>';
       rpReposModal.classList.add('open');
-      if (rprRepoInput) setTimeout(() => { try { rprRepoInput.focus(); } catch {} }, 40);
-      await loadRpRepos(slug);
+      if (rprRepoInput && cleanMode === 'reference') setTimeout(() => { try { rprRepoInput.focus(); } catch {} }, 40);
+      await Promise.all([loadRpRepos(slug), loadRpTargetOrgRepos(slug, cleanMode)]);
     }
 
     if (rpReposModal) {
@@ -9982,19 +10146,80 @@ export default {
     }
 
     // Road Project Repo Pool (Encrypted FGT Vault) + Crew Target/Reference Seats
+    const projectTargetOrgMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/target-org$/);
+    if (projectTargetOrgMatch && (request.method === 'PUT' || request.method === 'POST')) {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await parseJsonRequest(request);
+        const updated = await updateProjectTargetOrg(env.DB, resolveRepoVaultSecret(env), {
+          projectSlug: projectTargetOrgMatch[1],
+          targetGhOrg: body.targetGhOrg ?? body.target_gh_org ?? '',
+          targetGhToken: body.targetGhToken ?? body.target_gh_token ?? '',
+          clearTargetGhToken: body.clearTargetGhToken === true,
+        });
+        return jsonResponse({ ok: true, project: updated });
+      } catch (err) {
+        const status = err && typeof err.status === 'number' ? err.status : 400;
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
+      }
+    }
+
+    const projectTargetOrgReposMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/target-org-repos$/);
+    if (projectTargetOrgReposMatch && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const projectSlug = projectTargetOrgReposMatch[1];
+      const opsOrg = resolveGitHubOwner(env);
+      const proj = await getRoadProject(env.DB, projectSlug, { includeEncrypted: true }).catch(() => null);
+      const targetOrg = String(proj?.target_gh_org || '').trim() || opsOrg;
+      const isSeparateOrg = Boolean(proj?.target_gh_org && opsOrg && proj.target_gh_org.toLowerCase() !== opsOrg.toLowerCase());
+      let tokenOverride = '';
+      if (proj?._targetGhTokenEnc && resolveRepoVaultSecret(env)) {
+        try {
+          tokenOverride = await decryptVaultToken(resolveRepoVaultSecret(env), proj._targetGhTokenEnc);
+        } catch {}
+      }
+      const listed = await listGitHubOrgRepos(env, {
+        orgName: targetOrg,
+        tokenOverride: isSeparateOrg ? tokenOverride : (tokenOverride || env.GITHUB_ADMIN_TOKEN || ''),
+      });
+      return jsonResponse({
+        ok: true,
+        project_slug: projectSlug,
+        opsOrg,
+        targetOrg,
+        isSeparateOrg,
+        hasTargetGhToken: Boolean(proj?.hasTargetGhToken),
+        listOk: listed.ok,
+        listError: listed.ok ? '' : (listed.error || ''),
+        repos: listed.repos || [],
+      });
+    }
+
     const projectReposMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/repos$/);
     if (projectReposMatch && request.method === 'GET') {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
       if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
       const projectSlug = projectReposMatch[1];
-      const repos = await listProjectRepos(env.DB, projectSlug);
+      const [repos, proj] = await Promise.all([
+        listProjectRepos(env.DB, projectSlug),
+        getRoadProject(env.DB, projectSlug).catch(() => null),
+      ]);
+      const opsOrg = resolveGitHubOwner(env);
+      const targetOrg = String(proj?.target_gh_org || '').trim() || opsOrg;
       return jsonResponse({
         ok: true,
         project_slug: projectSlug,
         vaultReady: Boolean(resolveRepoVaultSecret(env)),
-        githubOwner: resolveGitHubOwner(env),
-        githubAutoCreateEnabled: hasGitHubAdminToken(env),
+        githubOwner: targetOrg,
+        opsOrg,
+        targetOrg,
+        hasTargetGhToken: Boolean(proj?.hasTargetGhToken),
+        githubAutoCreateEnabled: Boolean(proj?.hasTargetGhToken || hasGitHubAdminToken(env)),
         repos,
       });
     }
@@ -10006,10 +10231,18 @@ export default {
       try {
         const projectSlug = projectReposMatch[1];
         const body = await parseJsonRequest(request);
-        const defaultOwner = resolveGitHubOwner(env);
+        const proj = await getRoadProject(env.DB, projectSlug, { includeEncrypted: true }).catch(() => null);
+        const opsOrg = resolveGitHubOwner(env);
+        const defaultOwner = String(proj?.target_gh_org || '').trim() || opsOrg;
         const parsed = parseGitHubRepoInput(body.repo || body.fullName || body.url || body.repoName || '', defaultOwner);
         if (!parsed) {
           return jsonResponse({ ok: false, error: 'Enter a valid GitHub repository (owner/repo or https://github.com/owner/repo).' }, 400);
+        }
+        let targetOrgToken = '';
+        if (proj?._targetGhTokenEnc && resolveRepoVaultSecret(env) && proj.target_gh_org && parsed.owner.toLowerCase() === proj.target_gh_org.toLowerCase()) {
+          try {
+            targetOrgToken = await decryptVaultToken(resolveRepoVaultSecret(env), proj._targetGhTokenEnc);
+          } catch {}
         }
         let githubCreateResult = null;
         if (body.createOnGitHub === true) {
@@ -10019,6 +10252,7 @@ export default {
             description: body.description || `Road Project "${projectSlug}" repository`,
             privateRepo: body.privateRepo !== false,
             autoInit: true,
+            tokenOverride: targetOrgToken,
           });
           if (!githubCreateResult.ok) {
             return jsonResponse({

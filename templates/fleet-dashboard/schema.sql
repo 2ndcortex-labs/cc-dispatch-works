@@ -143,6 +143,8 @@ CREATE TABLE IF NOT EXISTS road_projects (
   status TEXT NOT NULL DEFAULT 'briefing'
     CHECK (status IN ('briefing', 'active', 'paused', 'archived')),
   super_docs_ready INTEGER NOT NULL DEFAULT 0,
+  target_gh_org TEXT NOT NULL DEFAULT '',
+  target_gh_token_enc TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL DEFAULT 'operator',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL

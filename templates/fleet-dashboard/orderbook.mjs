@@ -1418,20 +1418,42 @@ export async function listKnownProjectSlugs(db) {
 
 export const VALID_ROAD_PROJECT_STATUSES = new Set(['briefing', 'active', 'paused', 'archived']);
 
-function formatRoadProjectRow(row, { supers = [], crews = [] } = {}) {
+function formatRoadProjectRow(row, { supers = [], crews = [], includeEncrypted = false } = {}) {
   if (!row) return null;
-  return {
+  const out = {
     slug: row.slug,
     name: row.name || row.slug,
     brief: row.brief || '',
     status: row.status || 'briefing',
     super_docs_ready: Boolean(row.super_docs_ready),
+    target_gh_org: String(row.target_gh_org || '').trim(),
+    hasTargetGhToken: Boolean(row.target_gh_token_enc),
     created_by: row.created_by || 'operator',
     created_at: row.created_at,
     updated_at: row.updated_at,
     supers,
     crews,
   };
+  if (includeEncrypted) out._targetGhTokenEnc = row.target_gh_token_enc || '';
+  return out;
+}
+
+const roadProjectsTargetOrgMigratedDbs = new WeakSet();
+
+export async function ensureRoadProjectsTargetOrgColumns(db) {
+  if (!db || roadProjectsTargetOrgMigratedDbs.has(db)) return;
+  for (const colSql of [
+    "ALTER TABLE road_projects ADD COLUMN target_gh_org TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE road_projects ADD COLUMN target_gh_token_enc TEXT NOT NULL DEFAULT ''",
+  ]) {
+    try {
+      await db.prepare(colSql).run();
+    } catch (err) {
+      const msg = String(err?.message || err || '');
+      if (!/duplicate column|already exists/i.test(msg)) return;
+    }
+  }
+  roadProjectsTargetOrgMigratedDbs.add(db);
 }
 
 function formatProjectSuperRow(row) {
@@ -1478,9 +1500,10 @@ function formatProjectCrewRow(row) {
   };
 }
 
-export async function getRoadProject(db, rawSlug) {
+export async function getRoadProject(db, rawSlug, { includeEncrypted = false } = {}) {
   const slug = String(rawSlug || '').trim().toLowerCase();
   if (!VALID_SLUG_RE.test(slug) || !db) return null;
+  await ensureRoadProjectsTargetOrgColumns(db);
   const row = await db.prepare('SELECT * FROM road_projects WHERE slug = ? LIMIT 1').bind(slug).first();
   if (!row) return null;
   let supers = [];
@@ -1494,7 +1517,50 @@ export async function getRoadProject(db, rawSlug) {
     const cRes = await db.prepare('SELECT * FROM project_crews WHERE project_slug = ? ORDER BY created_at ASC').bind(slug).all();
     crews = (cRes.results || []).map(formatProjectCrewRow);
   } catch {}
-  return formatRoadProjectRow(row, { supers, crews });
+  return formatRoadProjectRow(row, { supers, crews, includeEncrypted });
+}
+
+export async function updateProjectTargetOrg(
+  db,
+  vaultSecret,
+  { projectSlug, targetGhOrg = '', targetGhToken = '', clearTargetGhToken = false } = {}
+) {
+  const slug = String(projectSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(slug) || !db) {
+    const err = new Error('Invalid project_slug');
+    err.status = 400;
+    throw err;
+  }
+  await ensureRoadProjectsTargetOrgColumns(db);
+  const existing = await db.prepare('SELECT * FROM road_projects WHERE slug = ? LIMIT 1').bind(slug).first();
+  if (!existing) {
+    const err = new Error(`Road Project "${slug}" not found.`);
+    err.status = 404;
+    throw err;
+  }
+  const cleanOrg = String(targetGhOrg || '').trim().replace(/^@/, '');
+  if (cleanOrg && !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(cleanOrg)) {
+    const err = new Error('Invalid GitHub org/owner name.');
+    err.status = 400;
+    throw err;
+  }
+  let tokenEnc = existing.target_gh_token_enc || '';
+  const cleanTok = String(targetGhToken || '').trim();
+  if (cleanTok) {
+    if (!vaultSecret) {
+      const err = new Error('Works vault secret (MCP_BASE_SECRET) not configured — cannot encrypt Target Org token.');
+      err.status = 503;
+      throw err;
+    }
+    tokenEnc = await encryptVaultToken(vaultSecret, cleanTok);
+  } else if (clearTargetGhToken || !cleanOrg) {
+    tokenEnc = '';
+  }
+  const now = new Date().toISOString();
+  await db.prepare(
+    'UPDATE road_projects SET target_gh_org = ?, target_gh_token_enc = ?, updated_at = ? WHERE slug = ?'
+  ).bind(cleanOrg, tokenEnc, now, slug).run();
+  return getRoadProject(db, slug);
 }
 
 export async function upsertRoadProject(
@@ -1570,6 +1636,7 @@ export async function updateRoadProject(db, rawSlug, updates = {}) {
 
 export async function listRoadProjects(db, { includeArchived = false } = {}) {
   if (!db) return [];
+  await ensureRoadProjectsTargetOrgColumns(db);
   const sql = includeArchived
     ? 'SELECT * FROM road_projects ORDER BY updated_at DESC'
     : "SELECT * FROM road_projects WHERE status != 'archived' ORDER BY updated_at DESC";
