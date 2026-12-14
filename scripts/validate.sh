@@ -6946,12 +6946,38 @@ try {
   fs.rmSync(tmp48, { recursive: true, force: true });
 }
 
-// 5. Dashboard HTML includes modals, buttons, and valid JS
+// 5. Dashboard HTML includes modals, buttons, model dropdowns, and valid JS
+const origFetchModels = globalThis.fetch;
+globalThis.fetch = async (url) => {
+  if (String(url) === 'https://openrouter.ai/api/v1/models') {
+    return new Response(JSON.stringify({
+      data: [
+        { id: 'meta-llama/llama-3', name: 'Llama 3' },
+        { id: 'anthropic/claude-sonnet-4.6', name: 'Claude Sonnet 4.6' },
+      ],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  return new Response('Not found', { status: 404 });
+};
+try {
+  const mRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/proj-broker/providers/openrouter/models', {
+    headers: { 'Cf-Access-Jwt-Assertion': 'fake' },
+  }), env);
+  assert.equal(mRes.status, 200);
+  const mData = await mRes.json();
+  assert.equal(mData.ok, true);
+  assert.equal(mData.source, 'live');
+  assert.equal(mData.models[0].id, 'anthropic/claude-sonnet-4.6', 'Claude models must sort first');
+} finally {
+  globalThis.fetch = origFetchModels;
+}
+
 const dRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
   headers: { 'Cf-Access-Jwt-Assertion': 'fake' },
 }), env);
 const dHtml = await dRes.text();
 assert.ok(dHtml.includes('id="rp-providers-modal"') && dHtml.includes('id="crew-billing-modal"'));
+assert.ok(dHtml.includes('id="cb-default-prov"') && dHtml.includes('id="cb-opus-model-sel"') && dHtml.includes('id="rpp-route-sonnet-model-sel"'));
 assert.ok(dHtml.includes('value="broker"') && dHtml.includes('🔑 API Keys') && dHtml.includes('💳 Billing'));
 assert.ok(dHtml.includes('billing-mode-pill sub') && dHtml.includes('billing-mode-pill api') && dHtml.includes('card-billing-top'), 'crew card must have top-left SUB vs API pill and top billing banner');
 assert.ok(dHtml.includes("billingTopHtml +\n            '<div class=\"card-head\">'"), 'top billing banner must render above worker-name (.card-head)');

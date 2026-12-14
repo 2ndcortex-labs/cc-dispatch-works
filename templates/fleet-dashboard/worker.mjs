@@ -4547,8 +4547,9 @@ function renderDashboardHtml(env) {
             <select id="rpp-route-opus-prov"></select>
           </div>
           <div class="field">
-            <label for="rpp-route-opus-model">🧠 Opus Tier — Upstream Model ID (optional)</label>
-            <input id="rpp-route-opus-model" type="text" placeholder="e.g. anthropic/claude-opus-4-6" autocomplete="off" />
+            <label for="rpp-route-opus-model-sel">🧠 Opus Tier — Upstream Model</label>
+            <select id="rpp-route-opus-model-sel"></select>
+            <input id="rpp-route-opus-model" type="text" placeholder="custom model ID (e.g. anthropic/claude-opus-4-6)" autocomplete="off" style="display:none;margin-top:4px" />
           </div>
         </div>
         <div class="form-grid">
@@ -4557,8 +4558,9 @@ function renderDashboardHtml(env) {
             <select id="rpp-route-sonnet-prov"></select>
           </div>
           <div class="field">
-            <label for="rpp-route-sonnet-model">⚡ Sonnet Tier — Upstream Model ID (optional)</label>
-            <input id="rpp-route-sonnet-model" type="text" placeholder="e.g. anthropic/claude-sonnet-4-6" autocomplete="off" />
+            <label for="rpp-route-sonnet-model-sel">⚡ Sonnet Tier — Upstream Model</label>
+            <select id="rpp-route-sonnet-model-sel"></select>
+            <input id="rpp-route-sonnet-model" type="text" placeholder="custom model ID (e.g. anthropic/claude-sonnet-4-6)" autocomplete="off" style="display:none;margin-top:4px" />
           </div>
         </div>
         <div class="form-grid">
@@ -4567,8 +4569,9 @@ function renderDashboardHtml(env) {
             <select id="rpp-route-haiku-prov"></select>
           </div>
           <div class="field">
-            <label for="rpp-route-haiku-model">💨 Haiku Tier — Upstream Model ID (optional)</label>
-            <input id="rpp-route-haiku-model" type="text" placeholder="e.g. anthropic/claude-haiku-4-5" autocomplete="off" />
+            <label for="rpp-route-haiku-model-sel">💨 Haiku Tier — Upstream Model</label>
+            <select id="rpp-route-haiku-model-sel"></select>
+            <input id="rpp-route-haiku-model" type="text" placeholder="custom model ID (e.g. anthropic/claude-haiku-4-5)" autocomplete="off" style="display:none;margin-top:4px" />
           </div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px">
@@ -4602,18 +4605,34 @@ function renderDashboardHtml(env) {
           </select>
         </div>
         <div id="cb-overrides-wrap" style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:8px;background:#0d1117;border:1px solid #30363d">
-          <strong style="font-size:12px;color:#e6edf3">Optional Per-Crew Tier Overrides (leave blank to inherit Project defaults)</strong>
+          <div class="field" style="padding-bottom:8px;border-bottom:1px solid #21262d">
+            <label for="cb-default-prov">Crew Provider (Quick-Apply to all 3 tiers, or customize per tier below)</label>
+            <select id="cb-default-prov"></select>
+          </div>
+          <strong style="font-size:12px;color:#e6edf3">Per-Tier Provider &amp; Model Choices (auto-populated from selected provider)</strong>
           <div class="form-grid">
             <div class="field"><label for="cb-opus-prov">🧠 Opus Provider</label><select id="cb-opus-prov"></select></div>
-            <div class="field"><label for="cb-opus-model">🧠 Opus Model Override</label><input id="cb-opus-model" type="text" placeholder="(inherit project)" autocomplete="off" /></div>
+            <div class="field">
+              <label for="cb-opus-model-sel">🧠 Opus Model</label>
+              <select id="cb-opus-model-sel"></select>
+              <input id="cb-opus-model" type="text" placeholder="custom model ID" autocomplete="off" style="display:none;margin-top:4px" />
+            </div>
           </div>
           <div class="form-grid">
             <div class="field"><label for="cb-sonnet-prov">⚡ Sonnet Provider</label><select id="cb-sonnet-prov"></select></div>
-            <div class="field"><label for="cb-sonnet-model">⚡ Sonnet Model Override</label><input id="cb-sonnet-model" type="text" placeholder="(inherit project)" autocomplete="off" /></div>
+            <div class="field">
+              <label for="cb-sonnet-model-sel">⚡ Sonnet Model</label>
+              <select id="cb-sonnet-model-sel"></select>
+              <input id="cb-sonnet-model" type="text" placeholder="custom model ID" autocomplete="off" style="display:none;margin-top:4px" />
+            </div>
           </div>
           <div class="form-grid">
             <div class="field"><label for="cb-haiku-prov">💨 Haiku Provider</label><select id="cb-haiku-prov"></select></div>
-            <div class="field"><label for="cb-haiku-model">💨 Haiku Model Override</label><input id="cb-haiku-model" type="text" placeholder="(inherit project)" autocomplete="off" /></div>
+            <div class="field">
+              <label for="cb-haiku-model-sel">💨 Haiku Model</label>
+              <select id="cb-haiku-model-sel"></select>
+              <input id="cb-haiku-model" type="text" placeholder="custom model ID" autocomplete="off" style="display:none;margin-top:4px" />
+            </div>
           </div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px">
@@ -8935,10 +8954,113 @@ function renderDashboardHtml(env) {
       populateProviderSelect(document.getElementById('rpp-route-opus-prov'), providers, r.opus?.provider_slug || '', '— auto / fallback —');
       populateProviderSelect(document.getElementById('rpp-route-sonnet-prov'), providers, r.sonnet?.provider_slug || '', '— auto / fallback —');
       populateProviderSelect(document.getElementById('rpp-route-haiku-prov'), providers, r.haiku?.provider_slug || '', '— auto / fallback —');
-      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
-      setVal('rpp-route-opus-model', r.opus?.model_id || '');
-      setVal('rpp-route-sonnet-model', r.sonnet?.model_id || '');
-      setVal('rpp-route-haiku-model', r.haiku?.model_id || '');
+      for (const tier of ['opus', 'sonnet', 'haiku']) {
+        const provSlug = r[tier]?.provider_slug || '';
+        const modelVal = r[tier]?.model_id || '';
+        refreshModelDropdown(
+          activeProvidersProjectSlug,
+          provSlug,
+          document.getElementById('rpp-route-' + tier + '-model-sel'),
+          document.getElementById('rpp-route-' + tier + '-model'),
+          modelVal,
+          '— pass through Fore model —'
+        );
+      }
+    }
+
+    const providerModelsCache = new Map();
+    async function fetchProviderModels(projectSlug, providerSlug) {
+      if (!projectSlug || !providerSlug) return [];
+      const key = projectSlug + ':' + providerSlug;
+      if (providerModelsCache.has(key)) return providerModelsCache.get(key);
+      try {
+        const res = await fetch('/api/projects/' + encodeURIComponent(projectSlug) + '/providers/' + encodeURIComponent(providerSlug) + '/models', {
+          headers: { 'X-Requested-With': 'fetch' },
+        });
+        const data = await res.json().catch(() => ({ ok: false }));
+        const list = (res.ok && data.ok && Array.isArray(data.models)) ? data.models : [];
+        providerModelsCache.set(key, list);
+        return list;
+      } catch {
+        return [];
+      }
+    }
+
+    function readModelComboValue(selId, inpId) {
+      const sel = document.getElementById(selId);
+      const inp = document.getElementById(inpId);
+      if (!sel) return (inp?.value || '').trim();
+      if (sel.value === '__custom__') return (inp?.value || '').trim();
+      return (sel.value || '').trim();
+    }
+
+    function bindModelComboSelect(sel, inp) {
+      if (!sel || !inp || sel.dataset.boundCombo) return;
+      sel.dataset.boundCombo = '1';
+      sel.addEventListener('change', () => {
+        if (sel.value === '__custom__') {
+          inp.style.display = 'block';
+          inp.focus();
+        } else {
+          inp.style.display = 'none';
+          inp.value = sel.value || '';
+        }
+      });
+    }
+
+    async function refreshModelDropdown(projectSlug, providerSlug, sel, inp, desiredModel, emptyLabel) {
+      if (!sel || !inp) return;
+      bindModelComboSelect(sel, inp);
+      const cleanDesired = String(desiredModel || '').trim();
+      if (!providerSlug) {
+        sel.innerHTML = '<option value="">' + esc(emptyLabel) + '</option><option value="__custom__">✏️ Custom model ID...</option>';
+        if (cleanDesired) {
+          sel.value = '__custom__';
+          inp.value = cleanDesired;
+          inp.style.display = 'block';
+        } else {
+          sel.value = '';
+          inp.value = '';
+          inp.style.display = 'none';
+        }
+        return;
+      }
+      sel.innerHTML = '<option value="">Loading models for ' + esc(providerSlug) + '...</option>';
+      const models = await fetchProviderModels(projectSlug, providerSlug);
+      const opts = ['<option value="">' + esc(emptyLabel) + '</option>'];
+      let matched = false;
+      for (const m of models) {
+        const isSel = cleanDesired && m.id === cleanDesired;
+        if (isSel) matched = true;
+        opts.push('<option value="' + esc(m.id) + '"' + (isSel ? ' selected' : '') + '>' + esc(m.label || m.id) + '</option>');
+      }
+      opts.push('<option value="__custom__"' + (cleanDesired && !matched ? ' selected' : '') + '>✏️ Custom model ID...</option>');
+      sel.innerHTML = opts.join('');
+      if (cleanDesired && !matched) {
+        sel.value = '__custom__';
+        inp.value = cleanDesired;
+        inp.style.display = 'block';
+      } else {
+        sel.value = matched ? cleanDesired : '';
+        inp.value = matched ? cleanDesired : '';
+        inp.style.display = 'none';
+      }
+    }
+
+    for (const tier of ['opus', 'sonnet', 'haiku']) {
+      const pSel = document.getElementById('rpp-route-' + tier + '-prov');
+      if (pSel) {
+        pSel.addEventListener('change', () => {
+          refreshModelDropdown(
+            activeProvidersProjectSlug,
+            pSel.value,
+            document.getElementById('rpp-route-' + tier + '-model-sel'),
+            document.getElementById('rpp-route-' + tier + '-model'),
+            '',
+            '— pass through Fore model —'
+          );
+        });
+      }
     }
     async function loadRpProviders(slug) {
       const res = await fetch('/api/projects/' + encodeURIComponent(slug) + '/providers', { headers: { 'X-Requested-With': 'fetch' } });
@@ -9019,6 +9141,7 @@ function renderDashboardHtml(env) {
             return;
           }
           if (rppApiKey) rppApiKey.value = '';
+          if (data.provider?.provider_slug) providerModelsCache.delete(activeProvidersProjectSlug + ':' + data.provider.provider_slug);
           setRppStatus('ok', '✓ Saved provider ' + (data.provider?.provider_slug || '') + ' (encrypted in D1).');
           await loadRpProviders(activeProvidersProjectSlug);
           await loadFleet(true);
@@ -9040,9 +9163,9 @@ function renderDashboardHtml(env) {
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
             body: JSON.stringify({
               routes: {
-                opus: { provider_slug: val('rpp-route-opus-prov'), model_id: val('rpp-route-opus-model') },
-                sonnet: { provider_slug: val('rpp-route-sonnet-prov'), model_id: val('rpp-route-sonnet-model') },
-                haiku: { provider_slug: val('rpp-route-haiku-prov'), model_id: val('rpp-route-haiku-model') },
+                opus: { provider_slug: val('rpp-route-opus-prov'), model_id: readModelComboValue('rpp-route-opus-model-sel', 'rpp-route-opus-model') },
+                sonnet: { provider_slug: val('rpp-route-sonnet-prov'), model_id: readModelComboValue('rpp-route-sonnet-model-sel', 'rpp-route-sonnet-model') },
+                haiku: { provider_slug: val('rpp-route-haiku-prov'), model_id: readModelComboValue('rpp-route-haiku-model-sel', 'rpp-route-haiku-model') },
               },
             }),
           });
@@ -9065,11 +9188,13 @@ function renderDashboardHtml(env) {
     const cbStatus = document.getElementById('cb-status');
     const cbForm = document.getElementById('cb-form');
     const cbMode = document.getElementById('cb-mode');
+    const cbDefaultProv = document.getElementById('cb-default-prov');
     const cbOverridesWrap = document.getElementById('cb-overrides-wrap');
     const cbSubmit = document.getElementById('cb-submit');
     const cbOpenProjBtn = document.getElementById('cb-open-proj-btn');
     let activeBillingCrewSlug = '';
     let activeBillingProjectSlug = '';
+    let activeBillingProjectRoutes = {};
 
     function setCbStatus(kind, msg) {
       if (!cbStatus) return;
@@ -9082,6 +9207,40 @@ function renderDashboardHtml(env) {
       }
     }
     if (cbMode) cbMode.addEventListener('change', syncCbOverridesVis);
+    if (cbDefaultProv) {
+      cbDefaultProv.addEventListener('change', () => {
+        const chosen = cbDefaultProv.value;
+        for (const tier of ['opus', 'sonnet', 'haiku']) {
+          const tProv = document.getElementById('cb-' + tier + '-prov');
+          if (tProv) tProv.value = chosen;
+          const effProv = chosen || activeBillingProjectRoutes?.[tier]?.provider_slug || '';
+          refreshModelDropdown(
+            activeBillingProjectSlug,
+            effProv,
+            document.getElementById('cb-' + tier + '-model-sel'),
+            document.getElementById('cb-' + tier + '-model'),
+            '',
+            '— inherit project —'
+          );
+        }
+      });
+    }
+    for (const tier of ['opus', 'sonnet', 'haiku']) {
+      const tProv = document.getElementById('cb-' + tier + '-prov');
+      if (tProv) {
+        tProv.addEventListener('change', () => {
+          const effProv = tProv.value || activeBillingProjectRoutes?.[tier]?.provider_slug || '';
+          refreshModelDropdown(
+            activeBillingProjectSlug,
+            effProv,
+            document.getElementById('cb-' + tier + '-model-sel'),
+            document.getElementById('cb-' + tier + '-model'),
+            '',
+            '— inherit project —'
+          );
+        });
+      }
+    }
     if (cbOpenProjBtn) {
       cbOpenProjBtn.addEventListener('click', () => {
         if (crewBillingModal) crewBillingModal.classList.remove('open');
@@ -9107,14 +9266,26 @@ function renderDashboardHtml(env) {
       setCbStatus('', '');
       const cfg = data.config || {};
       const providers = Array.isArray(data.projectProviders) ? data.projectProviders : [];
+      activeBillingProjectRoutes = data.projectRoutes || {};
       if (cbMode) cbMode.value = cfg.mode === 'broker' ? 'broker' : 'claude-sub';
+      const sameProv = cfg.opus_provider && cfg.opus_provider === cfg.sonnet_provider && cfg.opus_provider === cfg.haiku_provider
+        ? cfg.opus_provider
+        : '';
+      populateProviderSelect(cbDefaultProv, providers, sameProv, '— inherit project / custom per tier —');
       populateProviderSelect(document.getElementById('cb-opus-prov'), providers, cfg.opus_provider || '', '— inherit project —');
       populateProviderSelect(document.getElementById('cb-sonnet-prov'), providers, cfg.sonnet_provider || '', '— inherit project —');
       populateProviderSelect(document.getElementById('cb-haiku-prov'), providers, cfg.haiku_provider || '', '— inherit project —');
-      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
-      setVal('cb-opus-model', cfg.opus_model || '');
-      setVal('cb-sonnet-model', cfg.sonnet_model || '');
-      setVal('cb-haiku-model', cfg.haiku_model || '');
+      for (const tier of ['opus', 'sonnet', 'haiku']) {
+        const effProv = cfg[tier + '_provider'] || activeBillingProjectRoutes?.[tier]?.provider_slug || '';
+        refreshModelDropdown(
+          activeBillingProjectSlug,
+          effProv,
+          document.getElementById('cb-' + tier + '-model-sel'),
+          document.getElementById('cb-' + tier + '-model'),
+          cfg[tier + '_model'] || '',
+          '— inherit project —'
+        );
+      }
       syncCbOverridesVis();
     }
     if (cbForm) {
@@ -9131,11 +9302,11 @@ function renderDashboardHtml(env) {
             body: JSON.stringify({
               mode: cbMode?.value || 'claude-sub',
               opus_provider: val('cb-opus-prov'),
-              opus_model: val('cb-opus-model'),
+              opus_model: readModelComboValue('cb-opus-model-sel', 'cb-opus-model'),
               sonnet_provider: val('cb-sonnet-prov'),
-              sonnet_model: val('cb-sonnet-model'),
+              sonnet_model: readModelComboValue('cb-sonnet-model-sel', 'cb-sonnet-model'),
               haiku_provider: val('cb-haiku-prov'),
-              haiku_model: val('cb-haiku-model'),
+              haiku_model: readModelComboValue('cb-haiku-model-sel', 'cb-haiku-model'),
               syncNow: true,
             }),
           });
@@ -10072,6 +10243,78 @@ export default {
         const status = err && typeof err.status === 'number' ? err.status : 400;
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, status);
       }
+    }
+
+    const projectProviderModelsMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/providers\/([a-z0-9][a-z0-9-]{0,62})\/models$/);
+    if (projectProviderModelsMatch && request.method === 'GET') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      const [, projectSlug, providerSlug] = projectProviderModelsMatch;
+      const providers = await listProjectApiProviders(env.DB, projectSlug, { includeEncrypted: true });
+      const prov = providers.find((p) => p.provider_slug === providerSlug);
+      if (!prov) return jsonResponse({ ok: false, error: 'Provider not found on project' }, 404);
+
+      const FALLBACK_MODELS = {
+        anthropic: [
+          { id: 'claude-opus-4-6', label: 'claude-opus-4-6' },
+          { id: 'claude-sonnet-4-6', label: 'claude-sonnet-4-6' },
+          { id: 'claude-haiku-4-5-20251001', label: 'claude-haiku-4-5-20251001' },
+        ],
+        openrouter: [
+          { id: 'anthropic/claude-opus-4.6', label: 'anthropic/claude-opus-4.6' },
+          { id: 'anthropic/claude-sonnet-4.6', label: 'anthropic/claude-sonnet-4.6' },
+          { id: 'anthropic/claude-haiku-4.5', label: 'anthropic/claude-haiku-4.5' },
+        ],
+        cheaperinference: [
+          { id: 'claude-opus-4-6', label: 'claude-opus-4-6' },
+          { id: 'claude-sonnet-4-6', label: 'claude-sonnet-4-6' },
+          { id: 'claude-haiku-4-5', label: 'claude-haiku-4-5' },
+        ],
+        openscale: [
+          { id: 'claude-sonnet-4-6', label: 'claude-sonnet-4-6' },
+        ],
+      };
+
+      let models = [];
+      let source = 'fallback';
+      if (prov._apiKeyEnc && resolveRepoVaultSecret(env)) {
+        try {
+          const apiKey = await decryptVaultToken(resolveRepoVaultSecret(env), prov._apiKeyEnc);
+          if (apiKey) {
+            const hdrs = { Accept: 'application/json', 'anthropic-version': '2023-06-01' };
+            if (prov.auth_scheme === 'x-api-key') hdrs['x-api-key'] = apiKey;
+            else hdrs.Authorization = `Bearer ${apiKey}`;
+            const modelsUrl = `${prov.base_url.replace(/\/+$/, '')}/v1/models`;
+            const res = await fetchJsonWithTimeout(modelsUrl, hdrs, 'GET', undefined, 5500);
+            const rawList = Array.isArray(res.data?.data)
+              ? res.data.data
+              : (Array.isArray(res.data?.models) ? res.data.models : []);
+            if (res.ok && rawList.length > 0) {
+              const seen = new Set();
+              models = rawList
+                .map((m) => {
+                  const id = String(m?.id || m?.name || '').trim();
+                  const dn = String(m?.display_name || m?.name || '').trim();
+                  return { id, label: dn && dn !== id ? `${id} (${dn})` : id };
+                })
+                .filter((m) => m.id && !seen.has(m.id) && (seen.add(m.id), true))
+                .sort((a, b) => {
+                  const aClaude = /claude/i.test(a.id) ? 0 : 1;
+                  const bClaude = /claude/i.test(b.id) ? 0 : 1;
+                  if (aClaude !== bClaude) return aClaude - bClaude;
+                  return a.id.localeCompare(b.id);
+                })
+                .slice(0, 250);
+              source = 'live';
+            }
+          }
+        } catch {}
+      }
+      if (models.length === 0) {
+        models = FALLBACK_MODELS[providerSlug] || FALLBACK_MODELS.anthropic;
+      }
+      return jsonResponse({ ok: true, provider_slug: providerSlug, source, count: models.length, models });
     }
 
     const projectProviderItemMatch = url.pathname.match(/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,62})\/providers\/([a-z0-9][a-z0-9-]{0,62})$/);
