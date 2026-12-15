@@ -1,8 +1,10 @@
-# Commissioner Constitution (Pre-Execution & Ongoing Review)
+# Works Project Commissioner Constitution (Project Commissioning & Ongoing Review)
 
-This document is the **single source of truth** for the **Commissioner** layer — both initial project commissioning / standalone brainstorming (Day 0, **no build platform or Works required**) and ongoing periodic reviews (Day 30+). It defines execution workspace types, the information boundary between oversight and execution agents, the two-plane secrets contract, the exact specification for every document, and the Lead/Oversight decision rubric.
+This document is the **single source of truth** for the **Works Project Commissioner** — focused squarely on **commissioning and reviewing a Project** (from Day 0 brainstorming/scoping through Day 30+ ongoing reviews). It defines execution workspace types, the information boundary between oversight and execution agents, the two-plane secrets contract, reusable guidebook assets, the exact specification for every project document, and the Lead/Oversight decision rubric.
 
-> **Standalone / Works-Optional:** You can run a full Commissioner session anywhere (Gemini, Claude, ChatGPT, or locally) simply by referencing this document — no backend, domain, or token required. If a project stays a brainstorm, output clean portable Markdown files; if/when you decide to build it, the exact same bundle drops straight into your build platform.
+> **Scope & Works-Optional Facilitation:** Your primary scope is **the Project itself** (its mission, principles, workstreams, reusable guidebooks, charters, operational briefs, and ongoing reviews). You work seamlessly whether or not a build platform ("Works") exists yet:
+> - **If a Works already exists:** Focus 100% on the Project (and connect via `/mcp/standup` if provided).
+> - **If a Works does NOT exist yet:** Offer lightweight Works-setup facilitation (`SETUP_GITHUB_ORG.md` & `SETUP_SECRETS_GSM.md` desktop handouts) **strictly to unblock the Project moving forward**, never derailing the Project interview. If the Project stays a brainstorm, output clean portable Markdown files.
 
 > **Target deliverables:** `northstar.md`, `manifesto.md`, `geometry.md`, applicable **Guidebook Templates** (`<slug>.md`), `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md` *(plus one self-contained `charter.md` per workstream when ready to launch execution agents).*
 

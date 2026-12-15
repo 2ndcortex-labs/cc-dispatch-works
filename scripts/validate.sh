@@ -4104,7 +4104,7 @@ assert.equal(rLaunch.status, 201);
 const launchJson = await rLaunch.json();
 assert.equal(launchJson.project_slug, 'passkey-auth');
 assert.equal(launchJson.importUrl, 'https://cc-dispatch-works.mytunnels.fyi/import');
-assert.ok(launchJson.geminiPrompt.startsWith('/works-commissioner'));
+assert.ok(launchJson.geminiPrompt.startsWith('/works-project-commissioner'));
 assert.ok(launchJson.geminiPrompt.includes('Passkey Login'));
 assert.ok(launchJson.geminiPrompt.includes('WebAuthn starter'));
 assert.ok(launchJson.claudeUrl.startsWith('https://claude.ai/new?q='));

@@ -1,11 +1,11 @@
 /**
- * Public Read-Only Works Commissioner MCP Server
+ * Public Read-Only Works Project Commissioner MCP Server
  * Hosted at https://commissioner.cc-dispatch.app/mcp
  *
- * Streams the canonical Works Commissioner SKILL.md and constitution.md live
- * from the public GitHub repository (2ndcortex-labs/commissioner) with 5-minute
- * Cloudflare edge caching — giving Gemini, Claude, ChatGPT, and local agents a
- * zero-drift single source of truth without remote-URL prompt-injection flags.
+ * Streams the canonical Works Project Commissioner SKILL.md, constitution.md, and
+ * GUIDEBOOK_SKILL.md live from the public GitHub repository (2ndcortex-labs/commissioner)
+ * with 5-minute Cloudflare edge caching — giving Gemini, Claude, ChatGPT, and local agents
+ * a zero-drift single source of truth without remote-URL prompt-injection flags.
  */
 
 const REPO_RAW_BASE = 'https://raw.githubusercontent.com/2ndcortex-labs/commissioner/main';
@@ -21,10 +21,10 @@ const CORS_HEADERS = {
 
 const GET_SPEC_TOOL_DEF = {
   name: 'get_commissioner_spec',
-  title: 'Get Works Commissioner Constitution, Protocol & Guidebook Skill',
+  title: 'Get Works Project Commissioner Constitution, Protocol & Guidebook Skill',
   description:
-    'Load the canonical, up-to-date Works Commissioner interview protocol (SKILL.md), Commissioner Constitution ' +
-    '(constitution.md), and Guidebook Authoring Skill (GUIDEBOOK_SKILL.md) from 2ndcortex-labs/commissioner. Call this at the start of every Works Commissioner session.',
+    'Load the canonical, up-to-date Works Project Commissioner interview protocol (SKILL.md), Works Project Commissioner Constitution ' +
+    '(constitution.md), and Guidebook Authoring Skill (GUIDEBOOK_SKILL.md) from 2ndcortex-labs/commissioner. Call this at the start of every Works Project Commissioner session.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -96,8 +96,8 @@ async function handleMcpMessage(msg) {
         },
         serverInfo: { name: 'works-commissioner-mcp', version: '1.0.0' },
         instructions:
-          'Call get_commissioner_spec at the start of every Works Commissioner session to load the canonical SKILL.md ' +
-          'and constitution.md from 2ndcortex-labs/commissioner, then follow them strictly.',
+          'Call get_commissioner_spec at the start of every Works Project Commissioner session to load the canonical SKILL.md, ' +
+          'constitution.md, and GUIDEBOOK_SKILL.md from 2ndcortex-labs/commissioner, then follow them strictly.',
       },
     };
   }
@@ -112,8 +112,8 @@ async function handleMcpMessage(msg) {
       id: msg.id,
       result: {
         resources: [
-          { uri: 'commissioner://SKILL.md', name: 'Works Commissioner SKILL.md', mimeType: 'text/markdown' },
-          { uri: 'commissioner://constitution.md', name: 'Commissioner Constitution', mimeType: 'text/markdown' },
+          { uri: 'commissioner://SKILL.md', name: 'Works Project Commissioner SKILL.md', mimeType: 'text/markdown' },
+          { uri: 'commissioner://constitution.md', name: 'Works Project Commissioner Constitution', mimeType: 'text/markdown' },
           { uri: 'commissioner://GUIDEBOOK_SKILL.md', name: 'Guidebook Authoring Skill', mimeType: 'text/markdown' },
         ],
       },
