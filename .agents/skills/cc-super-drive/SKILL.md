@@ -241,12 +241,13 @@ Every Works has a persistent Cloudflare D1 (SQLite, 60-day retention) Dispatch O
       ./scripts/dispatch.sh claim "${PROJECT_SLUG}"
 
   If an order is returned (`order != null`), `export SCL_ACTIVE_ORDER_ID="<order.id>"` and lead the build on Claude Code using the order's `title` and `payload`.
-- **Periodic Progress Updates (Milestone + Auto-Heartbeat):**
-  1. **Milestone updates (standing rule):** Post a concise progress update at every Roadwork stage or key transition (`planning`, `building`, `verifying`, `blocked`, `done`) and at the end of every shift:
+- **Periodic Progress Updates (Live In-Chat Beats + Durable Feed + Auto-Heartbeat):**
+  1. **In-Chat Live Progress Beats (Non-Blocking):** Never cook silently for 10+ turns while the Operator is watching in Antigravity/Codex. Maintain a live 3–8 step arc checklist (`update_steps` in Antigravity) and whenever a stage changes **or** `send-and-wait.sh` returns `progressBeat.due === true` (randomized every **2–4 Crew turns** or **10–20 minutes**), write a crisp **2–3 line update right in the Operator chat** (`📍 Now`, `✓ Done` + preview/doc link if relevant, `→ Next`) *without pausing for input* unless a real gate/blocker is hit.
+  2. **Narrative & Milestone updates to Dispatch (standing rule):** Post a concise narrative progress update at every Roadwork stage or key transition (`planning`, `building`, `verifying`, `blocked`, `done`), on `progressBeat.due` during long stretches (non-blocking — never use `request-feedback.sh` for routine status), and at the end of every shift:
 
          ./scripts/dispatch.sh progress "${PROJECT_SLUG}" "Finished API routes and running test suite" --order "${SCL_ACTIVE_ORDER_ID}" --phase verifying --percent 80
 
-  2. **Automatic turn heartbeats:** With `SCL_ACTIVE_ORDER_ID` exported (or `--order <id>` passed to `send-and-wait.sh`), every completed Claude turn automatically posts a `heartbeat` entry to `/api/workers/${PROJECT_SLUG}/progress`.
+  3. **Automatic turn heartbeats:** With `SCL_ACTIVE_ORDER_ID` exported (or `--order <id>` passed to `send-and-wait.sh`), every completed Claude turn automatically posts a `heartbeat` entry to `/api/workers/${PROJECT_SLUG}/progress`.
 - **Completing or Failing an Order:**
 
       ./scripts/dispatch.sh complete "${PROJECT_SLUG}" "${SCL_ACTIVE_ORDER_ID}" "Deployed preview site" --result '{"url":"https://..."}'

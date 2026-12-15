@@ -694,7 +694,60 @@ async function main() {
         }).catch(() => {});
       }
 
-      console.log(JSON.stringify({ ...res, paneId }, null, 2));
+      // Randomized non-blocking Super progress-beat tracker (every 2-4 turns or 10-20 min)
+      let progressBeat = null;
+      if (res.state === 'idle' && process.env.SCL_DISABLE_PROGRESS_BEAT !== '1') {
+        try {
+          const slugKey = String(process.env.PROJECT_SLUG || 'default').replace(/[^a-zA-Z0-9._-]/g, '_');
+          const beatFile = path.join(os.tmpdir(), `cc-super-progress-beat-${slugKey}.json`);
+          const minTurns = Math.max(1, Number(process.env.SCL_PROGRESS_MIN_TURNS || 2) || 2);
+          const maxTurns = Math.max(minTurns, Number(process.env.SCL_PROGRESS_MAX_TURNS || 4) || 4);
+          const minMin = Math.max(1, Number(process.env.SCL_PROGRESS_MIN_MINUTES || 10) || 10);
+          const maxMin = Math.max(minMin, Number(process.env.SCL_PROGRESS_MAX_MINUTES || 20) || 20);
+          const pickInt = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+          const nowMs = Date.now();
+          let tracker = null;
+          try {
+            if (fs.existsSync(beatFile)) {
+              tracker = JSON.parse(fs.readFileSync(beatFile, 'utf8'));
+            }
+          } catch { tracker = null; }
+          if (!tracker || typeof tracker !== 'object') {
+            tracker = {
+              turnsSinceLast: 0,
+              lastBeatAtMs: nowMs,
+              nextThresholdTurns: pickInt(minTurns, maxTurns),
+              nextThresholdMin: pickInt(minMin, maxMin),
+            };
+          }
+          tracker.turnsSinceLast = Number(tracker.turnsSinceLast || 0) + 1;
+          const elapsedMin = Math.round(((nowMs - Number(tracker.lastBeatAtMs || nowMs)) / 60000) * 10) / 10;
+          const hitTurns = tracker.turnsSinceLast >= Number(tracker.nextThresholdTurns || maxTurns);
+          const hitTime = elapsedMin >= Number(tracker.nextThresholdMin || maxMin);
+          if (hitTurns || hitTime) {
+            const turnsDone = tracker.turnsSinceLast;
+            const nextTurns = pickInt(minTurns, maxTurns);
+            const nextMin = pickInt(minMin, maxMin);
+            tracker = {
+              turnsSinceLast: 0,
+              lastBeatAtMs: nowMs,
+              nextThresholdTurns: nextTurns,
+              nextThresholdMin: nextMin,
+            };
+            progressBeat = {
+              due: true,
+              reason: hitTurns ? 'turns' : 'elapsed_time',
+              turnsSinceLast: turnsDone,
+              elapsedMinutes: elapsedMin,
+              hint: `Progress beat due (${turnsDone} turn${turnsDone === 1 ? '' : 's'}, ${elapsedMin}m since last update) — share a crisp 2-3 line non-blocking status update in Operator chat (📍 Now / ✓ Done / → Next) and post a concise narrative ./scripts/dispatch.sh progress entry before your next send.`,
+            };
+            console.error(`[send-and-wait] [super-hint] ${progressBeat.hint}`);
+          }
+          fs.writeFileSync(beatFile, JSON.stringify(tracker), 'utf8');
+        } catch { /* non-fatal */ }
+      }
+
+      console.log(JSON.stringify({ ...res, paneId, ...(progressBeat ? { progressBeat } : {}) }, null, 2));
       if (res.state === 'paused_by_human' || res.orchestrationPaused === true) {
         process.exit(42);
       }

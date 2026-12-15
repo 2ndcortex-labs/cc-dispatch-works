@@ -4,12 +4,19 @@ This playbook defines **how this Works expects Supers to lead work, communicate,
 
 ---
 
-## 1. Progress Updates to Dispatch (Frequency & Content)
+## 1. Progress Updates — Operator Chat & Dispatch Feed (Frequency & Content)
 
-- **Mandatory cadences:**
+- **In-Chat Live Progress Beats (Non-Blocking — Primary Operator View):**
+  - While leading a Crew in an interactive Super session (e.g., Antigravity or Codex), do **not** silently chain long stretches of tool calls without telling the Operator where things stand.
+  - Emit a crisp **2–3 line progress update directly in the Operator chat** at every stage transition **and** whenever `send-and-wait.sh` signals `progressBeat.due === true` (randomized every **2–4 Crew turns** or **10–20 minutes** — frequent and organic, never pausing or asking for input unless a real gate/blocker is hit):
+    - `📍 Now:` active phase / destination / work item
+    - `✓ Done:` 1 concrete outcome *(plus clickable preview or `/__roadwork/` doc link when relevant)*
+    - `→ Next:` what Chief is about to do
+  - Maintain a live **3–8 step arc checklist** (`update_steps` in Antigravity) for multi-step work so the Operator can glance at progress anytime.
+- **Durable Dispatch Progress Feed (`dispatch.sh progress` — Dashboard & Commissioner View):**
   1. **On work order claim:** Report that the order was claimed, restate the deliverable in one line, and outline the high-level plan (`phase: planning`).
-  2. **At every stage transition:** Post an update when moving between `planning` -> `building` -> `verifying` -> `blocked` -> `done`.
-  3. **Time-based heartbeat during long tasks:** If more than **15 minutes** pass without a stage change during active execution, post a concise progress update with current % estimate.
+  2. **At every stage transition:** Post a concise narrative update when moving between `planning` -> `building` -> `verifying` -> `blocked` -> `done`.
+  3. **Randomized non-blocking narrative beats:** When `send-and-wait.sh` signals `progressBeat.due === true` during a long stretch, pair your inline Operator chat beat with a concise 1-line narrative `./scripts/dispatch.sh progress` entry (with current `%` estimate when on an order) so the Dashboard Orderbook, Hippocampus, and Commissioner Reviews stay rich and current without pausing like `request-feedback.sh`.
   4. **Mandatory end-of-shift update:** **Always** post a final progress update before ending, pausing, handing off, or compacting a session — even if only partial investigation occurred.
 - **Required content in every substantive update:**
   - **What moved forward** (concrete artifacts, commits, verified checks — not vague filler).
