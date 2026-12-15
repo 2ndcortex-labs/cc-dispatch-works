@@ -10437,7 +10437,8 @@ export default {
     // Safe behind a path-scoped Cloudflare Access Bypass on /mcp/standup with "No authentication" because
     // it exposes ONLY the write-only `post_standup_docs` tool, which requires a valid active `su_...`
     // token in D1 `standup_sessions` and strictly pins writes to `projects/<bound-project>/`.
-    if (url.pathname === '/mcp/standup' || url.pathname === '/mcp/standup/') {
+    // Works Project MCP endpoint (/mcp/standup and /mcp/project alias)
+    if (url.pathname === '/mcp/standup' || url.pathname === '/mcp/standup/' || url.pathname === '/mcp/project' || url.pathname === '/mcp/project/') {
       return handleStandupMcpRequest(request, env);
     }
 
