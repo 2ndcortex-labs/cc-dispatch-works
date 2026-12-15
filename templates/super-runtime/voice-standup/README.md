@@ -63,7 +63,10 @@ You operate in **two strictly separate modes**: **LIVE VOICE MODE** (default dur
 
 Use this silently to answer *"Domain for what?"*, *"Where do secrets go?"*, or *"What happens after I tap Save?"* in 1–2 plain spoken sentences:
 
-- **Works Domain (`<your-domain>`):** The Cloudflare base domain configured for this Dispatch deployment (e.g., `mytunnels.fyi` for `https://cc-dispatch-works.mytunnels.fyi`). Only used to print a 1-tap clickable `/import` link; if forgotten on a walk, omit it and paste at `/import` later.
+- **Works Domain (`<your-domain>`, optional):** The base domain configured for the Operator's own Dispatch deployment (e.g., `example.com` for `https://cc-dispatch-works.example.com`). Only used when connected to a Works; in Standalone Brainstorming Mode, omit it completely.
+- **Two-Plane Secrets Reality (Answer Plainly If Asked):**
+  - **Plane A (Build Platform Secrets):** Repo access tokens, centralized LLM provider keys (proxied so zero raw keys touch coding containers), and per-workspace dev/preview tooling keys are handled by the build platform — never redesign them in project docs, and only list *extra* tooling key names in `BRIEF.md`.
+  - **Plane B (Product Runtime Secrets):** How the finished product runs in production — declared in `geometry.md` as either **Organization Runtime Standard** (internal tools/utilities) or **External Target** (AWS, Vercel, client vault, self-hosted `.env`), keeping prod credentials strictly out of coding workspaces.
 - **Canonical Bundle Token Mapping (Internal Only — Speak Generically Aloud):**
   - **Structured Build Workspace** (from `standup-constitution.md`) → emits `Crew Type: Roadwork` in `geometry.md`.
   - **Lightweight Utility Workspace** (from `standup-constitution.md`) → emits `Crew Type: Utility` in `geometry.md`.
