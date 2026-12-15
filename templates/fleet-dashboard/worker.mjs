@@ -97,6 +97,7 @@ import {
 import {
   canWriteSuperDocs,
   commitFilesToSuperDocs,
+  discoverWorksGuidebookTemplatesRepo,
   ensureNexusRepo,
   ensureProjectGitHubRepo,
   getGuidebookTemplate,
@@ -1984,6 +1985,7 @@ export async function handleProvisionWorker(request, env) {
       }
     }
     const nexusRepoUrl = nexusRepo?.ok && nexusRepo.htmlUrl ? nexusRepo.htmlUrl : '';
+    const guidebookTemplatesUrl = await discoverWorksGuidebookTemplatesRepo(env).catch(() => '');
 
     const tunnel = await provisionCloudflareTunnel(env, slug);
     const workerToken = await deriveWorkerToken(env.MCP_BASE_SECRET, slug);
@@ -1993,6 +1995,7 @@ export async function handleProvisionWorker(request, env) {
       workerToken,
       workerFlavor,
       billingMode,
+      guidebookTemplatesUrl,
       apiKey,
       model,
       image,
@@ -2164,7 +2167,8 @@ async function syncCrewReposToContainer(
     secretKey: r.secretKey || r.secret_key || '',
   })).filter((r) => r.fullName || r.secretKey);
 
-  if (payloadRepos.length === 0 && revokeEntries.length === 0) {
+  const guidebookTemplatesUrl = await discoverWorksGuidebookTemplatesRepo(env).catch(() => '');
+  if (payloadRepos.length === 0 && revokeEntries.length === 0 && !guidebookTemplatesUrl) {
     return { ok: true, results: [], revokedCount: 0 };
   }
 
@@ -2179,7 +2183,7 @@ async function syncCrewReposToContainer(
       'Content-Type': 'application/json',
     },
     'POST',
-    JSON.stringify({ repos: payloadRepos, revoke: revokeEntries, autoClone, nexusRepoUrl }),
+    JSON.stringify({ repos: payloadRepos, revoke: revokeEntries, autoClone, nexusRepoUrl, guidebookTemplatesUrl }),
     25000
   );
 

@@ -1385,3 +1385,41 @@ export async function listGitHubOrgRepos(
 
   return { ok: true, owner, count: repos.length, repos };
 }
+
+/**
+ * Dynamically check the Works' GitHub org/owner for a repository matching
+ * `roadwork-guidebook-templates` (exact name first, then substring pattern match).
+ * Returns its canonical `https://github.com/<owner>/<repo>` URL if present, else `''`.
+ */
+export async function discoverWorksGuidebookTemplatesRepo(env, { apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}) {
+  const owner = resolveGitHubOwner(env);
+  if (!owner) return '';
+  const token = cleanToken(env.GITHUB_ADMIN_TOKEN || env.SUPER_DOCS_RW_TOKEN || env.SUPER_DOCS_RO_TOKEN || '');
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  const headers = token
+    ? githubHeaders(token)
+    : { Accept: 'application/vnd.github+json', 'User-Agent': 'cc-dispatch-works' };
+
+  try {
+    const exactRes = await fetchImpl(`${base}/repos/${encodeURIComponent(owner)}/roadwork-guidebook-templates`, {
+      method: 'GET',
+      headers,
+    });
+    if (exactRes.ok) {
+      const data = await exactRes.json().catch(() => ({}));
+      if (data && !data.archived) {
+        return String(data.html_url || `https://github.com/${owner}/roadwork-guidebook-templates`);
+      }
+    }
+  } catch {}
+
+  try {
+    const listed = await listGitHubOrgRepos(env, { orgName: owner, tokenOverride: token, includeInternal: true, apiBase: base, fetchImpl });
+    if (listed?.ok && Array.isArray(listed.repos)) {
+      const matched = listed.repos.find((r) => /roadwork-guidebook-templates/i.test(String(r.name || '')));
+      if (matched) return String(matched.html_url || `https://github.com/${owner}/${matched.name}`);
+    }
+  } catch {}
+
+  return '';
+}

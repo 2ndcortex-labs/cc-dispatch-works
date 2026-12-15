@@ -509,6 +509,7 @@ export async function provisionRailwayWorker(env, {
   model = '',
   image = '',
   nexusRepoUrl = '',
+  guidebookTemplatesUrl = '',
 }) {
   const railwayToken = cleanToken(env.RAILWAY_API_TOKEN);
   if (!railwayToken) {
@@ -616,6 +617,8 @@ export async function provisionRailwayWorker(env, {
   if (superDocsRepo) variables.SUPER_DOCS_REPO = superDocsRepo;
   const cleanNexusRepoUrl = String(nexusRepoUrl || '').trim();
   if (cleanNexusRepoUrl) variables.NEXUS_GIT_REMOTE = cleanNexusRepoUrl;
+  const cleanGuidebookTemplatesUrl = String(guidebookTemplatesUrl || '').trim();
+  if (cleanGuidebookTemplatesUrl) variables.ROADWORK_GUIDEBOOK_TEMPLATES_URL = cleanGuidebookTemplatesUrl;
 
   const cleanApiKey = String(apiKey || '').trim();
   const cleanModel = String(model || '').trim();

@@ -6895,10 +6895,51 @@ try {
     'Source control: github.com/2ndcortex-labs/nexus-alpha',
   ]);
 
-  // 3. Direct boot-time helper call works cleanly
-  const r3 = syncClaudeAutoModeEnvironment([], { workspaceDir: ws, nexusRepoUrl: '2ndcortex-labs/nexus-alpha' });
+  // 3. Direct boot-time helper call works cleanly + ROADWORK_CONFIG guidebook-templates merge
+  const r3 = syncClaudeAutoModeEnvironment([], {
+    workspaceDir: ws,
+    nexusRepoUrl: 'acme-works/nexus-alpha',
+    guidebookTemplatesUrl: 'https://github.com/acme-works/roadwork-guidebook-templates',
+  });
   assert.equal(r3.updated, true);
-  assert.equal(r3.trustedRepo, '2ndcortex-labs/nexus-alpha');
+  assert.equal(r3.trustedRepo, 'acme-works/nexus-alpha');
+  const s3 = JSON.parse(fs.readFileSync(r3.path, 'utf8'));
+  assert.equal(JSON.parse(s3.env.ROADWORK_CONFIG)['guidebook-templates'], 'https://github.com/acme-works/roadwork-guidebook-templates');
+
+  // Preserve existing ROADWORK_CONFIG keys when merging guidebook-templates
+  s3.env.ROADWORK_CONFIG = JSON.stringify({ 'review-mode': 'file', 'model-heavy': 'opus' });
+  fs.writeFileSync(r3.path, JSON.stringify(s3, null, 2));
+  syncClaudeAutoModeEnvironment([], {
+    workspaceDir: ws,
+    nexusRepoUrl: 'acme-works/nexus-alpha',
+    guidebookTemplatesUrl: 'https://github.com/acme-works/my-roadwork-guidebook-templates',
+  });
+  const s4 = JSON.parse(fs.readFileSync(r3.path, 'utf8'));
+  const rwCfg4 = JSON.parse(s4.env.ROADWORK_CONFIG);
+  assert.equal(rwCfg4['review-mode'], 'file');
+  assert.equal(rwCfg4['model-heavy'], 'opus');
+  assert.equal(rwCfg4['guidebook-templates'], 'https://github.com/acme-works/my-roadwork-guidebook-templates');
+
+  // 4. Dynamic Works GH org discovery for roadwork-guidebook-templates (generic for any org)
+  const { discoverWorksGuidebookTemplatesRepo } = await import('./templates/fleet-dashboard/docs.mjs');
+  const foundExact = await discoverWorksGuidebookTemplatesRepo(
+    { ORG_NAME: 'acme-works', GITHUB_ADMIN_TOKEN: 'tok' },
+    {
+      fetchImpl: async (u) => {
+        if (String(u).endsWith('/repos/acme-works/roadwork-guidebook-templates')) {
+          return new Response(JSON.stringify({ name: 'roadwork-guidebook-templates', html_url: 'https://github.com/acme-works/roadwork-guidebook-templates', archived: false }), { status: 200 });
+        }
+        return new Response('Not found', { status: 404 });
+      },
+    }
+  );
+  assert.equal(foundExact, 'https://github.com/acme-works/roadwork-guidebook-templates');
+
+  const foundNone = await discoverWorksGuidebookTemplatesRepo(
+    { ORG_NAME: 'other-works', GITHUB_ADMIN_TOKEN: 'tok' },
+    { fetchImpl: async () => new Response('Not found', { status: 404 }) }
+  );
+  assert.equal(foundNone, '');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

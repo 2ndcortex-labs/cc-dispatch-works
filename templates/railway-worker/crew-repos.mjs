@@ -301,10 +301,16 @@ export function syncClaudeAutoModeEnvironment(reposList = [], options = {}) {
   }
 
   const trustedRepo = targetFullNames[0] || nexusFullName || '';
+  const rawGuidebookUrl = String(
+    options.guidebookTemplatesUrl !== undefined
+      ? options.guidebookTemplatesUrl
+      : (process.env.ROADWORK_GUIDEBOOK_TEMPLATES_URL || '')
+  ).trim();
+  const guidebookTemplatesUrl = /^https?:\/\/\S+$/i.test(rawGuidebookUrl) ? rawGuidebookUrl : '';
 
   const exists = fs.existsSync(settingsPath);
-  if (!exists && sourceControlRepos.length === 0) {
-    return { updated: false, path: settingsPath, trustedRepo: '', sourceControlRepos: [] };
+  if (!exists && sourceControlRepos.length === 0 && !guidebookTemplatesUrl) {
+    return { updated: false, path: settingsPath, trustedRepo: '', sourceControlRepos: [], guidebookTemplatesUrl: '' };
   }
 
   let cfg = {};
@@ -344,6 +350,18 @@ export function syncClaudeAutoModeEnvironment(reposList = [], options = {}) {
   }
 
   cfg.autoMode = { ...prevAuto, environment: nextEnv };
+  if (guidebookTemplatesUrl) {
+    const prevEnvObj = (cfg.env && typeof cfg.env === 'object' && !Array.isArray(cfg.env)) ? { ...cfg.env } : {};
+    let rwCfg = {};
+    if (typeof prevEnvObj.ROADWORK_CONFIG === 'string' && prevEnvObj.ROADWORK_CONFIG.trim()) {
+      try {
+        const parsedRw = JSON.parse(prevEnvObj.ROADWORK_CONFIG);
+        if (parsedRw && typeof parsedRw === 'object' && !Array.isArray(parsedRw)) rwCfg = parsedRw;
+      } catch {}
+    }
+    rwCfg['guidebook-templates'] = guidebookTemplatesUrl;
+    cfg.env = { ...prevEnvObj, ROADWORK_CONFIG: JSON.stringify(rwCfg) };
+  }
   writeAtomicFile(settingsPath, JSON.stringify(cfg, null, 2) + '\n', 0o644);
 
   return {
@@ -351,6 +369,7 @@ export function syncClaudeAutoModeEnvironment(reposList = [], options = {}) {
     path: settingsPath,
     trustedRepo,
     sourceControlRepos,
+    guidebookTemplatesUrl,
   };
 }
 
@@ -513,11 +532,12 @@ export function syncCrewRepos(payload = {}, options = {}) {
     });
   }
 
-  // 6. Sync Claude Code autoMode.environment (Trusted repo + tight per-crew Source control)
+  // 6. Sync Claude Code autoMode.environment (Trusted repo + tight per-crew Source control) + ROADWORK_CONFIG
   const autoMode = syncClaudeAutoModeEnvironment(nextRepos, {
     ...options,
     workspaceDir,
     nexusRepoUrl: payload.nexusRepoUrl !== undefined ? payload.nexusRepoUrl : options.nexusRepoUrl,
+    guidebookTemplatesUrl: payload.guidebookTemplatesUrl !== undefined ? payload.guidebookTemplatesUrl : options.guidebookTemplatesUrl,
   });
 
   return {
