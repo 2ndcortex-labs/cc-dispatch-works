@@ -130,7 +130,7 @@ Whenever the Operator does not yet have their **GitHub organization/repos** and/
    - **Step 1 — Dedicated GCP Project & Billing:** Create GCP Project `<works>-cc-dispatch` in Google Cloud Console, link a billing account (required by Secret Manager), and enable the **Secret Manager API** (`secretmanager.googleapis.com`).
    - **Step 2 — Isolated Local `gcloud` Profile:** Authenticate `gcloud` and bind a dedicated named configuration for `<works>` so credentials never bleed across Works.
    - **Step 3 — Populate Secret Manager Stores (Key Names Pre-Filled, Values Entered Locally):**
-     - `cc-dispatch-shared`: `SCL_ORG=<works>`, `SCL_GITHUB_ORG=<gh-org>`, `SCL_SUPER_DOCS_REPO=<docs-repo>`, `SCL_CF_DOMAIN=<domain>`, `SCL_CF_ACCESS_CLIENT_ID`, `SCL_CF_ACCESS_CLIENT_SECRET`.
+     - `cc-dispatch-shared`: `SCL_ORG=<works>`, `SCL_GITHUB_ORG=<gh-org>`, `SCL_SUPER_DOCS_REPO=<docs-repo>`, `SCL_CF_DOMAIN=<domain>`, `SCL_RAILWAY_WORKSPACE_ID=<dedicated-railway-workspace-id>` *(1 Railway Workspace = 1 Works)*, `SCL_CF_ACCESS_CLIENT_ID`, `SCL_CF_ACCESS_CLIENT_SECRET`.
      - `cc-dispatch-admin`: `SCL_CF_API_TOKEN`, `SCL_RAILWAY_API_TOKEN`, `SCL_MCP_BASE_SECRET`, `SCL_SUPER_DOCS_RO_TOKEN`, `SCL_SUPER_DOCS_RW_TOKEN`, `SCL_GITHUB_ADMIN_TOKEN`.
      - Per-crew extra Plane A tooling secret key names collected in `BRIEF.md` (entered later via `crew-secrets.sh` or `/tooling-secrets` — zero Plane B prod secrets).
    - **Step 4 — Next Step on Desktop:** Run `/new-works` (or `./scripts/deploy-dispatch.sh`) once GSM is populated, then import the project bundle from this Commissioner session.

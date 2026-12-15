@@ -157,20 +157,37 @@ const PROJECT_USAGE_QUERY = `
   }
 `;
 
-function pickWorkspace(workspaces, env = {}) {
+/**
+ * Enforce 1 Railway Workspace = 1 Works (fail closed on ambiguity or mismatch).
+ * Returns `{ workspace, error }`.
+ */
+export function resolveRailwayWorkspace(workspaces, env = {}) {
   const list = Array.isArray(workspaces) ? workspaces : [];
-  if (!list.length) return null;
+  if (!list.length) {
+    return { workspace: null, error: 'No Railway workspace found for the configured RAILWAY_API_TOKEN.' };
+  }
   const preferredId = String(env.RAILWAY_WORKSPACE_ID || '').trim();
   if (preferredId) {
     const byId = list.find((w) => w.id === preferredId);
-    if (byId) return byId;
+    if (byId) return { workspace: byId, error: '' };
+    return {
+      workspace: null,
+      error: `Configured RAILWAY_WORKSPACE_ID "${preferredId}" was not found on RAILWAY_API_TOKEN (1 Railway Workspace = 1 Works).`,
+    };
   }
-  const org = String(env.ORG_NAME || '').trim().toLowerCase();
+  const org = String(env.ROSTER_NAME || env.ORG_NAME || '').trim().toLowerCase();
   if (org) {
-    const byName = list.find((w) => String(w.name || '').toLowerCase().includes(org));
-    if (byName) return byName;
+    const matches = list.filter((w) => String(w.name || '').toLowerCase().includes(org));
+    if (matches.length === 1) return { workspace: matches[0], error: '' };
   }
-  return list[0];
+  if (list.length === 1) {
+    return { workspace: list[0], error: '' };
+  }
+  const names = list.map((w) => `${w.name || 'unnamed'} (${w.id})`).join(', ');
+  return {
+    workspace: null,
+    error: `Multiple Railway workspaces found (${names}) and none uniquely matched "${org || 'ORG_NAME'}" — set SCL_RAILWAY_WORKSPACE_ID in GSM to enforce 1 Railway Workspace = 1 Works.`,
+  };
 }
 
 const RESERVED_BUS_NAMES = new Set(['cc-dispatch', 'cc-orchestrations']);
@@ -195,9 +212,9 @@ export async function getFleetRailwayUsage(env = {}, { forceFresh = false, nowMs
   }
 
   const wsData = await railwayGraphQL(token, WORKSPACES_QUERY, {}, 8000);
-  const ws = pickWorkspace(wsData?.me?.workspaces, env);
+  const { workspace: ws, error: wsErr } = resolveRailwayWorkspace(wsData?.me?.workspaces, env);
   if (!ws) {
-    return { enabled: true, workspaceId: '', workspaceName: '', fetchedAt: new Date(nowMs).toISOString(), currentUsd: 0, estimatedUsd: 0, bySlug: {} };
+    return { enabled: true, workspaceId: '', workspaceName: '', error: wsErr || '', fetchedAt: new Date(nowMs).toISOString(), currentUsd: 0, estimatedUsd: 0, bySlug: {} };
   }
 
   const projectsBySlug = new Map();
@@ -522,9 +539,9 @@ export async function provisionRailwayWorker(env, {
 
   // 1. Discover workspace & check whether cc-<slug> (or legacy rw-<slug>) already exists
   const wsData = await railwayGraphQL(railwayToken, WORKSPACES_QUERY, {}, 10000);
-  const ws = pickWorkspace(wsData?.me?.workspaces, env);
+  const { workspace: ws, error: wsErr } = resolveRailwayWorkspace(wsData?.me?.workspaces, env);
   if (!ws?.id) {
-    throw new Error('No Railway workspace found for the configured RAILWAY_API_TOKEN.');
+    throw new Error(wsErr || 'No Railway workspace found for the configured RAILWAY_API_TOKEN.');
   }
 
   const allProjects = (ws.projects?.edges || []).map((e) => e?.node).filter(Boolean);

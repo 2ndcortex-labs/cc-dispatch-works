@@ -84,6 +84,7 @@ Present the following clearly to the user (substituting the real `<REPO_ROOT>` p
      | `SCL_SUPER_DOCS_REPO` | *(Recommended)* Private GitHub repo holding this Works' Super-side docs (e.g. `<gh-org>/super-docs`, or `<gh-org>/super-docs-<works>` when multiple Works share one GitHub org; created from `2ndcortex-labs/super-docs-skeleton`). |
      | `SCL_GITHUB_ORG` | *(Optional — Multi-Works per GH Org)* Set when multiple Works share the same GitHub org so `SCL_ORG` stays a unique Works name while `SCL_GITHUB_ORG` names the shared GitHub org. Automatically scopes `super-docs-<works>` and `nexus-<works>-<crew>` to prevent repo name collisions. |
      | `SCL_NEXUS_REPO_PREFIX` | *(Optional)* Override prefix for auto-created private nexus repos (must start with `nexus-`; defaults to `nexus-`, or `nexus-<works>-` when `SCL_GITHUB_ORG` differs from `SCL_ORG`). |
+     | `SCL_RAILWAY_WORKSPACE_ID` | *(Recommended — 1 Railway Workspace = 1 Works)* Pins this Works to its own dedicated Railway Workspace ID so Crew provisioning and spend never bleed into another Works' workspace (required whenever your `SCL_RAILWAY_API_TOKEN` has access to multiple Railway workspaces). |
 
    - **Admin Dispatch Settings** *(needed to deploy Dispatch & spin up new Crews; operate-only teammates can skip)*:
      | Setting | Description |

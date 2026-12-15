@@ -7004,6 +7004,17 @@ try {
     }
   );
   assert.equal(worksSpecificGb, 'https://github.com/acme-org/roadwork-guidebook-templates-works-beta');
+
+  // 6. 1 Railway Workspace = 1 Works fail-closed resolver
+  const { resolveRailwayWorkspace } = await import('./templates/fleet-dashboard/railway.mjs');
+  const twoWs = [{ id: 'ws-a', name: 'works-alpha' }, { id: 'ws-b', name: 'works-beta' }];
+  assert.equal(resolveRailwayWorkspace(twoWs, { RAILWAY_WORKSPACE_ID: 'ws-b' }).workspace?.id, 'ws-b');
+  assert.equal(resolveRailwayWorkspace(twoWs, { RAILWAY_WORKSPACE_ID: 'ws-missing' }).workspace, null);
+  assert.match(resolveRailwayWorkspace(twoWs, { RAILWAY_WORKSPACE_ID: 'ws-missing' }).error, /not found/i);
+  assert.equal(resolveRailwayWorkspace(twoWs, { ORG_NAME: 'works-alpha' }).workspace?.id, 'ws-a');
+  assert.equal(resolveRailwayWorkspace(twoWs, { ORG_NAME: 'unmatched-works' }).workspace, null);
+  assert.match(resolveRailwayWorkspace(twoWs, { ORG_NAME: 'unmatched-works' }).error, /SCL_RAILWAY_WORKSPACE_ID/);
+  assert.equal(resolveRailwayWorkspace([{ id: 'ws-only', name: 'default' }], { ORG_NAME: 'any' }).workspace?.id, 'ws-only');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
