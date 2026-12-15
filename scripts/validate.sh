@@ -4427,11 +4427,13 @@ try {
   globalThis.fetch = origFetch;
 }
 
-// 9. Test StreamableHTTP remote MCP endpoint (/mcp/standup) end-to-end
-const mcpUrl = 'https://cc-dispatch-works.mytunnels.fyi/mcp/standup';
+// 9. Test StreamableHTTP remote Works Project MCP endpoint (/mcp/project primary + /mcp/standup legacy alias) end-to-end
+const mcpUrl = 'https://cc-dispatch-works.mytunnels.fyi/mcp/project';
 const rOpt = await worker.fetch(new Request(mcpUrl, { method: 'OPTIONS' }), env);
 assert.equal(rOpt.status, 204);
 assert.equal(rOpt.headers.get('access-control-allow-origin'), '*');
+const rLegacyAlias = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', { method: 'OPTIONS' }), env);
+assert.equal(rLegacyAlias.status, 204);
 
 const rGetMcp = await worker.fetch(new Request(mcpUrl, { method: 'GET' }), env);
 assert.equal(rGetMcp.status, 405);

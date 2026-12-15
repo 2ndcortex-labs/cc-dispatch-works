@@ -361,11 +361,12 @@ async function checkProjectSlugAvailability(env, rawSlug) {
   return { slug, available: true, reason: '' };
 }
 
-function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', standupToken = '', isRevision = false }) {
+function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', standupToken = '', isRevision = false, requestOrigin = '' }) {
   const domain = cleanDomain(env.CF_DOMAIN) || 'mytunnels.fyi';
-  const importUrl = `https://cc-dispatch-works.${domain}/import`;
-  const mcpUrl = `https://cc-dispatch-works.${domain}/mcp/standup`;
-  const postUrl = standupToken ? `https://cc-dispatch-works.${domain}/api/standup/ingest/${standupToken}` : '';
+  const baseOrigin = String(requestOrigin || '').replace(/\/+$/, '') || `https://cc-dispatch-works.${domain}`;
+  const importUrl = `${baseOrigin}/import`;
+  const mcpUrl = `${baseOrigin}/mcp/project`;
+  const postUrl = standupToken ? `${baseOrigin}/api/standup/ingest/${standupToken}` : '';
   const cleanTitle = String(title || '').trim();
   const cleanNotes = String(notes || '').trim();
 
@@ -3005,7 +3006,7 @@ function renderSuggestionBoxHtml(env) {
             <input id="np-post-url" type="text" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:11.5px" />
             <button type="button" id="np-copy-url-btn" class="subtle">Copy URL</button>
           </div>
-          <div style="font-size:11px;color:var(--muted)">One-time Gemini / Claude / ChatGPT MCP URL: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/standup</code> (No auth — calls require the unique token above). Knowledge file: <a href="/standup-constitution?download=1" style="color:#79c0ff">📜 standup-constitution.md</a></div>
+          <div style="font-size:11px;color:var(--muted)">One-time Gemini / Claude / ChatGPT Works Project MCP URL: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/project</code> (No auth — calls require the unique token above). Knowledge file: <a href="/standup-constitution?download=1" style="color:#79c0ff">📜 standup-constitution.md</a></div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" id="np-gemini-btn" class="primary">🎙️ Copy &amp; Open Gemini</button>
@@ -4740,7 +4741,7 @@ function renderDashboardHtml(env) {
             <input id="dnp-post-url" type="text" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:11.5px" />
             <button type="button" id="dnp-copy-url-btn">Copy URL</button>
           </div>
-          <div style="font-size:11px;color:var(--muted)">One-time Gemini / Claude / ChatGPT MCP URL: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/standup</code> (No auth — calls require the unique token above). Knowledge file: <a href="/standup-constitution?download=1" style="color:#79c0ff">📜 standup-constitution.md</a></div>
+          <div style="font-size:11px;color:var(--muted)">One-time Gemini / Claude / ChatGPT Works Project MCP URL: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/project</code> (No auth — calls require the unique token above). Knowledge file: <a href="/standup-constitution?download=1" style="color:#79c0ff">📜 standup-constitution.md</a></div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" id="dnp-gemini-btn" class="primary">🎙️ Copy &amp; Open Gemini</button>
@@ -4822,7 +4823,7 @@ function renderDashboardHtml(env) {
       <div id="works-help-intro" style="font-size:12.5px;color:#8b949e;line-height:1.45;display:none"></div>
       <ul id="works-help-list" class="help-list">
         <li><span class="help-key">🛣️ + Project</span><span>Instantly create an empty <strong>Road Project</strong> stub so you can assign Supers, Target/Reference Repos, API Keys, and Crews right away.</span></li>
-        <li><span class="help-key">🏛️ + Commissioner</span><span>Launch a voice or text <strong>Commissioner</strong> session (New Project Stand-Up or Ongoing Review) with a long-lived (1-year, revocable anytime) scoped <code>/mcp/standup</code> token to audit/author <code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, reusable Guidebooks, and per-crew docs (with automatic <code>.r1.md</code>/<code>.r2.md</code> revisioning).</span></li>
+        <li><span class="help-key">🏛️ + Commissioner</span><span>Launch a voice or text <strong>Commissioner</strong> session (New Project Stand-Up or Ongoing Review) with a long-lived (1-year, revocable anytime) scoped <code>/mcp/project</code> token to audit/author <code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, reusable Guidebooks, and per-crew docs (with automatic <code>.r1.md</code>/<code>.r2.md</code> revisioning).</span></li>
         <li><span class="help-key">👷 + New Super</span><span>Assign a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> to an existing Road Project. One ephemeral Super session leads all Crews under that Road Project.</span></li>
         <li><span class="help-key">🛠️ + New Crew</span><span>Provision an isolated Railway Crew container (<strong>🚧 Roadwork</strong> or <strong>🔧 Utility</strong>) under an existing Road Project &mdash; both get a private <code>nexus-&lt;slug&gt;</code> repo and launch in <code>/workspace/corhub/nexus</code>.</span></li>
       </ul>
@@ -8714,7 +8715,7 @@ function renderDashboardHtml(env) {
         items: [
           ['This Works & 🔔 Attention', 'Shows the active Works organization and active Road Project count. When items need you (blocked/waiting Crews, open External Waits, Super Suggested Prompts, or Suggestion Box ideas), click the amber <strong>Attention</strong> badge to open the Unified Attention Queue.'],
           ['+ Project', 'Instantly creates an empty <strong>Road Project</strong> stub so you can immediately attach Target/Reference Repos, API Keys, Supers, and Crews.'],
-          ['🏛️ + Commissioner', 'Launches a voice or text <strong>Commissioner</strong> session (New Project Stand-Up or Ongoing Review) with a long-lived (1-year, revocable anytime) scoped <code>/mcp/standup</code> token to audit/author <code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, reusable Guidebooks, and per-crew docs (with automatic <code>.r1.md</code>/<code>.r2.md</code> revisioning).'],
+          ['🏛️ + Commissioner', 'Launches a voice or text <strong>Commissioner</strong> session (New Project Stand-Up or Ongoing Review) with a long-lived (1-year, revocable anytime) scoped <code>/mcp/project</code> token to audit/author <code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, reusable Guidebooks, and per-crew docs (with automatic <code>.r1.md</code>/<code>.r2.md</code> revisioning).'],
           ['👷 + New Super', 'Registers and generates the launch prompt for a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> on an existing Road Project. One ephemeral Super session leads all Crews under that Project.'],
           ['🛠️ + New Crew', 'Provisions an isolated Railway Crew container (<strong>🚧 Roadwork</strong> or <strong>🔧 Utility</strong>) under an existing Road Project, complete with Cloudflare Tunnel, persistent <code>/workspace</code> volume, and private <code>nexus-&lt;slug&gt;</code> repo.'],
         ],
@@ -10434,11 +10435,10 @@ export default {
     }
 
     // Remote StreamableHTTP MCP server for Voice Stand-Up clients (Gemini Connected Apps, Claude, ChatGPT).
-    // Safe behind a path-scoped Cloudflare Access Bypass on /mcp/standup with "No authentication" because
-    // it exposes ONLY the write-only `post_standup_docs` tool, which requires a valid active `su_...`
-    // token in D1 `standup_sessions` and strictly pins writes to `projects/<bound-project>/`.
-    // Works Project MCP endpoint (/mcp/standup and /mcp/project alias)
-    if (url.pathname === '/mcp/standup' || url.pathname === '/mcp/standup/' || url.pathname === '/mcp/project' || url.pathname === '/mcp/project/') {
+    // Safe behind a path-scoped Cloudflare Access Bypass on /mcp/project (and legacy /mcp/standup) with "No authentication" because
+    // every tool call validates a 128-bit random `su_...` token in D1 `standup_sessions` and strictly pins access to `projects/<bound-project>/`.
+    // Works Project MCP endpoint (/mcp/project primary, /mcp/standup legacy alias)
+    if (url.pathname === '/mcp/project' || url.pathname === '/mcp/project/' || url.pathname === '/mcp/standup' || url.pathname === '/mcp/standup/') {
       return handleStandupMcpRequest(request, env);
     }
 
@@ -11544,6 +11544,7 @@ export default {
           notes: finalNotes,
           standupToken: session?.token || '',
           isRevision: allowExisting,
+          requestOrigin: url.origin,
         });
         return jsonResponse({
           ok: true,

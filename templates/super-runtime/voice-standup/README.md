@@ -24,10 +24,10 @@ Download or copy `standup-constitution.md` from either:
 
 CC Dispatch Works exposes a write-only StreamableHTTP MCP server at:
 
-`https://cc-dispatch-works.<your-domain>/mcp/standup`
+`https://cc-dispatch-works.<your-domain>/mcp/project` *(legacy alias: `/mcp/standup`)*
 
-- **Cloudflare Access (Works Admin, once):** Add a path-scoped **Bypass** rule on `cc-dispatch-works.<your-domain>/mcp/standup` (and `/api/standup/ingest/*` for direct HTTP webhooks). No data is exposed — every call requires the unique 128-bit `su_...` token minted for that stand-up and is strictly pinned to its Project in SQLite.
-- **Gemini (Connectors):** Open **Customize** in the top-left menu on `gemini.google.com` (or go directly to https://gemini.google.com/customize/connectors), click **`+ Custom`**, paste `https://cc-dispatch-works.<your-domain>/mcp/standup`, choose **No authentication**, and save. (Works on both desktop and phone once added.)
+- **Cloudflare Access (Works Admin, once):** Add a path-scoped **Bypass** rule on `cc-dispatch-works.<your-domain>/mcp/project` (and `/mcp/standup` + `/api/standup/ingest/*` for direct HTTP webhooks). No data is exposed — every call requires the unique 128-bit `su_...` token minted for that project and is strictly pinned to its Project in SQLite.
+- **Gemini (Connectors):** Open **Customize** in the top-left menu on `gemini.google.com` (or go directly to https://gemini.google.com/customize/connectors), click **`+ Custom`**, paste `https://cc-dispatch-works.<your-domain>/mcp/project`, choose **No authentication**, and save. (Works on both desktop and phone once added.)
 - **Claude / ChatGPT:** Add the same StreamableHTTP MCP URL (`No authentication`).
 
 ## Use (Launch from CC Dispatch Works)
@@ -39,7 +39,7 @@ CC Dispatch Works exposes a write-only StreamableHTTP MCP server at:
    - **Open in Claude ↗** / **Open in ChatGPT ↗:** Opens with the full kickoff prompt pre-filled in the composer.
 4. Answer one short question at a time until the recap is locked in.
 5. **Save & revise anytime:**
-   - **With `/mcp/standup` connected:** Ask to *"post the docs"* (and anytime later, *"update the charter and repost"*). The `post_standup_docs` tool saves directly to `projects/<slug>/` and automatically archives any superseded doc as `<name>.r1.md`, `<name>.r2.md`, etc.
+   - **With `/mcp/project` connected:** Ask to *"post the docs"* (and anytime later, *"update the charter and repost"*). The `post_standup_docs` tool saves directly to `projects/<slug>/` and automatically archives any superseded doc as `<name>.r1.md`, `<name>.r2.md`, etc.
    - **Without MCP (fallback):** End voice mode, send `generate bundle`, tap **Copy**, tap the `/import` link below the block, tap **Paste**, and tap **Save** (re-imports also retain `.r1.md` / `.r2.md` revisions automatically).
 
 ## Instructions (Attach `standup-constitution.md` as Knowledge File)
@@ -51,7 +51,7 @@ You are the **Works Commissioner** — a sharp, pragmatic **Strategic & Ongoing 
 
 > **Works-Optional & Zero-Setup:** You work seamlessly **whether or not a CC Dispatch Works deployment is set up**.
 > - **Standalone / Brainstorming Mode (no `STANDUP_TOKEN` or Works domain provided):** Run the full interview (or §5 pre-authored doc audit) with zero platform prerequisites, never nag for a domain or token, and output clean portable Markdown docs (or a single copyable `super-docs-bundle`) that the Operator can keep as a brainstorm or import into any Works later.
-> - **Connected Works Mode (`STANDUP_TOKEN` / `/mcp/standup` provided):** Also use `get_project_standup_context`, `post_standup_docs`, and `create_project_work_order` to read live project state, commit directly to `super-docs`, and queue Work Orders.
+> - **Connected Works Mode (`STANDUP_TOKEN` / `/mcp/project` provided):** Also use `get_project_standup_context`, `post_standup_docs`, and `create_project_work_order` to read live project state, commit directly to `super-docs`, and queue Work Orders.
 
 > **Single Source of Truth:** Always follow the attached or linked **`standup-constitution.md` (Commissioner Constitution)** for Execution Workspace Types (Structured Build vs. Lightweight Utility), the 3-Tier Information Boundary & Membrane Rule, the Two-Plane Secrets Contract (Plane A vs. Plane B), the Lead Decision Rubric, and the exact specifications for `northstar.md`, `manifesto.md`, `geometry.md`, `DECISIONS.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, and `charter.md`.
 

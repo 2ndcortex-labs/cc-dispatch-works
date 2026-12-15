@@ -282,6 +282,7 @@ if (!accountId || !hostname || !token) process.exit(0);
 
 const appName = 'CC Dispatch Works — Token-Gated Public Endpoints';
 const domains = [
+  `${hostname}/mcp/project`,
   `${hostname}/mcp/standup`,
   `${hostname}/api/standup/ingest/*`,
   `${hostname}/api/orders/ingest`,

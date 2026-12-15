@@ -146,9 +146,10 @@ Once the user confirms the wizard completed:
      "${REPO_ROOT}/scripts/deploy-dispatch.sh" --works "${SCL_ORG}"
      ```
    - **Ensure Path-Scoped Cloudflare Access Bypass for Token-Gated Public Endpoints:**
-     `deploy-dispatch.sh` automatically creates/updates the `CC Dispatch Works — Token-Gated Public Endpoints` Access app if `SCL_CF_API_TOKEN` includes `Access: Apps and Policies: Edit`. If `deploy-dispatch.sh` logs that `SCL_CF_API_TOKEN` lacks Access scope (normal when scoped strictly to Tunnels + DNS), **immediately create/update it yourself via the Cloudflare MCP (`cloudflare_cloudflare:execute`)** against `<SCL_CF_ACCOUNT_ID>` so Gemini Connected Apps (`/mcp/standup`), per-stand-up doc webhooks (`/api/standup/ingest/*`), public Bearer webhooks (`/api/orders/ingest`, `/api/ideas/ingest`), and the org-wide Roadwork Guidebook Templates store (`/api/guidebook-templates`, `/api/guidebook-templates/*`) work out of the box while keeping `*.<SCL_CF_DOMAIN>` locked behind Cloudflare Access:
+     `deploy-dispatch.sh` automatically creates/updates the `CC Dispatch Works — Token-Gated Public Endpoints` Access app if `SCL_CF_API_TOKEN` includes `Access: Apps and Policies: Edit`. If `deploy-dispatch.sh` logs that `SCL_CF_API_TOKEN` lacks Access scope (normal when scoped strictly to Tunnels + DNS), **immediately create/update it yourself via the Cloudflare MCP (`cloudflare_cloudflare:execute`)** against `<SCL_CF_ACCOUNT_ID>` so Gemini Connected Apps (`/mcp/project` + legacy `/mcp/standup`), per-stand-up doc webhooks (`/api/standup/ingest/*`), public Bearer webhooks (`/api/orders/ingest`, `/api/ideas/ingest`), and the org-wide Roadwork Guidebook Templates store (`/api/guidebook-templates`, `/api/guidebook-templates/*`) work out of the box while keeping `*.<SCL_CF_DOMAIN>` locked behind Cloudflare Access:
      - App name: `CC Dispatch Works — Token-Gated Public Endpoints` (`type: "self_hosted"`, `app_launcher_visible: false`)
      - `self_hosted_domains`:
+       - `cc-dispatch-works.<SCL_CF_DOMAIN>/mcp/project`
        - `cc-dispatch-works.<SCL_CF_DOMAIN>/mcp/standup`
        - `cc-dispatch-works.<SCL_CF_DOMAIN>/api/standup/ingest/*`
        - `cc-dispatch-works.<SCL_CF_DOMAIN>/api/orders/ingest`
@@ -158,7 +159,7 @@ Once the user confirms the wizard completed:
      - Policy: `name: "Bypass (App-Enforced Token Auth)"`, `decision: "bypass"`, `precedence: 1`, `include: [{ everyone: {} }]`
    - Give the Operator their Works' Voice Stand-Up details so they can stand up Projects & Crews by voice from phone or desktop:
      - **Dashboard Launch Point:** `https://cc-dispatch-works.<SCL_CF_DOMAIN>` (**`+ New Project`** or **Suggestion Box → `＋ New Project…`**)
-     - **One-Time Remote MCP URL (Gemini: `https://gemini.google.com/customize/connectors` → `+ Custom`, Claude, or ChatGPT — `No authentication`):** `https://cc-dispatch-works.<SCL_CF_DOMAIN>/mcp/standup`
+     - **One-Time Remote Works Project MCP URL (Gemini: `https://gemini.google.com/customize/connectors` → `+ Custom`, Claude, or ChatGPT — `No authentication`):** `https://cc-dispatch-works.<SCL_CF_DOMAIN>/mcp/project`
      - **Voice Stand-Up README:** https://github.com/2ndcortex-labs/cc-super/tree/main/voice-standup
      *(When `SCL_SUPER_DOCS_RW_TOKEN` is configured, posting via MCP or `/import` commits straight to `<works>/super-docs` with automatic `.r1.md`/`.r2.md` revision archiving; otherwise it stages in D1 for `./scripts/super-docs.sh pull-staged`.)*
 5. Offer to transition straight into **`.agents/skills/cc-dispatch/SKILL.md`** for `<works>` (e.g., **Provision a New Crew** or **Works Crew Discovery & Billing**).

@@ -120,7 +120,7 @@ cat << 'README_EOF' > "${TARGET_DIR}/README.md"
 Public, Works-optional **Works Project Commissioner Constitution**, **Works Project Commissioner** voice/text interviewer skill, and **Guidebook Authoring Skill** for brainstorming, commissioning new Projects end-to-end, authoring reusable guidebooks, and running ongoing Project reviews in Gemini, Claude, ChatGPT, or any local agent (with optional lightweight Works-setup facilitation handouts when a Works isn't set up yet).
 
 - **[constitution.md](./constitution.md)** — Single source of truth for the complete end-to-end Project commissioning lifecycle (Stages 0–6 & ongoing reviews), execution workspace types, the 3-tier information boundary & membrane rule, the Two-Plane Secrets Contract (Plane A vs. Plane B), the Lead Decision Rubric, and all Project document specifications (`northstar.md`, `manifesto.md`, `geometry.md`, Guidebook Templates, `DECISIONS.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, `charter.md`).
-- **[SKILL.md](./SKILL.md)** — Phone-first Voice & Text **Works Project Commissioner** instructions (works standalone for Project brainstorming with zero setup, or connected to any CC Dispatch Works via `/mcp/standup`, plus pre-filled desktop handouts if a Works needs to be stood up first).
+- **[SKILL.md](./SKILL.md)** — Phone-first Voice & Text **Works Project Commissioner** instructions (works standalone for Project brainstorming with zero setup, or connected to any CC Dispatch Works via `/mcp/project`, plus pre-filled desktop handouts if a Works needs to be stood up first).
 - **[GUIDEBOOK_SKILL.md](./GUIDEBOOK_SKILL.md)** — Generic, brand-free **Guidebook Template Author & Curator** skill for creating and evolving reusable technical/operational guidance assets (`<slug>.md`) that shape the end results produced by planning and build agents.
 
 ## Quick Start (True Single Source of Truth — Gemini, Claude, ChatGPT)
@@ -132,7 +132,7 @@ Add this StreamableHTTP MCP server (**Name:** `Works Project Commissioner Specs`
 
 It streams `SKILL.md`, `constitution.md`, and `GUIDEBOOK_SKILL.md` live from this repository (5-minute edge cache) via the `get_commissioner_spec` tool — so your Skill never goes stale and never triggers remote-URL security flags.
 
-*(Optional — Connected Works Mode: once your Works is deployed, also add your **Works Project MCP** at `https://cc-dispatch-works.<your-domain>/mcp/standup` — alias `/mcp/project` — with StreamableHTTP & No authentication. Security is enforced per-call by the long-lived scoped project session identifier minted from the Works Dashboard.)*
+*(Optional — Connected Works Mode: once your Works is deployed, also add your **Works Project MCP** at `https://<works-host>/mcp/project` — e.g. `https://cc-dispatch-works.<your-domain>/mcp/project`; legacy alias `/mcp/standup` — with StreamableHTTP & No authentication. Security is enforced per-call by the long-lived 1-year scoped project session identifier minted via **`🏛️ + Commissioner`** / **`🏛️ Commissioner`** on the Works Dashboard and pasted into chat.)*
 
 ### 2. Create the `Works Project Commissioner` Skill (Scanner-Safe, Zero URLs)
 - **Title:** `Works Project Commissioner` *(invoked as `/works-project-commissioner`)*

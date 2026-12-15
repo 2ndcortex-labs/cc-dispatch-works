@@ -48,7 +48,7 @@ Once the GCP Project ID is ready:
      ./scripts/deploy-dispatch.sh --works <works> --multi-works
      ```
 3. Confirm the Cloudflare Access path-scoped Bypass app includes:
-   - `/mcp/standup`, `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates`, `/api/guidebook-templates/*`, and `/api/llm/*`.
+   - `/mcp/project` (plus legacy `/mcp/standup`), `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates`, `/api/guidebook-templates/*`, and `/api/llm/*`.
 4. Confirm the live Dashboard opens at `https://<subdomain>.<SCL_CF_DOMAIN>`, then offer to:
    - Configure Project-wide API Provider Keys (`🔑 API Keys`) and Target GitHub Org (`+ Target → ⚙️ Change Target Org`), or
    - Provision the first Road Project & Crew (`/cc-dispatch-bootstrap`).
