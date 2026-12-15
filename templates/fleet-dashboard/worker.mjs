@@ -4478,6 +4478,7 @@ function renderDashboardHtml(env) {
         <span id="heartbeat-pill" class="pill"><span class="dot green pulse"></span>Live</span>
         <button id="pause-refresh-btn" type="button" style="padding:3px 10px;font-size:11.5px;border-radius:999px" data-tip="Pause or resume automatic dashboard refresh polling.">⏸ Pause Refresh</button>
         <button id="refresh-btn" type="button" style="padding:3px 10px;font-size:11.5px;border-radius:999px">🔄 Refresh Now</button>
+        <button id="live-bar-help-btn" type="button" class="help-circle" data-open-group-help="live-bar" data-tip="Help: Live polling cadence, Pause Refresh, and Refresh Now." aria-label="Live Refresh Controls Help">?</button>
       </div>
     </div>
     <div class="top-info-row sub">
@@ -4486,9 +4487,9 @@ function renderDashboardHtml(env) {
       <span id="fleet-railway-pill" class="pill" style="display:none"></span>
       <span id="fleet-turns-pill" class="pill" style="display:none"></span>
       <span id="fleet-orders-pill" class="pill" style="display:none"></span>
-      <button id="guidebooks-pill-btn" type="button" class="pill" style="cursor:pointer;display:none" title="Works-wide Roadwork Guidebook Templates (super-docs/guidebooks/)">📚 Guidebooks (0)</button>
+      <button id="guidebooks-pill-btn" type="button" class="pill" style="cursor:pointer;display:none" title="Works-wide reusable Guidebook Templates (super-docs/guidebooks/ &amp; org guidebook-templates repo)">📚 Guidebooks (0)</button>
       <a id="shared-playbook-link" href="#" target="_blank" rel="noopener noreferrer" class="pill doc-md-link" data-doc-preview="1" data-doc-shared="PLAYBOOK.md" style="display:none;text-decoration:none;color:#9ecbff" data-tip="Works-wide Shared Super Playbook (shared/PLAYBOOK.md) — click to preview (Cmd/Ctrl-click for GitHub)">📖 Playbook</a>
-      <button id="top-info-help-btn" type="button" class="help-circle" style="margin-left:auto" data-tip="CC Dispatch Works guide — Works, Projects, Supers, Crews, Playbook, and Guidebooks." aria-label="Works Guide Help">?</button>
+      <button id="top-info-help-btn" type="button" class="help-circle" data-open-group-help="works-info" style="margin-left:auto" data-tip="Help: Works telemetry bar — Domain, Crew summary, Railway spend, Turns, Orders, Guidebooks, and Shared Playbook." aria-label="Works Info Bar Help">?</button>
     </div>
     <header>
       <div class="title-row">
@@ -4502,7 +4503,7 @@ function renderDashboardHtml(env) {
           <button id="open-new-project-btn" type="button" data-tip="Launch Commissioner (New Project Stand-Up or Ongoing Review), or manage active 7-day Commissioner tokens.">🏛️ + Commissioner</button>
           <button id="open-new-super-btn" type="button" data-tip="Assign a Superintendent (Super) to an existing Road Project.">👷 + New Super</button>
           <button id="open-new-worker-btn" type="button" data-tip="Provision an isolated Crew under an existing Road Project (Cloudflare Tunnel + Railway container + /workspace volume).">🛠️ + New Crew</button>
-          <button id="open-works-help-btn" type="button" class="help-circle" data-tip="CC Dispatch Works guide — how Road Projects, Supers, Crews, Suggestion, and Stand-Up fit together." aria-label="CC Dispatch Works Help">?</button>
+          <button id="open-works-help-btn" type="button" class="help-circle" data-open-group-help="works-create" data-tip="Help: Creating Projects, launching Commissioner, assigning Supers, and provisioning Crews." aria-label="Create &amp; Provision Actions Help">?</button>
         </div>
       </div>
       <div class="controls">
@@ -4511,6 +4512,7 @@ function renderDashboardHtml(env) {
         <button id="open-new-order-btn" type="button">📝 + New Order</button>
         <button id="open-orderbook-btn" type="button">📋 Orderbook &amp; Progress</button>
         <button id="alerts-toggle-btn" class="alert-btn" type="button" title="Desktop notifications & subtle chime for Operator Feedback or Stale Orders">🔕 Alerts</button>
+        <button id="dispatch-tools-help-btn" type="button" class="help-circle" data-open-group-help="dispatch-tools" style="margin-left:auto" data-tip="Help: Suggestion Box, Hippocampus, Work Orders, Orderbook &amp; Progress, and Desktop Alerts." aria-label="Dispatch Tools Bar Help">?</button>
       </div>
     </header>
 
@@ -4713,27 +4715,25 @@ function renderDashboardHtml(env) {
     </div>
   </div>
 
-  <!-- CC Dispatch Works Help Guide Modal -->
+  <!-- Contextual Pill-Group Help Modal -->
   <div id="works-help-modal" class="modal-backdrop">
     <div class="modal">
       <div class="modal-head">
-        <h2>❓ CC Dispatch Works Guide</h2>
+        <h2 id="works-help-title">❓ CC Dispatch Works Guide</h2>
         <button type="button" data-close-modal="works-help-modal">✕</button>
       </div>
-      <ul class="help-list">
-        <li><span class="help-key">🛣️ Road Projects</span><span>Every Super and Crew belongs to a <strong>Road Project</strong>. The Dashboard groups Crews under their parent Road Project alongside Project-level <code>super-docs</code>, assigned Supers, Project Repos, and Project API Keys.</span></li>
-        <li><span class="help-key">1. 📋 + Project Brief</span><span>Create a new Road Project Brief and launch a voice or typed Stand-Up interview (Gemini, Claude, or ChatGPT) to author <code>northstar.md</code>, <code>manifesto.md</code>, and <code>geometry.md</code>, revise an existing Road Project, or manage active Stand-Up MCP/POST links (with automatic <code>.r1.md</code>/<code>.r2.md</code> revisioning).</span></li>
-        <li><span class="help-key">2. 👷 + New Super</span><span>Assign a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> to an existing Road Project (create the Project Brief first). One Super session (running in your dedicated <code>cc-super</code> workspace) leads all Crews under that Road Project.</span></li>
-        <li><span class="help-key">3. 🛠️ + New Crew</span><span>Provision an isolated Railway Crew container (<strong>🚧 Roadwork</strong> or <strong>🔧 Utility</strong>) strictly under an existing Road Project &mdash; both get a private <code>nexus-&lt;slug&gt;</code> repo and launch in <code>/workspace/corhub/nexus</code>.</span></li>
-        <li><span class="help-key">📦 Project Repos</span><span>Each Road Project has a dedicated Repos bar with a project-level <strong>GH</strong> pill, separate <strong>Target (R/W)</strong> (showing which Crews hold seats) and <strong>Reference (RO)</strong> groups, and a 2-org GitHub model (Works <strong>Ops Org</strong> for <code>super-docs</code>/<code>nexus-*</code> vs optional separate Project <strong>Target Org</strong>).</span></li>
-        <li><span class="help-key">🔑 API Keys (Broker)</span><span>Store project-wide encrypted Anthropic-compatible API keys (Anthropic, OpenRouter, CheaperInference, OpenScale, or custom) and map <strong>3-tier Chief routing</strong> (<code>opus</code> / <code>sonnet</code> / <code>haiku</code>). Crews in Broker mode never receive raw upstream API keys.</span></li>
-        <li><span class="help-key">💡 Suggestion Box</span><span>Quick-capture inbox (<code>/suggestion-box</code> + Bearer-authenticated <code>/api/ideas/ingest</code> webhook) to route ideas to any Crew&rsquo;s Orderbook or launch a new <strong>Project Brief</strong>.</span></li>
+      <div id="works-help-intro" style="font-size:12.5px;color:#8b949e;line-height:1.45;display:none"></div>
+      <ul id="works-help-list" class="help-list">
+        <li><span class="help-key">🛣️ + Project</span><span>Instantly create an empty <strong>Road Project</strong> stub so you can assign Supers, Target/Reference Repos, API Keys, and Crews right away.</span></li>
+        <li><span class="help-key">🏛️ + Commissioner</span><span>Launch a voice or text <strong>Commissioner</strong> session (New Project Stand-Up or Ongoing Review) with a 7-day scoped <code>/mcp/standup</code> token to audit/author <code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, reusable Guidebooks, and per-crew docs (with automatic <code>.r1.md</code>/<code>.r2.md</code> revisioning).</span></li>
+        <li><span class="help-key">👷 + New Super</span><span>Assign a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> to an existing Road Project. One ephemeral Super session leads all Crews under that Road Project.</span></li>
+        <li><span class="help-key">🛠️ + New Crew</span><span>Provision an isolated Railway Crew container (<strong>🚧 Roadwork</strong> or <strong>🔧 Utility</strong>) under an existing Road Project &mdash; both get a private <code>nexus-&lt;slug&gt;</code> repo and launch in <code>/workspace/corhub/nexus</code>.</span></li>
       </ul>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px;border-top:1px solid #21262d">
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div id="works-help-footer-links" style="display:flex;gap:8px;flex-wrap:wrap">
           <a href="/suggestion-box" class="btn" style="font-size:12px">💡 Suggestion Box</a>
           <a href="/import" class="btn" style="font-size:12px">📥 Stand-Up Import</a>
-          ${superRuntimeRepoUrl ? `<a href="${escapeHtml(superRuntimeRepoUrl)}/tree/main/voice-standup" target="_blank" rel="noopener noreferrer" class="btn" style="font-size:12px">🎙️ Voice Stand-Up Docs ↗</a>` : ''}
+          ${superRuntimeRepoUrl ? `<a href="${escapeHtml(superRuntimeRepoUrl)}/tree/main/voice-standup" target="_blank" rel="noopener noreferrer" class="btn" style="font-size:12px">🎙️ Commissioner Docs ↗</a>` : ''}
         </div>
         <button type="button" data-close-modal="works-help-modal">Close</button>
       </div>
@@ -5351,7 +5351,7 @@ function renderDashboardHtml(env) {
         <pre id="card-help-prompt" class="help-prompt-pre"></pre>
       </div>
       <ul class="help-list">
-        <li><span class="help-key">Top Billing Banner</span><span>Top-left <strong>SUB</strong> vs <strong>API</strong> pill (click to open <strong>💳 Billing</strong>). Shows Subscription account + <code>5h</code>/<code>7d</code> quota bars when on Sub, or API provider + mapped <code>opus</code>/<code>sonnet</code>/<code>haiku</code> models when on API/Broker.</span></li>
+        <li><span class="help-key">Top Billing Banner</span><span>Top-left <strong>SUB</strong> vs <strong>API</strong> pill (click to open <strong>💳 Billing</strong>). Shows Subscription account + <code>5h</code>/<code>7d</code> quota bars (with monotonic 20&ndash;120s Works-wide Sub send-slot spacing) when on Sub, or API provider + mapped <code>opus</code>/<code>sonnet</code>/<code>haiku</code> models when on API/Broker.</span></li>
         <li><span class="help-key">Status</span><span><strong>Super status</strong> (click <strong>✋ Operator Control</strong> to hand control back to the Super), <strong>Chat Mode</strong> (Chat / Advised / Auto), <strong>Crew Type</strong> (Roadwork / Utility), live <strong>State</strong> (Shell Idle / Get On Road / Working / Idle), Claude <strong>CC Mode</strong>, and live Railway cost.</span></li>
         <li><span class="help-key">Conversation</span><span>Side-by-side <strong>Super</strong> vs <strong>Claude Code</strong> liveness, context window fill &amp; turns (use <code>/autocompact 400k</code> in Terminal for ongoing token efficiency), and recent back-and-forth ticker.</span></li>
         <li><span class="help-key">Work</span><span>Click <strong>+ Work</strong> to queue a Dispatch work item for this crew; the box beside it displays up to 5 active/queued work items (click to open the full Orderbook).</span></li>
@@ -5659,7 +5659,7 @@ function renderDashboardHtml(env) {
 
         cells.push(
           '<div class="plan-cell">' +
-            '<div class="plan-head"><span title="' + esc(acct.email || acct.label || '') + '">' + esc(acctTitle) + '</span><span class="badge ' + pm.cls + '">' + pm.label + '</span></div>' +
+            '<div class="plan-head"><span title="' + esc(acct.email || acct.label || '') + '">' + esc(acctTitle) + '</span><span style="display:inline-flex;align-items:center;gap:6px"><span class="badge ' + pm.cls + '">' + pm.label + '</span><button type="button" class="help-circle" style="width:18px;height:18px;font-size:10px" data-open-group-help="plan-bar" data-tip="Help: Subscription quota windows, pacing modes, priority rationing, and monotonic Sub send-slot spacing." aria-label="Subscription Quota Help">?</button></span></div>' +
             bars.join('') +
             '<div class="plan-sub"><span>' + esc(paceStr) + '</span><span>' + esc(crewsLabel) + '</span></div>' +
           '</div>'
@@ -6648,6 +6648,7 @@ function renderDashboardHtml(env) {
               + '</span>'
               + refRepoPillsHtml
             + '</div>'
+            + '<button type="button" class="help-circle" style="margin-left:auto" data-open-group-help="project-repos" data-help-project="' + esc(rp.slug) + '" data-tip="Help: 2-org GitHub model, Target (R/W) vs Reference (RO) repos, and encrypted FGT Vault on ' + esc(rp.slug) + '." aria-label="Project Repos Help for ' + esc(rp.slug) + '">?</button>'
           + '</div>';
         const docsChips = rpDocs.map((d) => {
           const docLabel = String(d.label || d.relPath || '').replace(new RegExp('\\.md$', 'i'), '');
@@ -6689,6 +6690,7 @@ function renderDashboardHtml(env) {
                 + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Chats" data-tip="Open live chats for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Chats</a>'
                 + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
                 + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Launch Commissioner Review — reads live progress, work orders, ideas &amp; current docs, and posts updates or queues Work Orders (7-day scoped token).">🏛️ Commissioner</button>'
+                + '<button type="button" class="help-circle" data-open-group-help="project-header" data-help-project="' + esc(rp.slug) + '" data-tip="Help: Road Project controls, Project Docs, Supers, Crews, API Keys, Chats, and Commissioner Review." aria-label="Road Project Controls Help for ' + esc(rp.slug) + '">?</button>'
               + '</div>'
             + '</div>'
             + rpReposAreaHtml
@@ -8575,12 +8577,129 @@ function renderDashboardHtml(env) {
         } catch {}
       });
     }
-    const topInfoHelpBtn = document.getElementById('top-info-help-btn');
-    if (topInfoHelpBtn && worksHelpModal) {
-      topInfoHelpBtn.addEventListener('click', () => worksHelpModal.classList.add('open'));
+    const worksHelpTitle = document.getElementById('works-help-title');
+    const worksHelpIntro = document.getElementById('works-help-intro');
+    const worksHelpList = document.getElementById('works-help-list');
+    const worksHelpFooterLinks = document.getElementById('works-help-footer-links');
+
+    const GROUP_HELP_CONTENT = {
+      'live-bar': {
+        title: '🔄 Live Polling & Refresh Controls',
+        intro: 'Controls how often the Dashboard polls your Works fleet and worker tunnels for fresh telemetry.',
+        items: [
+          ['🟢 Live (5s / 15s)', 'Adaptive AJAX heartbeat. Automatically polls every <strong>5 seconds</strong> while any Crew is actively working or needs Operator attention, and relaxes to <strong>15 seconds</strong> when the fleet is calm.'],
+          ['⏸ Pause Refresh', 'Temporarily halts background polling (turning the pill amber) so you can inspect cards or copy text without layout shifts. Click <strong>▶ Resume Refresh</strong> anytime.'],
+          ['🔄 Refresh Now', 'Triggers an immediate live fleet probe (<code>/api/fleet?refresh=1</code>), bypassing short-lived caches to fetch current tunnel, Railway spend, and orderbook state.'],
+        ],
+        showFooterLinks: false,
+      },
+      'works-info': {
+        title: '🏗️ Works Telemetry & Shared Standards Bar',
+        intro: 'High-level health, spend, and Works-wide shared documentation for this CC Dispatch Works instance.',
+        items: [
+          ['Domain', 'The Cloudflare domain configured for this Works (e.g. worker tunnels at <code>&lt;slug&gt;.&lt;domain&gt;</code> and previews at <code>&lt;slug&gt;-preview.&lt;domain&gt;</code>).'],
+          ['Crews Online / Working', 'Live count of online, working, and idle Crews across all Road Projects in this Works.'],
+          ['🚂 Railway Spend', 'Aggregated live Railway compute spend (current billing period + estimated monthly run rate) across all provisioned Crew containers.'],
+          ['Turns & Orders', 'Rolling fleet turn activity and open Dispatch Work Order counts across the Works.'],
+          ['📚 Guidebooks', 'Works-wide reusable <strong>Guidebook Templates</strong> (<code>super-docs/guidebooks/</code> plus any auto-discovered <code>roadwork-guidebook-templates</code> repo in the Works GitHub org) that guide planning and build agents across projects.'],
+          ['📖 Playbook', 'The Works-wide <strong>Shared Super Playbook</strong> (<code>shared/PLAYBOOK.md</code>) defining default Superintendent governance, safety invariants, and the 6-step Decision Rubric. Click to preview (Cmd/Ctrl-click for GitHub).'],
+        ],
+        showFooterLinks: false,
+      },
+      'works-create': {
+        title: '🛣️ Projects, Commissioner, Supers & Crews',
+        intro: 'Top-level creation and attention controls for this Works.',
+        items: [
+          ['This Works & 🔔 Attention', 'Shows the active Works organization and active Road Project count. When items need you (blocked/waiting Crews, open External Waits, Super Suggested Prompts, or Suggestion Box ideas), click the amber <strong>Attention</strong> badge to open the Unified Attention Queue.'],
+          ['+ Project', 'Instantly creates an empty <strong>Road Project</strong> stub so you can immediately attach Target/Reference Repos, API Keys, Supers, and Crews.'],
+          ['🏛️ + Commissioner', 'Launches a voice or text <strong>Commissioner</strong> session (New Project Stand-Up or Ongoing Review) with a 7-day scoped <code>/mcp/standup</code> token to audit/author <code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, reusable Guidebooks, and per-crew docs (with automatic <code>.r1.md</code>/<code>.r2.md</code> revisioning).'],
+          ['👷 + New Super', 'Registers and generates the launch prompt for a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> on an existing Road Project. One ephemeral Super session leads all Crews under that Project.'],
+          ['🛠️ + New Crew', 'Provisions an isolated Railway Crew container (<strong>🚧 Roadwork</strong> or <strong>🔧 Utility</strong>) under an existing Road Project, complete with Cloudflare Tunnel, persistent <code>/workspace</code> volume, and private <code>nexus-&lt;slug&gt;</code> repo.'],
+        ],
+        showFooterLinks: true,
+      },
+      'dispatch-tools': {
+        title: '📋 Dispatch Tools, Inbox & Alerts',
+        intro: 'Cross-project work routing, idea triage, and browser notification controls.',
+        items: [
+          ['💡 Suggestion Box', 'Quick-capture inbox (<code>/suggestion-box</code> + Bearer-authenticated <code>/api/ideas/ingest</code> webhook) to review incoming ideas and route them directly into a Crew&rsquo;s Orderbook or a new Commissioner Project Brief.'],
+          ['🧠 Hippocampus', 'Shown when a standalone <strong>Hippocampus</strong> hub is connected &mdash; opens the shared hub for cross-project Work Orders, Ideas, Context, and News.'],
+          ['📝 + New Order', 'Queue a new Dispatch Work Order (Priority <code>P0</code>&ndash;<code>P3</code>) directly onto any Crew&rsquo;s Orderbook.'],
+          ['📋 Orderbook & Progress', 'Opens the full D1 Orderbook (queued, claimed, blocked, completed orders) alongside the 60-day Progress Feed across all Crews.'],
+          ['🔕 / 🔔 Alerts', 'Toggles browser Desktop Notifications and a subtle audio chime whenever a Crew requests Operator Feedback or a Work Order goes stale.'],
+        ],
+        showFooterLinks: true,
+      },
+      'project-header': {
+        title: '🛣️ Road Project Controls & Project Docs',
+        intro: 'Project-level leadership, documentation, API broker keys, live chat monitoring, and Commissioner reviews.',
+        items: [
+          ['📄 Project Docs', 'Project-tier <code>super-docs</code> (<code>northstar</code>, <code>manifesto</code>, <code>geometry</code>, and cross-plane <code>DECISIONS</code>). Click any chip to preview in-app (Cmd/Ctrl-click for GitHub). Super-only operational docs (<code>BRIEF</code>, <code>PLAYBOOK_local</code>, <code>HANDOFF</code>) live inside <strong>👷 Supers</strong>; each Crew card shows only its own <strong>📜 crew charter</strong>.'],
+          ['👷 Supers / + Super', 'Click the count pill to view assigned Supers and open Super-only operational docs (<code>BRIEF</code>, <code>PLAYBOOK_local</code>, <code>HANDOFF</code>, local <code>DECISIONS</code>). Click <strong>+ Super</strong> to assign a new Superintendent to this Project.'],
+          ['🛠️ Crews / + Crew', 'Shows how many Crews belong to this Road Project; click <strong>+ Crew</strong> to provision a new Roadwork or Utility Crew directly under it.'],
+          ['🔑 API Keys', 'Manage project-wide encrypted Anthropic-compatible API keys (Anthropic, OpenRouter, CheaperInference, OpenScale, or custom) and configure <strong>3-tier Chief routing</strong> (<code>opus</code> / <code>sonnet</code> / <code>haiku</code>). Crews in Broker mode never hold raw upstream keys.'],
+          ['💬 Chats', 'Opens a live multi-crew monitor modal showing every Crew&rsquo;s chat under this Road Project side-by-side without leaving the Dashboard.'],
+          ['⚙️ Edit', 'Update the Road Project&rsquo;s display name, short brief, lifecycle status, or archive the project.'],
+          ['🏛️ Commissioner', 'Starts a Commissioner Review for this Project (mints a 7-day scoped token so the Commissioner reads live progress, open waits, ideas, existing org Guidebook templates, and current docs, and can post revisions or queue Work Orders).'],
+        ],
+        showFooterLinks: false,
+      },
+      'project-repos': {
+        title: '📦 Project Repositories & 2-Org GitHub Model',
+        intro: 'Controls which GitHub repositories this Road Project&rsquo;s Crews can write to or read from, backed by an AES-256-GCM encrypted token vault.',
+        items: [
+          ['GH Org Badge (2-Org Model)', 'Shows this Project&rsquo;s GitHub Target Org (click to configure). Your Works <strong>Ops Org</strong> holds operational repos (<code>super-docs</code>, <code>nexus-*</code>), while each Project can optionally target a separate <strong>Target Org</strong> for versioned work product.'],
+          ['🛠️ Target (R/W) Repos', 'A.k.a. Claude&rsquo;s <strong>Trusted repo</strong> &mdash; the read/write repository(ies) where versioned work product is committed and pushed (required before build work starts). Assigned seats auto-clone into <code>/workspace/&lt;repo&gt;</code> and sync into user-level <code>~/.claude/settings.json</code> (<code>CLAUDE_CONFIG_DIR/settings.json</code>) <code>autoMode.environment</code>.'],
+          ['📖 Reference (RO) Repos', 'Read-only repositories consulted for context only. Auto-cloned with a local read-only <code>pushurl</code> guard and strictly excluded from Claude&rsquo;s <code>Source control:</code> list.'],
+          ['🔐 Encrypted FGT Vault', 'Fine-Grained GitHub Tokens are encrypted at rest (AES-256-GCM) in Dispatch, pushed only to seated Crews via URL-scoped git credential helpers, and automatically revoked if a Crew seat is removed.'],
+        ],
+        showFooterLinks: false,
+      },
+      'plan-bar': {
+        title: '📊 Subscription Quota, Rationing & Send-Slot Spacing',
+        intro: 'Live Claude Subscription quota tracking and Terms-of-Service safety controls across Subscription-billed Crews.',
+        items: [
+          ['5h / 7d / 7d Fable Bars', 'Real-time plan utilization reported by Claude Code&rsquo;s official <code>statusLine</code> collector, grouped by Subscription account. (<code>7d Fable</code> appears only when reported by the account.)'],
+          ['Pacing Modes', '<strong>✓ On Pace</strong> (normal), <strong>🚀 Reset Sprint</strong> (surplus near window reset), <strong>🛡️ Conserve</strong> (approaching cap &mdash; lower-priority crews yield), and <strong>⛔ Hard Cap</strong> (pause non-critical Sub work).'],
+          ['Priority Rationing (P0–P3)', 'Each Crew&rsquo;s priority pill governs who keeps running first when Subscription quota tightens.'],
+          ['🎟️ Monotonic Sub Send-Slots', 'All Subscription-billed Crews across the Works coordinate through a monotonic ticket server (20&ndash;120s spacing) so multiple Sub Crews never send prompts simultaneously. Use <strong>Metered API / Broker</strong> for unattended or parallel workloads.'],
+        ],
+        showFooterLinks: false,
+      },
+    };
+
+    function openGroupHelpModal(topicKey, projectSlug = '') {
+      if (!worksHelpModal) return;
+      const spec = GROUP_HELP_CONTENT[topicKey] || GROUP_HELP_CONTENT['works-create'];
+      if (worksHelpTitle) {
+        worksHelpTitle.textContent = projectSlug ? (spec.title + ' — ' + projectSlug) : spec.title;
+      }
+      if (worksHelpIntro) {
+        if (spec.intro) {
+          worksHelpIntro.textContent = spec.intro;
+          worksHelpIntro.style.display = 'block';
+        } else {
+          worksHelpIntro.style.display = 'none';
+        }
+      }
+      if (worksHelpList) {
+        worksHelpList.innerHTML = spec.items.map(([k, desc]) =>
+          '<li><span class="help-key">' + esc(k) + '</span><span>' + desc + '</span></li>'
+        ).join('');
+      }
+      if (worksHelpFooterLinks) {
+        worksHelpFooterLinks.style.display = spec.showFooterLinks ? 'flex' : 'none';
+      }
+      worksHelpModal.classList.add('open');
     }
-    if (openWorksHelpBtn && worksHelpModal) {
-      openWorksHelpBtn.addEventListener('click', () => worksHelpModal.classList.add('open'));
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-open-group-help]');
+      if (!btn) return;
+      e.preventDefault();
+      openGroupHelpModal(btn.dataset.openGroupHelp || 'works-create', btn.dataset.helpProject || '');
+    });
+    if (worksHelpModal) {
       worksHelpModal.addEventListener('click', (e) => {
         if (e.target === worksHelpModal) worksHelpModal.classList.remove('open');
       });
