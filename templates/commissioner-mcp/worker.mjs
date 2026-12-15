@@ -21,17 +21,17 @@ const CORS_HEADERS = {
 
 const GET_SPEC_TOOL_DEF = {
   name: 'get_commissioner_spec',
-  title: 'Get Works Commissioner Constitution & Protocol',
+  title: 'Get Works Commissioner Constitution, Protocol & Guidebook Skill',
   description:
-    'Load the canonical, up-to-date Works Commissioner interview protocol (SKILL.md) and Commissioner Constitution ' +
-    '(constitution.md) from 2ndcortex-labs/commissioner. Call this at the start of every Works Commissioner session.',
+    'Load the canonical, up-to-date Works Commissioner interview protocol (SKILL.md), Commissioner Constitution ' +
+    '(constitution.md), and Guidebook Authoring Skill (GUIDEBOOK_SKILL.md) from 2ndcortex-labs/commissioner. Call this at the start of every Works Commissioner session.',
   inputSchema: {
     type: 'object',
     properties: {
       part: {
         type: 'string',
-        enum: ['all', 'skill', 'constitution'],
-        description: 'Which part to return (defaults to "all": both SKILL.md and constitution.md).',
+        enum: ['all', 'skill', 'constitution', 'guidebook'],
+        description: 'Which part to return (defaults to "all": SKILL.md, constitution.md, and GUIDEBOOK_SKILL.md).',
       },
     },
   },
@@ -114,6 +114,7 @@ async function handleMcpMessage(msg) {
         resources: [
           { uri: 'commissioner://SKILL.md', name: 'Works Commissioner SKILL.md', mimeType: 'text/markdown' },
           { uri: 'commissioner://constitution.md', name: 'Commissioner Constitution', mimeType: 'text/markdown' },
+          { uri: 'commissioner://GUIDEBOOK_SKILL.md', name: 'Guidebook Authoring Skill', mimeType: 'text/markdown' },
         ],
       },
     };
@@ -123,7 +124,9 @@ async function handleMcpMessage(msg) {
     const uri = String(params.uri || '').trim();
     const file = uri === 'commissioner://constitution.md'
       ? 'constitution.md'
-      : (uri === 'commissioner://SKILL.md' ? 'SKILL.md' : '');
+      : (uri === 'commissioner://SKILL.md'
+        ? 'SKILL.md'
+        : (uri === 'commissioner://GUIDEBOOK_SKILL.md' ? 'GUIDEBOOK_SKILL.md' : ''));
     if (!file) {
       return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `Unknown resource URI: ${uri}` } };
     }
@@ -153,19 +156,24 @@ async function handleMcpMessage(msg) {
     try {
       let skillMd = '';
       let constitutionMd = '';
+      let guidebookMd = '';
       if (part === 'skill') {
         skillMd = await fetchPublicDoc('SKILL.md');
       } else if (part === 'constitution') {
         constitutionMd = await fetchPublicDoc('constitution.md');
+      } else if (part === 'guidebook') {
+        guidebookMd = await fetchPublicDoc('GUIDEBOOK_SKILL.md');
       } else {
-        [skillMd, constitutionMd] = await Promise.all([
+        [skillMd, constitutionMd, guidebookMd] = await Promise.all([
           fetchPublicDoc('SKILL.md'),
           fetchPublicDoc('constitution.md'),
+          fetchPublicDoc('GUIDEBOOK_SKILL.md').catch(() => ''),
         ]);
       }
       const sections = [];
       if (skillMd) sections.push(`# === WORKS COMMISSIONER PROTOCOL (SKILL.md) ===\n\n${skillMd}`);
       if (constitutionMd) sections.push(`# === COMMISSIONER CONSTITUTION (constitution.md) ===\n\n${constitutionMd}`);
+      if (guidebookMd) sections.push(`# === GUIDEBOOK AUTHORING SKILL (GUIDEBOOK_SKILL.md) ===\n\n${guidebookMd}`);
       return {
         jsonrpc: '2.0',
         id: msg.id,
@@ -176,6 +184,7 @@ async function handleMcpMessage(msg) {
             part,
             ...(skillMd ? { skill_md: skillMd } : {}),
             ...(constitutionMd ? { constitution_md: constitutionMd } : {}),
+            ...(guidebookMd ? { guidebook_skill_md: guidebookMd } : {}),
           },
         },
       };
@@ -213,7 +222,7 @@ export default {
       });
     }
 
-    if (request.method === 'GET' && (url.pathname === '/constitution.md' || url.pathname === '/SKILL.md')) {
+    if (request.method === 'GET' && (url.pathname === '/constitution.md' || url.pathname === '/SKILL.md' || url.pathname === '/GUIDEBOOK_SKILL.md')) {
       try {
         const text = await fetchPublicDoc(url.pathname.slice(1));
         return new Response(text, {

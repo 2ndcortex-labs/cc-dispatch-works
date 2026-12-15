@@ -1423,3 +1423,58 @@ export async function discoverWorksGuidebookTemplatesRepo(env, { apiBase = GITHU
 
   return '';
 }
+
+/**
+ * List existing organization guidebook template slugs from:
+ *  1) The Works GH org's discovered `roadwork-guidebook-templates` repository (root `*.md` kebab-case files), and
+ *  2) `<works>/super-docs/guidebooks/` (if configured).
+ * Returns `{ repoUrl, slugs }` (always non-fatal).
+ */
+export async function listOrgGuidebookTemplateSlugs(env, { apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}) {
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  const token = cleanToken(env.GITHUB_ADMIN_TOKEN || env.SUPER_DOCS_RW_TOKEN || env.SUPER_DOCS_RO_TOKEN || '');
+  const headers = token
+    ? githubHeaders(token)
+    : { Accept: 'application/vnd.github+json', 'User-Agent': 'cc-dispatch-works' };
+  const slugSet = new Set();
+
+  let repoUrl = '';
+  try {
+    repoUrl = await discoverWorksGuidebookTemplatesRepo(env, { apiBase: base, fetchImpl });
+    if (repoUrl) {
+      const m = repoUrl.match(/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i);
+      if (m) {
+        const res = await fetchImpl(`${base}/repos/${encodeURIComponent(m[1])}/${encodeURIComponent(m[2])}/contents`, {
+          method: 'GET',
+          headers,
+        });
+        if (res.ok) {
+          const items = await res.json().catch(() => []);
+          if (Array.isArray(items)) {
+            for (const item of items) {
+              if (!item || item.type !== 'file') continue;
+              const name = String(item.name || '');
+              if (/\.source\.md$/i.test(name)) continue;
+              const sm = name.match(/^([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/);
+              if (sm) slugSet.add(sm[1]);
+            }
+          }
+        }
+      }
+    }
+  } catch {}
+
+  try {
+    const storeRes = await listGuidebookTemplates(env, { includeContent: false });
+    if (Array.isArray(storeRes?.templates)) {
+      for (const t of storeRes.templates) {
+        if (t?.slug) slugSet.add(String(t.slug));
+      }
+    }
+  } catch {}
+
+  return {
+    repoUrl,
+    slugs: Array.from(slugSet).sort(),
+  };
+}

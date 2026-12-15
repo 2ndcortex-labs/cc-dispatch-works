@@ -112,14 +112,16 @@ TARGET_DIR="${WORK_DIR}/target"
 
 cp "${REPO_ROOT}/.agents/skills/cc-super-docs/references/standup-constitution.md" "${TARGET_DIR}/constitution.md"
 cp "${REPO_ROOT}/templates/super-runtime/voice-standup/SKILL.md" "${TARGET_DIR}/SKILL.md"
+cp "${REPO_ROOT}/templates/super-runtime/voice-standup/GUIDEBOOK_SKILL.md" "${TARGET_DIR}/GUIDEBOOK_SKILL.md"
 
 cat << 'README_EOF' > "${TARGET_DIR}/README.md"
 # Works Commissioner
 
-Public, Works-optional **Commissioner Constitution** and **Works Commissioner** voice/text interviewer skill for brainstorming, commissioning new projects, and running ongoing project reviews in Gemini, Claude, ChatGPT, or any local agent.
+Public, Works-optional **Commissioner Constitution**, **Works Commissioner** voice/text interviewer skill, and **Guidebook Authoring Skill** for brainstorming, commissioning new projects end-to-end, authoring reusable guidebooks, and running ongoing project reviews in Gemini, Claude, ChatGPT, or any local agent.
 
-- **[constitution.md](./constitution.md)** — Single source of truth for execution workspace types, the 3-tier information boundary & membrane rule, the Two-Plane Secrets Contract (Plane A vs. Plane B), the Lead Decision Rubric, and all 7 document specifications (`northstar.md`, `manifesto.md`, `geometry.md`, `DECISIONS.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, `charter.md`).
-- **[SKILL.md](./SKILL.md)** — Phone-first Voice & Text **Works Commissioner** instructions (works standalone for brainstorming with zero setup, or connected to any CC Dispatch Works via `/mcp/standup` + `STANDUP_TOKEN`).
+- **[constitution.md](./constitution.md)** — Single source of truth for the complete end-to-end Commissioner lifecycle (Stages 0–6 & ongoing reviews), execution workspace types, the 3-tier information boundary & membrane rule, the Two-Plane Secrets Contract (Plane A vs. Plane B), the Lead Decision Rubric, and all document specifications (`northstar.md`, `manifesto.md`, `geometry.md`, Guidebook Templates, `DECISIONS.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, `charter.md`).
+- **[SKILL.md](./SKILL.md)** — Phone-first Voice & Text **Works Commissioner** instructions (works standalone for brainstorming with zero setup, or connected to any CC Dispatch Works via `/mcp/standup`).
+- **[GUIDEBOOK_SKILL.md](./GUIDEBOOK_SKILL.md)** — Generic, brand-free **Guidebook Template Author & Curator** skill for creating and evolving reusable technical/operational guidance assets (`<slug>.md`) that shape the end results produced by planning and build agents.
 
 ## Quick Start (True Single Source of Truth — Gemini, Claude, ChatGPT)
 
@@ -146,7 +148,7 @@ if [ "${DRY_RUN}" = "1" ]; then
   exit 0
 fi
 
-git -C "${TARGET_DIR}" add README.md constitution.md SKILL.md
+git -C "${TARGET_DIR}" add README.md constitution.md SKILL.md GUIDEBOOK_SKILL.md
 if git -C "${TARGET_DIR}" diff --cached --quiet; then
   echo "[sync-commissioner] No changes to sync to ${TARGET_REPO}."
   exit 0
@@ -154,6 +156,6 @@ fi
 
 git -C "${TARGET_DIR}" config user.name "${GIT_AUTHOR_NAME:-CC Dispatch Sync}"
 git -C "${TARGET_DIR}" config user.email "${GIT_AUTHOR_EMAIL:-sync@2ndcortex-labs.local}"
-git -C "${TARGET_DIR}" commit -m "Sync Commissioner constitution & skill from cc-dispatch-works (${SOURCE_SHA})" >/dev/null
+git -C "${TARGET_DIR}" commit -m "Sync Commissioner constitution, skill, & guidebook skill from cc-dispatch-works (${SOURCE_SHA})" >/dev/null
 git -C "${TARGET_DIR}" push origin HEAD:main >/dev/null
-echo "[sync-commissioner] Synced README.md, constitution.md, and SKILL.md to https://github.com/${TARGET_REPO%.git} (${SOURCE_SHA})."
+echo "[sync-commissioner] Synced README.md, constitution.md, SKILL.md, and GUIDEBOOK_SKILL.md to https://github.com/${TARGET_REPO%.git} (${SOURCE_SHA})."

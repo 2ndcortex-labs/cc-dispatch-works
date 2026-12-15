@@ -6960,6 +6960,30 @@ try {
     { fetchImpl: async () => new Response('Not found', { status: 404 }) }
   );
   assert.equal(foundNone, '');
+
+  const { listOrgGuidebookTemplateSlugs } = await import('./templates/fleet-dashboard/docs.mjs');
+  const listed = await listOrgGuidebookTemplateSlugs(
+    { ORG_NAME: 'acme-works', GITHUB_ADMIN_TOKEN: 'tok' },
+    {
+      fetchImpl: async (u) => {
+        const s = String(u);
+        if (s.endsWith('/repos/acme-works/roadwork-guidebook-templates')) {
+          return new Response(JSON.stringify({ name: 'roadwork-guidebook-templates', html_url: 'https://github.com/acme-works/roadwork-guidebook-templates', archived: false }), { status: 200 });
+        }
+        if (s.endsWith('/repos/acme-works/roadwork-guidebook-templates/contents')) {
+          return new Response(JSON.stringify([
+            { name: 'README.md', type: 'file' },
+            { name: 'cloudflare-workers.md', type: 'file' },
+            { name: 'typescript-standards.md', type: 'file' },
+            { name: 'legacy.source.md', type: 'file' },
+          ]), { status: 200 });
+        }
+        return new Response('Not found', { status: 404 });
+      },
+    }
+  );
+  assert.equal(listed.repoUrl, 'https://github.com/acme-works/roadwork-guidebook-templates');
+  assert.deepEqual(listed.slugs, ['cloudflare-workers', 'typescript-standards']);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

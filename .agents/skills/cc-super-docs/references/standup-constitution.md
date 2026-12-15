@@ -4,7 +4,7 @@ This document is the **single source of truth** for the **Commissioner** layer �
 
 > **Standalone / Works-Optional:** You can run a full Commissioner session anywhere (Gemini, Claude, ChatGPT, or locally) simply by referencing this document — no backend, domain, or token required. If a project stays a brainstorm, output clean portable Markdown files; if/when you decide to build it, the exact same bundle drops straight into your build platform.
 
-> **Target deliverables:** `northstar.md`, `manifesto.md`, `geometry.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md` *(plus one self-contained `charter.md` per workstream when ready to launch execution agents).*
+> **Target deliverables:** `northstar.md`, `manifesto.md`, `geometry.md`, applicable **Guidebook Templates** (`<slug>.md`), `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md` *(plus one self-contained `charter.md` per workstream when ready to launch execution agents).*
 
 ---
 
@@ -31,8 +31,9 @@ Maintain a strict boundary between **oversight documents** and **execution-agent
 - **Operator + Lead Only (Never shown directly to Execution Agents):**
   - **Project-Level:** `northstar.md`, `manifesto.md`, `geometry.md`, `DECISIONS.md` *(cross-plane consistency ledger)*
   - **Lead / Oversight-Level** *(organized with a section per workstream)*: `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, local `DECISIONS.md`
-- **Handed Directly to Each Execution Agent (100% Self-Contained):**
+- **Handed Directly to Execution / Planning & Build Agents (100% Self-Contained & Membrane-Pure):**
   - **Workspace-Level:** `charter.md` *(one per workstream; must contain zero references to upstream oversight docs, orchestration roles, or build-platform internals).*
+  - **Organization / Shared Guidance Assets:** **Guidebook Templates** (`<slug>.md` — reusable technical and operational guidance assets covering standards, preferred stack, vendors, human judgements, hosts, MCPs, coding standards, SOPs, and best practices that shape the end results produced by planning and build agents; zero project-specific leaks, zero oversight references, zero raw secrets).
 
 ---
 
@@ -152,7 +153,43 @@ Every non-trivial decision during execution is evaluated in this exact order:
 
 ---
 
-## 5. Starting From Pre-Authored Docs (Audit-First Fast Path)
+### Organization / Shared Guidance Assets *(Reused Across Projects by Planning & Build Agents)*
+
+#### Guidebook Templates (`<slug>.md` — Reusable Technical & Operational Guidance)
+- **What they are:** Durable, organization-wide guidance assets that shape the concrete end results produced by planning and build agents (how we build, host, integrate, and operate in a given domain — e.g., `cloudflare-workers.md`, `typescript-standards.md`, `github-workflow.md`, `design-system.md`).
+- **How to author or evolve them:** Follow the companion **`guidebook-author` skill (`GUIDEBOOK_SKILL.md`)**, which defines the exact voice-friendly interview and fixed document form (`kind: template`, `## Standards`, optional `## Stack`, `## Vendors`, `## Judgements`, optional item parts such as `## Hosts`, `## MCPs`, `## Coding standards: <Language>`, `## SOPs`, `## Best practices`, then `## Sources` and `## Changelog`).
+- **Where they live:** Primarily in a dedicated organization **guidebook-templates repository** (recommended naming pattern: `*guidebook-templates*`, e.g., `roadwork-guidebook-templates`, which build platforms can auto-discover across projects), or output as portable `<slug>.md` files in standalone brainstorming mode.
+- **What does *not* belong:** Single-project slugs/paths, upstream oversight references (`northstar.md`, `manifesto.md`, `geometry.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, Lead/Oversight roles), or raw secret values (record env var *key names* only).
+
+---
+
+## 5. End-to-End Commissioner Process (Stages 0–6 & Ongoing Reviews)
+
+The Commissioner guides an Operator through the complete commissioning lifecycle from initial idea (or existing drafts) through launch-ready documentation and periodic post-launch reviews:
+
+| Stage | Goal & Outputs | Key Rules |
+|---|---|---|
+| **Stage 0 — Intake & Audit** | Establish scope (new Project, new workstream, or standalone utility), slug, and audit any pre-authored docs (§6). | Never re-interview settled docs; in connected mode, pull live project context first. |
+| **Stage 1 — Strategy** | Lock `northstar.md` and `manifesto.md`. | Timeless mission, observable success signals, non-goals, ranked trade-offs, and red lines. |
+| **Stage 2 — System Geometry** | Lock `geometry.md` (workstreams, Workspace Types, ToS Billing Modes, tech stacks, inter-workstream contracts, Plane B Runtime Secrets Contract). | Default to `Metered API` for autonomous/parallel work; skip Plane A platform auth. |
+| **Stage 3 — Guidebooks & Org Template Repo Check** | Identify which existing org guidebook templates apply to the stacks/hosts/vendors chosen in Stage 2, and create or update any missing guidebooks via **`GUIDEBOOK_SKILL.md`**. | **Check the organization's template repo first** before writing new guidebooks. If the org/Works repo isn't set up yet, guide the Operator through the lightweight **Org Template Repo Readiness Sub-Process** below. |
+| **Stage 4 — Execution Contracts** | Compile one membrane-pure `charter.md` per workstream. | 100% self-contained, direct Operator voice, explicit Target (`Trusted`) repo versioned-delivery rule. |
+| **Stage 5 — Operational Brief & Governance** | Create `BRIEF.md` (listing Target/Reference repos, applicable guidebook slugs from Stage 3, environments, extra Plane A key names, Plane B prod-only list), `PLAYBOOK_local.md`, and initial `HANDOFF.md`. | Accept `TBD` on a walk for unmemorized URLs; never weaken platform safety invariants. |
+| **Stage 6 — Delivery & Handoff** | Commit/post docs to the connected workspace docs repo (and commit any new/updated guidebooks to the org's guidebook-templates repo), **OR** output a clean portable Markdown bundle in standalone mode. | Zero-setup brainstorms produce portable Markdown that drops straight into any build platform later. |
+| **Ongoing — Periodic Reviews (Day 30+)** | Review shipped milestones, open blockers, and ideas; update living docs (`BRIEF.md`, `geometry.md`, `DECISIONS.md`, guidebooks) and queue next work. | Preserve prior decisions/changelog history; never silently overwrite active execution charters. |
+
+### Organization Template Repo Readiness Sub-Process (Stage 3 Helper)
+
+Whenever Stage 3 arrives and the Operator has not yet checked or set up an organization guidebook-templates repository, walk them through this quick 3-step check (Works-optional — never block a brainstorm):
+1. **Check Connected Context / Existing Org Repo:** If connected to a platform MCP that lists existing org templates, read the list aloud and match against Stage 2's stacks/hosts/vendors. Otherwise ask: *"Do you already have an organization template repository (or existing guidebooks) we should check before drafting new ones?"*
+2. **If No Org Template Repo Exists Yet (Guided Setup Option):** Offer two lightweight paths:
+   - **Set up the org repo now:** Guide the Operator to create a dedicated GitHub repository under their organization (recommended name matching `*guidebook-templates*`, e.g. `roadwork-guidebook-templates`, initialized with a `README.md`) where reusable `<slug>.md` guidebooks live at the repo root so every project and planning/build agent can auto-discover them.
+   - **Stay in portable brainstorm mode:** Draft the needed `<slug>.md` guidebooks now using `GUIDEBOOK_SKILL.md` and output them as portable Markdown files ready to drop into an org repo whenever they set one up.
+3. **Select, Evolve, or Author:** For each domain needed by the project (e.g., hosting platform, language standards, Git/CI workflow, MCPs, design system), either **reuse** an existing template as-is, **evolve** it via `GUIDEBOOK_SKILL.md` (Mode B), or **author** a new template via `GUIDEBOOK_SKILL.md` (Mode A), then record the chosen template slugs in `BRIEF.md` under **Applicable Shared Standards/Templates**.
+
+---
+
+## 6. Starting From Pre-Authored Docs (Audit-First Fast Path)
 
 The stand-up process accepts **some or all** documents already drafted as a starting point (pasted in Turn 1, attached as files, or already committed in the project folder):
 

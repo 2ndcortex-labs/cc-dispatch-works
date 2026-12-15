@@ -98,6 +98,7 @@ import {
   canWriteSuperDocs,
   commitFilesToSuperDocs,
   discoverWorksGuidebookTemplatesRepo,
+  listOrgGuidebookTemplateSlugs,
   ensureNexusRepo,
   ensureProjectGitHubRepo,
   getGuidebookTemplate,
@@ -487,11 +488,15 @@ async function buildProjectStandupContext(env, rawToken, { includeDocContents = 
     }
   }
 
+  const guidebookInfo = await listOrgGuidebookTemplateSlugs(env).catch(() => ({ repoUrl: '', slugs: [] }));
+
   return {
     project_slug: projectSlug,
     project_status: rp?.status || 'briefing',
     project_brief: rp?.brief || session.title || '',
     session_expires_at: session.expires_at || '',
+    guidebook_templates_repo: guidebookInfo.repoUrl || '',
+    guidebook_templates: Array.isArray(guidebookInfo.slugs) ? guidebookInfo.slugs : [],
     crews: Array.isArray(rp?.crews)
       ? rp.crews.map((c) => ({ slug: c.slug || c.crew_slug, crew_type: c.crew_type || c.flavor || '', status: c.status || '' }))
       : crewSlugs.map((s) => ({ slug: s })),
