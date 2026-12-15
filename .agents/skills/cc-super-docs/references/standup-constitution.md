@@ -1,6 +1,8 @@
 # Commissioner Constitution (Pre-Execution & Ongoing Review)
 
-This document is the **single source of truth** for the **Commissioner** layer — both initial project commissioning (Day 0) and ongoing periodic reviews (Day 30+). It defines execution workspace types, the information boundary between oversight and execution agents, the two-plane secrets contract, the exact specification for every document, and the Lead/Oversight decision rubric.
+This document is the **single source of truth** for the **Commissioner** layer — both initial project commissioning / standalone brainstorming (Day 0, **no build platform or Works required**) and ongoing periodic reviews (Day 30+). It defines execution workspace types, the information boundary between oversight and execution agents, the two-plane secrets contract, the exact specification for every document, and the Lead/Oversight decision rubric.
+
+> **Standalone / Works-Optional:** You can run a full Commissioner session anywhere (Gemini, Claude, ChatGPT, or locally) simply by referencing this document — no backend, domain, or token required. If a project stays a brainstorm, output clean portable Markdown files; if/when you decide to build it, the exact same bundle drops straight into your build platform.
 
 > **Target deliverables:** `northstar.md`, `manifesto.md`, `geometry.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md` *(plus one self-contained `charter.md` per workstream when ready to launch execution agents).*
 
