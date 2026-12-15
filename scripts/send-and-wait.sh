@@ -567,10 +567,17 @@ async function waitForSubmissionEvidence(beforeSeq, windowMs) {
 }
 
 async function main() {
+  const buildPausedHint = () =>
+    'Super write access is locked (Operator control active). Tell the Operator they can hand control back by: ' +
+    '(1) clicking the purple "✋ Operator Control" badge on the Dashboard or /terminal (or switching Chat Mode to Auto), OR ' +
+    '(2) typing /cc-super-resume directly inside the Crew\'s Claude Code chat (/terminal or Remote Control; use /cc-super-pause anytime to pause Super again).';
+
   // 1. Capture current sequence number BEFORE sending to avoid fast-finish races
   const beforeState = await fetchJson(`${workerUrl}/claude-state`);
   if (beforeState.state === 'paused_by_human' || beforeState.orchestrationPaused === true) {
-    console.log(JSON.stringify({ ...beforeState, promptSent: false }, null, 2));
+    const resumeHint = buildPausedHint();
+    console.error(`[send-and-wait] [super-hint] ${resumeHint}`);
+    console.log(JSON.stringify({ ...beforeState, promptSent: false, resumeHint }, null, 2));
     process.exit(42);
   }
   const beforeSeq = Number(beforeState.seq || 0);
@@ -629,7 +636,9 @@ async function main() {
       state: 'paused_by_human',
       orchestrationPaused: true,
     }));
-    console.log(JSON.stringify({ ...lockedBody, promptSent: false }, null, 2));
+    const resumeHint = buildPausedHint();
+    console.error(`[send-and-wait] [super-hint] ${resumeHint}`);
+    console.log(JSON.stringify({ ...lockedBody, promptSent: false, resumeHint }, null, 2));
     process.exit(42);
   }
   if (!expectRes.ok && expectRes.status !== 404) {
@@ -753,8 +762,11 @@ async function main() {
         } catch { /* non-fatal */ }
       }
 
-      console.log(JSON.stringify({ ...res, paneId, ...(progressBeat ? { progressBeat } : {}) }, null, 2));
-      if (res.state === 'paused_by_human' || res.orchestrationPaused === true) {
+      const isPausedResult = res.state === 'paused_by_human' || res.orchestrationPaused === true;
+      const resumeHint = isPausedResult ? buildPausedHint() : '';
+      if (isPausedResult) console.error(`[send-and-wait] [super-hint] ${resumeHint}`);
+      console.log(JSON.stringify({ ...res, paneId, ...(progressBeat ? { progressBeat } : {}), ...(resumeHint ? { resumeHint } : {}) }, null, 2));
+      if (isPausedResult) {
         process.exit(42);
       }
       return;
