@@ -132,7 +132,7 @@ Add this StreamableHTTP MCP server (**Name:** `Works Project Commissioner Specs`
 
 It streams `SKILL.md`, `constitution.md`, and `GUIDEBOOK_SKILL.md` live from this repository (5-minute edge cache) via the `get_commissioner_spec` tool — so your Skill never goes stale and never triggers remote-URL security flags.
 
-*(Optional — Connected Works Mode: once your Works is deployed, also add your **Works Project MCP** at `https://cc-dispatch-works.<your-domain>/mcp/standup` — alias `/mcp/project` — with StreamableHTTP & No authentication. Security is enforced per-call by the 7-day scoped project session identifier minted from the Works Dashboard.)*
+*(Optional — Connected Works Mode: once your Works is deployed, also add your **Works Project MCP** at `https://cc-dispatch-works.<your-domain>/mcp/standup` — alias `/mcp/project` — with StreamableHTTP & No authentication. Security is enforced per-call by the long-lived scoped project session identifier minted from the Works Dashboard.)*
 
 ### 2. Create the `Works Project Commissioner` Skill (Scanner-Safe, Zero URLs)
 - **Title:** `Works Project Commissioner` *(invoked as `/works-project-commissioner`)*

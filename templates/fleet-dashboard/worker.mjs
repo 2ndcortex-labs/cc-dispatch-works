@@ -4569,7 +4569,7 @@ function renderDashboardHtml(env) {
         </div>
         <div class="works-create-bar" aria-label="Create and help actions">
           <button id="open-quick-project-btn" class="primary" type="button" data-tip="Quickly create a new Road Project stub (ready immediately for Crews &amp; Supers).">+ Project</button>
-          <button id="open-new-project-btn" type="button" data-tip="Launch Commissioner (New Project Stand-Up or Ongoing Review), or manage active 7-day Commissioner tokens.">🏛️ + Commissioner</button>
+          <button id="open-new-project-btn" type="button" data-tip="Launch Commissioner (New Project Stand-Up or Ongoing Review), or manage active long-lived Commissioner tokens.">🏛️ + Commissioner</button>
           <button id="open-new-super-btn" type="button" data-tip="Assign a Superintendent (Super) to an existing Road Project.">👷 + New Super</button>
           <button id="open-new-worker-btn" type="button" data-tip="Provision an isolated Crew under an existing Road Project (Cloudflare Tunnel + Railway container + /workspace volume).">🛠️ + New Crew</button>
           <button id="open-works-help-btn" type="button" class="help-circle" data-open-group-help="works-create" data-tip="Help: Creating Projects, launching Commissioner, assigning Supers, and provisioning Crews." aria-label="Create &amp; Provision Actions Help">?</button>
@@ -4822,7 +4822,7 @@ function renderDashboardHtml(env) {
       <div id="works-help-intro" style="font-size:12.5px;color:#8b949e;line-height:1.45;display:none"></div>
       <ul id="works-help-list" class="help-list">
         <li><span class="help-key">🛣️ + Project</span><span>Instantly create an empty <strong>Road Project</strong> stub so you can assign Supers, Target/Reference Repos, API Keys, and Crews right away.</span></li>
-        <li><span class="help-key">🏛️ + Commissioner</span><span>Launch a voice or text <strong>Commissioner</strong> session (New Project Stand-Up or Ongoing Review) with a 7-day scoped <code>/mcp/standup</code> token to audit/author <code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, reusable Guidebooks, and per-crew docs (with automatic <code>.r1.md</code>/<code>.r2.md</code> revisioning).</span></li>
+        <li><span class="help-key">🏛️ + Commissioner</span><span>Launch a voice or text <strong>Commissioner</strong> session (New Project Stand-Up or Ongoing Review) with a long-lived (1-year, revocable anytime) scoped <code>/mcp/standup</code> token to audit/author <code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, reusable Guidebooks, and per-crew docs (with automatic <code>.r1.md</code>/<code>.r2.md</code> revisioning).</span></li>
         <li><span class="help-key">👷 + New Super</span><span>Assign a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> to an existing Road Project. One ephemeral Super session leads all Crews under that Road Project.</span></li>
         <li><span class="help-key">🛠️ + New Crew</span><span>Provision an isolated Railway Crew container (<strong>🚧 Roadwork</strong> or <strong>🔧 Utility</strong>) under an existing Road Project &mdash; both get a private <code>nexus-&lt;slug&gt;</code> repo and launch in <code>/workspace/corhub/nexus</code>.</span></li>
       </ul>
@@ -6789,7 +6789,7 @@ function renderDashboardHtml(env) {
                 + '<button type="button" data-rp-providers="' + esc(rp.slug) + '" data-tip="Manage project-wide API provider keys (Anthropic, OpenRouter, CheaperInference, OpenScale) & 3-tier Chief routing on ' + esc(rp.slug) + '.">🔑 API Keys' + ((Array.isArray(rp.apiProviders) && rp.apiProviders.filter((p) => p.hasApiKey).length > 0) ? (' (' + rp.apiProviders.filter((p) => p.hasApiKey).length + ')') : '') + '</button>'
                 + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Chats" data-tip="Open live chats for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Chats</a>'
                 + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
-                + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Launch Commissioner Review — reads live progress, work orders, ideas &amp; current docs, and posts updates or queues Work Orders (7-day scoped token).">🏛️ Commissioner</button>'
+                + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Launch Commissioner Review — reads live progress, work orders, ideas &amp; current docs, and posts updates or queues Work Orders (long-lived scoped token, revocable anytime).">🏛️ Commissioner</button>'
                 + '<button type="button" class="help-circle" data-open-group-help="project-header" data-help-project="' + esc(rp.slug) + '" data-tip="Help: Road Project controls, Project Docs, Supers, Crews, API Keys, Chats, and Commissioner Review." aria-label="Road Project Controls Help for ' + esc(rp.slug) + '">?</button>'
               + '</div>'
             + '</div>'
@@ -8714,7 +8714,7 @@ function renderDashboardHtml(env) {
         items: [
           ['This Works & 🔔 Attention', 'Shows the active Works organization and active Road Project count. When items need you (blocked/waiting Crews, open External Waits, Super Suggested Prompts, or Suggestion Box ideas), click the amber <strong>Attention</strong> badge to open the Unified Attention Queue.'],
           ['+ Project', 'Instantly creates an empty <strong>Road Project</strong> stub so you can immediately attach Target/Reference Repos, API Keys, Supers, and Crews.'],
-          ['🏛️ + Commissioner', 'Launches a voice or text <strong>Commissioner</strong> session (New Project Stand-Up or Ongoing Review) with a 7-day scoped <code>/mcp/standup</code> token to audit/author <code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, reusable Guidebooks, and per-crew docs (with automatic <code>.r1.md</code>/<code>.r2.md</code> revisioning).'],
+          ['🏛️ + Commissioner', 'Launches a voice or text <strong>Commissioner</strong> session (New Project Stand-Up or Ongoing Review) with a long-lived (1-year, revocable anytime) scoped <code>/mcp/standup</code> token to audit/author <code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, reusable Guidebooks, and per-crew docs (with automatic <code>.r1.md</code>/<code>.r2.md</code> revisioning).'],
           ['👷 + New Super', 'Registers and generates the launch prompt for a <strong>Superintendent (&ldquo;Super&rdquo;)</strong> on an existing Road Project. One ephemeral Super session leads all Crews under that Project.'],
           ['🛠️ + New Crew', 'Provisions an isolated Railway Crew container (<strong>🚧 Roadwork</strong> or <strong>🔧 Utility</strong>) under an existing Road Project, complete with Cloudflare Tunnel, persistent <code>/workspace</code> volume, and private <code>nexus-&lt;slug&gt;</code> repo.'],
         ],
@@ -8742,7 +8742,7 @@ function renderDashboardHtml(env) {
           ['🔑 API Keys', 'Manage project-wide encrypted Anthropic-compatible API keys (Anthropic, OpenRouter, CheaperInference, OpenScale, or custom) and configure <strong>3-tier Chief routing</strong> (<code>opus</code> / <code>sonnet</code> / <code>haiku</code>). Crews in Broker mode never hold raw upstream keys.'],
           ['💬 Chats', 'Opens a live multi-crew monitor modal showing every Crew&rsquo;s chat under this Road Project side-by-side without leaving the Dashboard.'],
           ['⚙️ Edit', 'Update the Road Project&rsquo;s display name, short brief, lifecycle status, or archive the project.'],
-          ['🏛️ Commissioner', 'Starts a Commissioner Review for this Project (mints a 7-day scoped token so the Commissioner reads live progress, open waits, ideas, existing org Guidebook templates, and current docs, and can post revisions or queue Work Orders).'],
+          ['🏛️ Commissioner', 'Starts a Commissioner Review for this Project (mints a long-lived 1-year scoped token, revocable anytime, so the Commissioner reads live progress, open waits, ideas, existing org Guidebook templates, and current docs, and can post revisions or queue Work Orders).'],
         ],
         showFooterLinks: false,
       },

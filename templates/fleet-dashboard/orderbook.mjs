@@ -1295,7 +1295,7 @@ function formatStandupSessionRow(row) {
   };
 }
 
-export const DEFAULT_STANDUP_TTL_DAYS = 7;
+export const DEFAULT_STANDUP_TTL_DAYS = 365;
 
 export async function ensureStandupExpiresColumn(db) {
   if (!db) return;
@@ -1317,7 +1317,7 @@ export async function createStandupSession(db, { projectSlug, crewSlug = '', tit
   }
   await ensureStandupExpiresColumn(db);
   const parsedTtl = Number(ttlDays);
-  const safeTtlDays = Number.isFinite(parsedTtl) && parsedTtl > 0 ? Math.min(parsedTtl, 30) : DEFAULT_STANDUP_TTL_DAYS;
+  const safeTtlDays = Number.isFinite(parsedTtl) && parsedTtl > 0 ? Math.min(parsedTtl, 3650) : DEFAULT_STANDUP_TTL_DAYS;
   const token = generateStandupToken();
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();

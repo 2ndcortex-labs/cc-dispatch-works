@@ -4717,9 +4717,9 @@ const {
   listCrewSuperAdvice: listAdv,
 } = await import('./templates/fleet-dashboard/orderbook.mjs');
 const followUpSess = await createSuSess(db, { projectSlug: 'highway-one', title: 'Weekly review' });
-assert.ok(followUpSess.expires_at, 'standup session must have 7-day expires_at');
+assert.ok(followUpSess.expires_at, 'standup session must have long-lived expires_at');
 const ttlDiffDays = (Date.parse(followUpSess.expires_at) - Date.parse(followUpSess.created_at)) / 86400_000;
-assert.ok(ttlDiffDays > 6.9 && ttlDiffDays < 7.1, `expected ~7d TTL, got ${ttlDiffDays}`);
+assert.ok(ttlDiffDays > 364.9 && ttlDiffDays < 365.1, `expected ~365d TTL, got ${ttlDiffDays}`);
 await recProg(db, 'api-crew', { phase: 'done', summary: 'Shipped v1 API milestone', author: 'super' });
 
 const rMcpList = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
