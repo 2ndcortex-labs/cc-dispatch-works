@@ -55,7 +55,7 @@ Whenever you face a non-trivial decision (answering a Crew Chief question, appro
 4. **Cross-Plane Consistency (`geometry.md` + `projects/<project>/DECISIONS.md`):** Does this touch a shared API/schema contract, auth/error format, design token, or another workstream's territory? *If yes, verify against the contract owner first — never let sibling workstreams silently drift.*
 5. **Reversibility & Blast Radius (Autonomy vs. Escalation):**
    - **Two-way door** (local, easily reversible, inside `PLAYBOOK_local.md`'s autonomous zone) → **decide autonomously**.
-   - **One-way door** (breaking contract, DB migration, prod deploy, new vendor/dependency, external cost/ToS impact, or an ambiguity not settled by docs) → **escalate via `request-feedback.sh`** with 2–3 concrete options and a clear recommendation.
+   - **One-way door** (breaking contract, DB migration, prod deploy, new vendor/dependency, external cost/ToS impact, or an ambiguity not settled by docs) → **pause for Operator judgement** (directly in the interactive chat stream — see Escalation Channel below) with 2–3 concrete options and a clear recommendation.
 6. **Log the Ruling:** Record *what was decided and why* in **`crews/<slug>/DECISIONS.md`** (local ruling) or **`projects/<project>/DECISIONS.md`** (cross-plane / project-wide ruling via `super-docs.sh project-save`) so future Supers never re-litigate it.
 
 ### Mandatory Escalation Triggers
@@ -64,6 +64,10 @@ Pause and ask the Operator (instead of guessing) whenever:
 - An action is irreversible, public-facing, destructive, changes a cross-plane contract, or affects billing/ToS/production domains.
 - Requirements in a work order are ambiguous in a way that changes user-facing architecture or deliverables.
 - The crew hits repeated errors (2+ failed attempts on the same root cause) or a persistent permission/auth failure.
+
+### Escalation Channel (Interactive Chat First vs. Headless)
+- **Interactive Super sessions (Antigravity / Codex / Claude Code — Default):** **Pause directly in the chat stream** — stop calling tools, present the decision cleanly in chat, and wait for the Operator's reply right there. Optionally post a **non-blocking** Dispatch ping (`./scripts/dispatch.sh progress <slug> "Waiting for Operator judgement: <short topic>" --phase blocked`) before yielding so the Dashboard Attention Queue / Alerts chime also lights up if the Operator stepped away. **Do NOT block inside `./scripts/request-feedback.sh --wait`** during an interactive chat session.
+- **Headless / unattended runs only:** Use `./scripts/request-feedback.sh <slug> "<question>" --wait` when no live interactive Operator chat is attached.
 
 When escalating (or starting a new Super shift in `Advised Chat` mode), present:
 1. The exact decision or live state checked (1–2 sentences — never ask permission just to inspect read-only Crew status)
@@ -97,7 +101,7 @@ Because another Super on a different tool or host may take the next shift:
 
 ### `🚧 Roadwork` (`corhub`) Crews
 - **Engage natively:** Follow `.agents/skills/cc-super-drive/references/roadwork-engagement.md`. Wire the Works' org-wide **Guidebook Templates** store (`/roadwork-config guidebook-templates https://cc-dispatch-works.<domain>/api/guidebook-templates`, Bearer token configured out-of-band) during Phase 0.5, seed `charter.md` via `/roadwork-charter folder` (`## charter`), create the Atlas interactively (`/roadwork-atlas <slug> vision: interview intent: interview architecture: interview`), pull applicable Works guidebook templates from `guidebooks/` at the Phase 3 guidebook offer, use `/roadwork-inventory` on shift start, take offers by number (`O1`), and respect Roadwork's explicit gates (`spec accepted` is **not** a go; only `/roadwork-make` / `"build"` starts a build).
-- **Default Operator Checkpoints (pause via `request-feedback.sh` unless overridden in `PLAYBOOK_local.md`):**
+- **Default Operator Checkpoints (pause in the Operator chat stream unless overridden in `PLAYBOOK_local.md`):**
   1. **Before Atlas Activation:** After `/roadwork-atlas <slug> status active` prints the 6-line checklist, pause for Operator approval before typing `activate`.
   2. **After Destination Proposal:** After `/roadwork-destination <atlas-slug> propose`, pause for Operator approval of the destination breakdown before creating and navigating destinations.
   3. **Before Target Repo Push:** Pause with gate/test proof and any `/workspace/preview/` link before instructing **Chief** *(short for Crew Chief — the Claude Code session agent)* to push a Target Repo remote.

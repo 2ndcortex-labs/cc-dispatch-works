@@ -43,7 +43,7 @@ No setting in `nexus/roadwork/config.json` is strictly required, **except** wiri
   - Roadwork's `review-mode` defaults to **`file`** (when unset in `config.json`), so Chief cites written register paths in `nexus/roadwork/` instead of printing entire authored docs verbatim in chat — leave it unset (never set `review-mode chat` unless explicitly requested).
   - **Never** ask Chief to print existing Roadwork docs (`charter.md`, `atlas.md`, `vision.md`, `spec.md`, `plan.md`, `GATES.md`, `ordering.md`) into chat — always read them directly via `/files` MCP to save Crew output tokens and context window.
   - **Always inspect cited files before accepting:** When Chief returns a `review-mode: file` hand-back (path + 1-line summary after `/roadwork-specplan`, `/roadwork-atlas`, `/roadwork-destination`, `/roadwork-map`, `/roadwork-guidebook`, or a deferring chain), read the written `nexus/roadwork/...` file(s) via `/files` MCP before replying `spec accepted` / `O1` — never rubber-stamp from the 1-line summary.
-  - Every Crew's private preview origin renders **all Roadwork Markdown docs read-only** directly from `nexus/roadwork/` at **`https://<slug>-preview.<domain>/__roadwork/<relPath>`** (and index sorted newest-first at `/__roadwork/`, with `config.json` hard-blocked). Attach those links in `request-feedback.sh` checkpoints so the human Operator reviews cleanly rendered docs in the browser instead of chat walls.
+  - Every Crew's private preview origin renders **all Roadwork Markdown docs read-only** directly from `nexus/roadwork/` at **`https://<slug>-preview.<domain>/__roadwork/<relPath>`** (and index sorted newest-first at `/__roadwork/`, with `config.json` hard-blocked). Attach those links in Operator chat checkpoints (or `request-feedback.sh` when headless) so the human Operator reviews cleanly rendered docs in the browser instead of chat walls.
 - **External-wait webhooks to CC Dispatch Works (`notify-url` / `status-url`):** To surface Roadwork `external` waits directly on CC Dispatch Works (with 1-click Operator clearing), configure:
   - `/roadwork-config notify-url https://cc-dispatch-works.<domain>/api/roadwork/notify/<slug>`
   - `/roadwork-config status-url https://cc-dispatch-works.<domain>/api/roadwork/status/<slug>`
@@ -85,7 +85,7 @@ An **Atlas** (`atlases/<atlas-slug>/`) is the highest-order container above dest
      - `intent.md`: **the design principles**, **the trade-offs**, **the explicit non-goals**
      - `architecture.md`: **languages**, **frameworks**, **hosting**, **data layers**, **operational baselines**
    - Answer each round concisely in **natural Operator voice** using `go with recos` or `go with recos except: <overrides>` (grounded in `northstar.md`, `manifesto.md`, `geometry.md`, and `BRIEF.md`).
-   - Escalate to the human Operator via `./scripts/request-feedback.sh` **only** if a question surfaces a genuine decision not settled by `super-docs`.
+   - Pause in Operator chat (or `./scripts/request-feedback.sh` when headless) **only** if a question surfaces a genuine decision not settled by `super-docs`.
    - Review each printed document whole and reply **`confirm`** (or request edits before confirming).
 3. **Automatic Validation + Scoping & Kind Round (`Q1–Q6`):**
    - After all 3 documents are confirmed, Chief automatically validates all 11 parts, plain contradictions, and boundaries against `roadwork/charter.md`. If any finding appears, resolve it cleanly.
@@ -106,7 +106,7 @@ An **Atlas** (`atlases/<atlas-slug>/`) is the highest-order container above dest
    - If `Repeating work expected?` was answered `Yes`, Roadwork **refuses** activation until at least one pre-mapped destination naming this atlas is created (`/roadwork-destination <slug> pre-mapped <desc>`), mapped (`/roadwork-map <slug>`), and approved (`/roadwork-destination <slug> approve`).
 3. **Default Operator Checkpoint #1 — Before Activating the Atlas:**
    - Run `/roadwork-atlas <atlas-slug> status active` so Chief validates and prints the 6-line activation checklist (`core documents present and validated`, `kind recorded`, `scoping answers recorded`, `folder charter read`, `repeating work defined`, `guidebook offer answered`) and waits for `activate` or `stop`.
-   - **Unless `PLAYBOOK_local.md` overrides this gate:** Pause via `./scripts/request-feedback.sh` summarizing the Atlas (`vision`/`intent`/`architecture` highlights + 6-line checklist) and get the Operator's go-ahead before replying **`activate`**.
+   - **Unless `PLAYBOOK_local.md` overrides this gate:** Pause directly in Operator chat (with optional non-blocking `dispatch.sh progress --phase blocked` ping; use `request-feedback.sh --wait` only when headless) summarizing the Atlas (`vision`/`intent`/`architecture` highlights + 6-line checklist + `/__roadwork/` link) and get the Operator's go-ahead before replying **`activate`**.
 
 ---
 
@@ -114,7 +114,7 @@ An **Atlas** (`atlases/<atlas-slug>/`) is the highest-order container above dest
 
 1. **Propose Destinations from the Atlas:**
    - Send `/roadwork-destination <atlas-slug> propose` (or take offer **`O1`** from the Atlas hand-back).
-   - **Default Operator Checkpoint #2 (unless overridden in `PLAYBOOK_local.md`):** Pause via `./scripts/request-feedback.sh` presenting the proposed destinations and asking the Operator to approve/adjust the breakdown before creating and navigating them.
+   - **Default Operator Checkpoint #2 (unless overridden in `PLAYBOOK_local.md`):** Pause directly in Operator chat presenting the proposed destinations and asking the Operator to approve/adjust the breakdown before creating and navigating them.
 2. **Create Destinations & Optional Maps:**
    - For each approved destination, run `/roadwork-destination <dest-slug> ...` (interview → `intent.md` + `<dest-slug>.prd.md` + guidebooks drawn on).
    - Where process steps, stack details, or named waypoints add clarity, run `/roadwork-map <dest-slug>`.
@@ -148,7 +148,7 @@ An **Atlas** (`atlases/<atlas-slug>/`) is the highest-order container above dest
    - `/roadwork-verify-and-archive <ref>` *(inspect verified gate output & `/workspace/preview/` artifacts, then confirm archive as `shipped`)*.
 4. **Default Operator Checkpoint #3 — Target Repo Push:**
    - `corhub` **never** pushes a Target Repo without explicit Operator instruction (`nexus/` pushes happen automatically at task boundaries).
-   - **Unless `PLAYBOOK_local.md` explicitly delegates Target Repo push authority:** Pause via `./scripts/request-feedback.sh` (attaching test/gate results and any `/workspace/preview/` link) before instructing Chief to push the Target Repo.
+   - **Unless `PLAYBOOK_local.md` explicitly delegates Target Repo push authority:** Pause directly in Operator chat (attaching test/gate results and any `/workspace/preview/` link) before instructing Chief to push the Target Repo.
 5. **Feed Durable Org Lessons Back Into Works Guidebook Templates:**
    - Whenever a shift uncovers a reusable cross-project SOP, host setup, MCP quirk, vendor ruling, or coding standard — or whenever Chief writes an outgoing template to `nexus/roadwork/guidebooks/outgoing/<name>.md` via `/roadwork-guidebook convert <slug> to template` — record it in `DECISIONS.md` / `HANDOFF.md` and offer to promote or merge it into `<works>/super-docs/guidebooks/` via **`cc-super-guidebook`** (remember: never mention `super-docs` or `cc-super-guidebook` inside prompts sent to Chief!).
 
@@ -161,8 +161,8 @@ Every `/roadwork-make` build runs under **`unlazy`** (completion-discipline gate
 1. **Gate Ledger (`GATES.md`) & Re-Verification:** Chief copies `plan.md`'s gates into `<item>/GATES.md`, lints them (`gate-lint.mjs`), and proves every runnable gate via digest-bound `CHECK:` / `EXPECT:` commands, 4 refinement passes, and parent `--reverify`. Do not accept a done claim unless `GATES.md` shows all required gates met.
 2. **Oracle Approval (`--approve`) & Restarts:** `unlazy` treats `CHECK:` lines as untrusted code and refuses to execute unapproved commands until Chief inspects and approves them (`gate-check.mjs --approve`; subagents never approve oracles). Approvals live under `~/.unlazy/approved` bound to command, `cwd`, and `PATH` — after a container restart or `PATH` change, Chief will re-inspect/re-approve oracles normally.
 3. **Three Distinct Stop States (Never Treat as "Done"):**
-   - **`ABANDON: <id> <reason>` → `HANDOFF REQUIRED` (exit `1`):** Impossible gates are never silently deleted; abandonment halts as a required handoff, **never** completion. Resolve the blocker or escalate via `request-feedback.sh` for a disposition decision.
-   - **`gated: "<date>: G<n> — <reason>"`:** A runnable gate stopped on something **outside the build** (missing tooling secret, unreachable service, Operator-supplied file). First check whether injecting a tooling secret via `./scripts/crew-secrets.sh` or fixing an environment prerequisite unblocks it; otherwise escalate via `request-feedback.sh`.
+   - **`ABANDON: <id> <reason>` → `HANDOFF REQUIRED` (exit `1`):** Impossible gates are never silently deleted; abandonment halts as a required handoff, **never** completion. Resolve the blocker or pause in Operator chat for a disposition decision.
+   - **`gated: "<date>: G<n> — <reason>"`:** A runnable gate stopped on something **outside the build** (missing tooling secret, unreachable service, Operator-supplied file). First check whether injecting a tooling secret via `./scripts/crew-secrets.sh` or fixing an environment prerequisite unblocks it; otherwise pause in Operator chat.
    - **Manual review gates:** Outcomes no command can verify (e.g., visual UI/UX check via `/workspace/preview/`) pause for explicit review — verify against `northstar.md`/`manifesto.md` or escalate with the preview URL.
 4. **Optional Stop Hook Offer (`install-hooks.mjs`):** `unlazy` may offer once to install a Claude Code Stop hook that returns `decision: "block"` while unmet gates remain (with a 6-block progress guard; removable with `--uninstall`; kept untracked alongside `.unlazy/` and `.unlazy-hook-state.json`). If Chief continues working after a Stop-hook block during `/roadwork-make`, that is `unlazy` enforcing completion — not a hang.
 5. **Orchestrated Cohort Waves (`.unlazy/<cm-name>/`):** On a Cohortmeister (`feature/cm-...`), `unlazy` fans out per-leaf ledgers (`gates/leaf-<member>.md`) in rolling waves with parent `--reverify`. Expect longer build turns, post 15m Dispatch heartbeats, and do not interrupt Chief mid-wave.
@@ -177,9 +177,9 @@ Every `/roadwork-make` build runs under **`unlazy`** (completion-discipline gate
 | `/corhub-target-repo-setup` & `/corhub-reference-repo-setup` | **Autonomous** (escalate only if a GitHub FGT needs Operator creation/widening via `/github-auth`) |
 | `/roadwork-charter folder` (`## charter` receive) | **Autonomous** (once `charter.md` is finalized in `super-docs`) |
 | `/roadwork-atlas` interviews (`vision`, `intent`, `architecture`, `Q1–Q6`, guidebooks) | **Autonomous** using `super-docs` (escalate only on unsettled product/arch ambiguities) |
-| **`/roadwork-atlas <slug> status active` (`activate`)** | **Escalate (`request-feedback.sh`)** with 6-line checklist before typing `activate` |
-| **`/roadwork-destination <atlas> propose` breakdown** | **Escalate (`request-feedback.sh`)** to confirm destination split before creating/navigating |
+| **`/roadwork-atlas <slug> status active` (`activate`)** | **Pause in Operator chat** with 6-line checklist & `/__roadwork/` link before typing `activate` |
+| **`/roadwork-destination <atlas> propose` breakdown** | **Pause in Operator chat** to confirm destination split before creating/navigating |
 | `/roadwork-destination`, `/roadwork-map`, `/roadwork-nav-to-destination`, `/roadwork-navsanity` | **Autonomous** within approved destination list |
-| `/roadwork-ingest` → `/roadwork-intentify` → `/roadwork-specplan` → `/roadwork-make` → `/roadwork-verify-and-archive` | **Autonomous** within approved destinations (escalate on manifesto conflict, ambiguity, or 2+ failed retries) |
-| **`unlazy` stop: `ABANDON` (`HANDOFF REQUIRED`), unresolved `gated:`, or visual manual gate** | **Check tooling secrets (`crew-secrets.sh`) first; otherwise escalate (`request-feedback.sh`)** with gate evidence / preview URL |
-| **Target Repo `git push`** | **Escalate (`request-feedback.sh`)** unless `PLAYBOOK_local.md` explicitly grants push authority |
+| `/roadwork-ingest` → `/roadwork-intentify` → `/roadwork-specplan` → `/roadwork-make` → `/roadwork-verify-and-archive` | **Autonomous** within approved destinations (pause in chat on manifesto conflict, ambiguity, or 2+ failed retries) |
+| **`unlazy` stop: `ABANDON` (`HANDOFF REQUIRED`), unresolved `gated:`, or visual manual gate** | **Check tooling secrets (`crew-secrets.sh`) first; otherwise pause in Operator chat** with gate evidence / preview URL |
+| **Target Repo `git push`** | **Pause in Operator chat** unless `PLAYBOOK_local.md` explicitly grants push authority |
