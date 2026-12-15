@@ -145,11 +145,21 @@ setup_corhub_instance() {
   local v_gh="FAIL"
   command -v gh >/dev/null 2>&1 && v_gh="PASS"
 
-  local tool_node_version tool_gh_version tool_gh_auth_status
+  local tool_node_version tool_git_name tool_git_email tool_gh_version tool_gh_auth_status
   if command -v node >/dev/null 2>&1; then
     tool_node_version="$(node --version 2>&1 || true)"
   else
     tool_node_version="MISSING"
+  fi
+  if [ -n "$(git config --global --get user.name 2>/dev/null || true)" ]; then
+    tool_git_name="SET"
+  else
+    tool_git_name="UNSET"
+  fi
+  if [ -n "$(git config --global --get user.email 2>/dev/null || true)" ]; then
+    tool_git_email="SET"
+  else
+    tool_git_email="UNSET"
   fi
   if command -v gh >/dev/null 2>&1; then
     tool_gh_version="$(gh --version 2>&1 | head -n 1 || true)"
@@ -172,9 +182,11 @@ setup_corhub_instance() {
     echo "Check 7 (GitHub CLI 'gh' installed): ${v_gh}"
     echo ""
     echo "Tool checks (Step 6):"
-    echo "  node --version: ${tool_node_version}"
-    echo "  gh --version:   ${tool_gh_version}"
-    echo "  gh auth status: ${tool_gh_auth_status}"
+    echo "  node --version:  ${tool_node_version}"
+    echo "  git user.name:   ${tool_git_name}"
+    echo "  git user.email:  ${tool_git_email}"
+    echo "  gh --version:    ${tool_gh_version}"
+    echo "  gh auth status:  ${tool_gh_auth_status}"
     echo ""
     echo "Next steps:"
     echo "- Have a GitHub repository ready named nexus-<project> holding only README.md on main (or an existing corhub project)."
@@ -247,9 +259,9 @@ else
   setup_corhub_instance
 fi
 
-# Sync Claude Code autoMode.environment (Trusted repo + Source control) into user-level
-# ${CLAUDE_CONFIG_DIR}/settings.json (Claude Code ignores autoMode in project settings.local.json)
-# and project-local env.ROADWORK_CONFIG into corhub/.claude/settings.local.json.
+# Sync Claude Code autoMode.environment (Trusted repo + Source control) and env.ROADWORK_CONFIG
+# into user-level ${CLAUDE_CONFIG_DIR}/settings.json (leaving corhub/.claude/settings.local.json
+# untouched as a verbatim copy of corhub/skeleton/settings/settings.local.json per Directive 2).
 # Runs strictly after setup_corhub_instance so fresh-clone Check 6 has already passed.
 if [ -f /app/crew-repos.mjs ] && { [ -n "${NEXUS_GIT_REMOTE:-}" ] || [ -f "${XDG_CONFIG_HOME}/crew-repos.json" ] || [ -n "${ROADWORK_GUIDEBOOK_TEMPLATES_URL:-}" ]; }; then
   node --input-type=module -e '

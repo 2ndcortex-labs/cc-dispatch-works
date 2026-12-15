@@ -6832,8 +6832,8 @@ configure_claude_hooks
 NODE_EOF
 echo "Utility crew corhub/nexus stub & nexus auto-create tests passed!"
 
-# 47. Claude Code autoMode.environment (Trusted repo + tight per-crew Source control) synced into user-level settings.json
-echo "47. Testing Claude autoMode.environment sync into user-level settings.json & ROADWORK_CONFIG into settings.local.json..."
+# 47. Claude Code autoMode.environment & env.ROADWORK_CONFIG synced into user-level settings.json (leaving settings.local.json untouched)
+echo "47. Testing Claude autoMode.environment & ROADWORK_CONFIG sync into user-level settings.json..."
 node --input-type=module << 'NODE_EOF'
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6909,7 +6909,9 @@ try {
     'Source control: github.com/2ndcortex-labs/nexus-alpha',
   ]);
 
-  // 3. Direct boot-time helper call writes autoMode to user settings.json + ROADWORK_CONFIG to settings.local.json
+  // 3. Direct boot-time helper call writes both autoMode and env.ROADWORK_CONFIG to user settings.json
+  //    while leaving corhub/.claude/settings.local.json untouched per Directive 2
+  const localBefore = fs.readFileSync(localSettingsPath, 'utf8');
   const r3 = syncClaudeAutoModeEnvironment([], {
     workspaceDir: ws,
     configDir: cfgDir,
@@ -6918,23 +6920,22 @@ try {
   });
   assert.equal(r3.updated, true);
   assert.equal(r3.path, userSettingsPath);
-  assert.equal(r3.localSettingsPath, localSettingsPath);
   assert.equal(r3.trustedRepo, 'acme-works/nexus-alpha');
-  const s3Local = JSON.parse(fs.readFileSync(r3.localSettingsPath, 'utf8'));
-  assert.equal('autoMode' in s3Local, false, 'settings.local.json must not contain autoMode');
-  assert.equal(JSON.parse(s3Local.env.ROADWORK_CONFIG)['guidebook-templates'], 'https://github.com/acme-works/roadwork-guidebook-templates');
+  assert.equal(fs.readFileSync(localSettingsPath, 'utf8'), localBefore, 'settings.local.json must remain untouched');
+  const s3User = JSON.parse(fs.readFileSync(r3.path, 'utf8'));
+  assert.equal(JSON.parse(s3User.env.ROADWORK_CONFIG)['guidebook-templates'], 'https://github.com/acme-works/roadwork-guidebook-templates');
 
-  // Preserve existing ROADWORK_CONFIG keys when merging guidebook-templates
-  s3Local.env.ROADWORK_CONFIG = JSON.stringify({ 'review-mode': 'file', 'model-heavy': 'opus' });
-  fs.writeFileSync(r3.localSettingsPath, JSON.stringify(s3Local, null, 2));
+  // Preserve existing ROADWORK_CONFIG keys in user settings.json when merging guidebook-templates
+  s3User.env.ROADWORK_CONFIG = JSON.stringify({ 'review-mode': 'file', 'model-heavy': 'opus' });
+  fs.writeFileSync(r3.path, JSON.stringify(s3User, null, 2));
   syncClaudeAutoModeEnvironment([], {
     workspaceDir: ws,
     configDir: cfgDir,
     nexusRepoUrl: 'acme-works/nexus-alpha',
     guidebookTemplatesUrl: 'https://github.com/acme-works/my-roadwork-guidebook-templates',
   });
-  const s4Local = JSON.parse(fs.readFileSync(r3.localSettingsPath, 'utf8'));
-  const rwCfg4 = JSON.parse(s4Local.env.ROADWORK_CONFIG);
+  const s4User = JSON.parse(fs.readFileSync(r3.path, 'utf8'));
+  const rwCfg4 = JSON.parse(s4User.env.ROADWORK_CONFIG);
   assert.equal(rwCfg4['review-mode'], 'file');
   assert.equal(rwCfg4['model-heavy'], 'opus');
   assert.equal(rwCfg4['guidebook-templates'], 'https://github.com/acme-works/my-roadwork-guidebook-templates');

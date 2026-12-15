@@ -284,12 +284,12 @@ export function resolveProjectLocalSettingsFile(options = {}) {
 }
 
 /**
- * Sync Claude Code `autoMode.environment` ("Trusted repo:" and "Source control:") into
- * user-level `${CLAUDE_CONFIG_DIR}/settings.json` (i.e. `~/.claude/settings.json` — Claude Code
- * ignores `autoMode` in project-local `.claude/settings.local.json`), while keeping project-local
- * `env.ROADWORK_CONFIG` (e.g. `guidebook-templates`) in `<workspace>/corhub/.claude/settings.local.json`
- * and stripping any legacy ignored `autoMode` block from `settings.local.json`.
- * Preserves `$defaults` and every other key/entry in both settings files.
+ * Sync Claude Code `autoMode.environment` ("Trusted repo:" and "Source control:") and
+ * `env.ROADWORK_CONFIG` (e.g. `guidebook-templates`) into user-level `${CLAUDE_CONFIG_DIR}/settings.json`
+ * (i.e. `~/.claude/settings.json`), keeping `<workspace>/corhub/.claude/settings.local.json`
+ * untouched as a verbatim copy of `corhub/skeleton/settings/settings.local.json` (and stripping
+ * any legacy ignored `autoMode` block from `settings.local.json` on older containers).
+ * Preserves `$defaults` and every other key/entry in user-level `settings.json`.
  * Reference (RO) repos are intentionally excluded from `Source control:`.
  */
 export function syncClaudeAutoModeEnvironment(reposList = [], options = {}) {
@@ -341,8 +341,8 @@ export function syncClaudeAutoModeEnvironment(reposList = [], options = {}) {
   let userUpdated = false;
   let localUpdated = false;
 
-  // 1. Write `autoMode.environment` into user-level `${CLAUDE_CONFIG_DIR}/settings.json`
-  if (sourceControlRepos.length > 0 || userExists) {
+  // 1. Write `autoMode.environment` and `env.ROADWORK_CONFIG` into user-level `${CLAUDE_CONFIG_DIR}/settings.json`
+  if (sourceControlRepos.length > 0 || guidebookTemplatesUrl || userExists) {
     let userCfg = {};
     if (userExists) {
       try {
@@ -353,6 +353,7 @@ export function syncClaudeAutoModeEnvironment(reposList = [], options = {}) {
       }
     }
 
+    let userDirty = false;
     const hadAuto = Boolean(userCfg.autoMode && typeof userCfg.autoMode === 'object' && !Array.isArray(userCfg.autoMode));
     if (sourceControlRepos.length > 0 || hadAuto) {
       const prevAuto = hadAuto ? { ...userCfg.autoMode } : {};
@@ -380,32 +381,11 @@ export function syncClaudeAutoModeEnvironment(reposList = [], options = {}) {
       }
 
       userCfg.autoMode = { ...prevAuto, environment: nextEnv };
-      writeAtomicFile(userSettingsPath, JSON.stringify(userCfg, null, 2) + '\n', 0o600);
-      userUpdated = true;
-    }
-  }
-
-  // 2. Keep project-local `env.ROADWORK_CONFIG` in `corhub/.claude/settings.local.json`
-  //    and strip any legacy ignored `autoMode` block if present there.
-  if (localExists || guidebookTemplatesUrl) {
-    let localCfg = {};
-    if (localExists) {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(localSettingsPath, 'utf8'));
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) localCfg = parsed;
-      } catch {
-        localCfg = {};
-      }
-    }
-
-    let localDirty = false;
-    if (Object.prototype.hasOwnProperty.call(localCfg, 'autoMode')) {
-      delete localCfg.autoMode;
-      localDirty = true;
+      userDirty = true;
     }
 
     if (guidebookTemplatesUrl) {
-      const prevEnvObj = (localCfg.env && typeof localCfg.env === 'object' && !Array.isArray(localCfg.env)) ? { ...localCfg.env } : {};
+      const prevEnvObj = (userCfg.env && typeof userCfg.env === 'object' && !Array.isArray(userCfg.env)) ? { ...userCfg.env } : {};
       let rwCfg = {};
       if (typeof prevEnvObj.ROADWORK_CONFIG === 'string' && prevEnvObj.ROADWORK_CONFIG.trim()) {
         try {
@@ -414,11 +394,28 @@ export function syncClaudeAutoModeEnvironment(reposList = [], options = {}) {
         } catch {}
       }
       rwCfg['guidebook-templates'] = guidebookTemplatesUrl;
-      localCfg.env = { ...prevEnvObj, ROADWORK_CONFIG: JSON.stringify(rwCfg) };
-      localDirty = true;
+      userCfg.env = { ...prevEnvObj, ROADWORK_CONFIG: JSON.stringify(rwCfg) };
+      userDirty = true;
     }
 
-    if (localDirty) {
+    if (userDirty) {
+      writeAtomicFile(userSettingsPath, JSON.stringify(userCfg, null, 2) + '\n', 0o600);
+      userUpdated = true;
+    }
+  }
+
+  // 2. Keep `corhub/.claude/settings.local.json` untouched per Directive 2 — only strip
+  //    a legacy ignored `autoMode` block if an older container still has one.
+  if (localExists) {
+    let localCfg = null;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(localSettingsPath, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) localCfg = parsed;
+    } catch {
+      localCfg = null;
+    }
+    if (localCfg && Object.prototype.hasOwnProperty.call(localCfg, 'autoMode')) {
+      delete localCfg.autoMode;
       writeAtomicFile(localSettingsPath, JSON.stringify(localCfg, null, 2) + '\n', 0o644);
       localUpdated = true;
     }
