@@ -846,7 +846,22 @@ function extractStandupTokenFromArgs(args = {}) {
   return m ? m[1] : '';
 }
 
-async function dispatchStandupMcpMessage(msg, env) {
+function resolveWorksProjectMcpName(env, requestUrl = '') {
+  const explicit = String(env.WORKS_MCP_NAME || '').trim();
+  if (explicit) return explicit;
+  let hostLabel = '';
+  try {
+    const host = String(requestUrl ? new URL(requestUrl).hostname : '').trim().toLowerCase();
+    const first = host.split('.')[0] || '';
+    if (first && first !== 'cc-dispatch-works' && first !== 'localhost') {
+      hostLabel = first.replace(/^cc-dispatch-/, '') || first;
+    }
+  } catch {}
+  const label = hostLabel || String(env.WORKS_LABEL || env.ORG_NAME || env.ROSTER_NAME || '').trim();
+  return label ? `Works Project MCP (${label})` : 'Works Project MCP';
+}
+
+async function dispatchStandupMcpMessage(msg, env, requestUrl = '') {
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
     return {
       jsonrpc: '2.0',
@@ -876,8 +891,8 @@ async function dispatchStandupMcpMessage(msg, env) {
           tools: { listChanged: false },
         },
         serverInfo: {
-          name: 'cc-dispatch-standup',
-          version: '1.0.0',
+          name: resolveWorksProjectMcpName(env, requestUrl),
+          version: '1.1.0',
         },
         instructions:
           'You are the Commissioner for this Project. For follow-up reviews, call get_project_standup_context with the standup_token (su_...) ' +
@@ -1093,7 +1108,7 @@ async function handleStandupMcpRequest(request, env) {
     }
     const responses = [];
     for (const item of parsedBody) {
-      const r = await dispatchStandupMcpMessage(item, env);
+      const r = await dispatchStandupMcpMessage(item, env, request.url);
       if (r !== null) responses.push(r);
     }
     if (responses.length === 0) {
@@ -1105,7 +1120,7 @@ async function handleStandupMcpRequest(request, env) {
     });
   }
 
-  const single = await dispatchStandupMcpMessage(parsedBody, env);
+  const single = await dispatchStandupMcpMessage(parsedBody, env, request.url);
   if (single === null) {
     return new Response(null, { status: 202, headers: STANDUP_MCP_CORS_HEADERS });
   }

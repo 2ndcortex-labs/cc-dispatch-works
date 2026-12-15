@@ -4450,7 +4450,13 @@ const mcpCall = async (rpc) => {
 const rInit = await mcpCall({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'gemini', version: '1.0' } } });
 assert.equal(rInit.status, 200);
 assert.equal(rInit.json.result.protocolVersion, '2025-03-26');
-assert.equal(rInit.json.result.serverInfo.name, 'cc-dispatch-standup');
+assert.equal(rInit.json.result.serverInfo.name, 'Works Project MCP (2ndcortex-labs)');
+const rInitTest = await worker.fetch(new Request('https://cc-dispatch-test.cc-dispatch.app/mcp/project', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'gemini', version: '1.0' } } }),
+}), env);
+assert.equal((await rInitTest.json()).result.serverInfo.name, 'Works Project MCP (test)');
 
 const rNotif = await mcpCall({ jsonrpc: '2.0', method: 'notifications/initialized' });
 assert.equal(rNotif.status, 202);
