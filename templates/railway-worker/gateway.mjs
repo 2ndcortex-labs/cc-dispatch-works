@@ -2553,6 +2553,7 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       <span class="slug"><span id="state-dot" class="dot"></span><span id="slug-label">${escapeHtml(slug)}</span></span>
       <span id="flavor-pill" class="pill hidden" data-tip="Crew Type (Roadwork vs. Utility)."></span>
       <a id="gh-pill" class="pill hidden" href="/github-auth" target="_blank" rel="noopener noreferrer" data-tip="GitHub repo access status. Click to open /github-auth."></a>
+      <span id="repos-pill" class="pill hidden" data-tip="Seated Target (R/W) and Reference (RO) repositories."></span>
       <button id="state-pill" class="pill" type="button" style="cursor:default;font-family:inherit;" data-tip="Live tmux pane & Claude Code activity (auto-refreshes every 5s).">Connecting…</button>
       <span id="billing-pill" class="pill hidden" data-tip="Active Claude billing mode for this crew."></span>
       <button id="model-effort-btn" class="pill pill-btn" type="button" data-tip="Active Claude model & thinking effort. Click to switch model or effort level live (and save to settings.json).">⚙ Model · default ▾</button>
@@ -2571,8 +2572,8 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       <button id="prompts-menu-btn" class="btn hidden" type="button" data-tip="Context-aware 1-click quick prompts to send when Claude Code is idle.">⚡ ▾</button>
       <button id="sugg-btn" class="btn subtle" type="button" data-tip="Claude's greyed-out next-prompt suggestions are OFF by default to save tokens. Click to turn ON (costs extra background tokens on every turn).">💡 Sugg: Off</button>
       <button id="toggle-super-btn" class="btn pause" type="button" data-paused="0" data-tip="Take manual control of this Crew (locks Super write access; Crew keeps running). Click '✋ Operator Control' on the left to hand control back.">✋ Take Control</button>
-      <button id="preview-btn" class="btn subtle" type="button" data-tip="Private operator previews (/workspace/preview/ files &amp; auto-detected live dev servers). Click to open or copy links.">🌐 Preview ▾</button>
-      <a class="btn subtle" href="/control" target="_blank" rel="noopener noreferrer" data-tip="Open this crew's /control page.">Control</a>
+      <button id="preview-btn" class="btn subtle" type="button" data-tip="Private operator previews (/workspace/preview/ files, Roadwork /__roadwork/ docs &amp; auto-detected live dev servers). Click to open or copy links.">🌐 Preview ▾</button>
+      <a class="btn subtle" href="/tooling-secrets" target="_blank" rel="noopener noreferrer" data-tip="Browser-masked Plane A tooling secret drop-in form (/tooling-secrets).">🔑 Secrets</a>
       <a id="dispatch-link" class="btn subtle" href="#" target="_blank" rel="noopener noreferrer" data-tip="Open the Works-wide CC Dispatch Works dashboard.">Dispatch</a>
       <a class="btn subtle" href="/terminal/?raw=1" data-tip="Escape hatch (/terminal/?raw=1): opens plain ttyd with no status bar and no auto-launch.">Raw</a>
       <button id="collapse-btn" class="btn subtle" type="button" data-tip="Collapse status bar into a corner pill for full-screen terminal space.">▴</button>
@@ -2654,7 +2655,10 @@ function renderTerminalWrapperPage(initialLaunch = null) {
     <div id="preview-body"></div>
     <div class="pop-actions" style="justify-content:space-between;align-items:center;">
       <button id="preview-copy-btn" class="btn subtle" type="button">📋 Copy URL</button>
-      <a id="preview-gallery-link" class="btn" href="#" target="_blank" rel="noopener noreferrer">Open Gallery ↗</a>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <a id="preview-docs-link" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer" data-tip="Read-only Roadwork Markdown docs viewer (/__roadwork/).">📄 Docs ↗</a>
+        <a id="preview-gallery-link" class="btn" href="#" target="_blank" rel="noopener noreferrer">Open Gallery ↗</a>
+      </div>
     </div>
   </div>
 
@@ -2680,8 +2684,9 @@ function renderTerminalWrapperPage(initialLaunch = null) {
         <ul class="help-list">
           <li><span class="help-key">🚧 Roadwork / 🔧 Utility</span><span>This Crew's type (structured Roadwork lifecycle vs. lightweight Utility workspace).</span></li>
           <li><span class="help-key">GH ✓ / GH ⚠</span><span>Whether this crew has a verified GitHub token connected. Click to manage tokens at <code>/github-auth</code>.</span></li>
+          <li><span class="help-key">📦 N Target</span><span>Seated Target (R/W, a.k.a. Claude&rsquo;s <code>Trusted repo</code>) &amp; Reference (RO) repos from Dispatch. Shows amber <strong>📦 0 Target</strong> if no Target repo is assigned yet. Target repos &amp; <code>ROADWORK_CONFIG</code> auto-sync into user-level <code>~/.claude/settings.json</code> (<code>CLAUDE_CONFIG_DIR/settings.json</code>).</span></li>
           <li><span class="help-key">State Pill</span><span>Shows live tmux &amp; Claude state: <strong>Working</strong>, <strong>Claude Idle</strong>, <strong>✋ Operator Control</strong> (Crew is running; Super write access is locked — click to hand back!), <strong>Needs Input</strong>, <strong>Shell Idle</strong>, or a running command.</span></li>
-          <li><span class="help-key">🔑 Billing (claude sub)</span><span><strong>Billing mode:</strong> interactive claude.ai Pro/Max <strong>subscription</strong> (OAuth persisted on <code>/workspace</code>; enables Claude Remote Control).</span></li>
+          <li><span class="help-key">🔑 Billing (claude sub)</span><span><strong>Billing mode:</strong> interactive claude.ai Pro/Max <strong>subscription</strong> (OAuth persisted on <code>/workspace</code>; enables Claude Remote Control and monotonic 20–120s Works-wide Sub send-slot spacing).</span></li>
           <li><span class="help-key">💳 API / 🔀 Broker / OpenRouter</span><span><strong>Billing mode:</strong> pay-as-you-go via <strong>Project Broker (3-Tier Vault)</strong> (zero raw upstream keys on container; routes <code>opus</code>/<code>sonnet</code>/<code>haiku</code> via Dispatch), direct Anthropic API, or OpenRouter with live session spend (<code>$x.xx</code>). Consumer OAuth is automatically parked so it can never fall back silently.</span></li>
           <li><span class="help-key">⚙ Model · effort ▾</span><span>Shows active Claude model &amp; thinking effort. <strong>Click to switch</strong> model or effort live (applies via <code>/model</code> &amp; <code>/effort</code> when idle and persists to <code>settings.json</code>).</span></li>
           <li><span class="help-key">Ctx % ▾</span><span>Context window fill (amber ≥70%, red ≥85%). <strong>Click</strong> to run <code>/compact</code> or <code>/autocompact 400k</code>, or run <code>/autocompact XXXk</code> on the command line to set ongoing context efficiency and save tokens.</span></li>
@@ -2699,8 +2704,8 @@ function renderTerminalWrapperPage(initialLaunch = null) {
           <li><span class="help-key">⚡ ▾</span><span>Quick-prompts menu (status update, checkpoint/handoff summary, or launch checks) when Claude is idle.</span></li>
           <li><span class="help-key">💡 Sugg: Off / On</span><span>Toggles Claude Code's greyed-out next-prompt suggestions in <code>settings.json</code>. <strong>Off by default</strong> — turning it on costs extra background tokens on every turn.</span></li>
           <li><span class="help-key">✋ Take Control</span><span>Locks Super write access so you can steer this Crew manually (same as <code>/cc-super-pause</code> in Claude Code; the Crew keeps running). Click the purple <strong>✋ Operator Control</strong> pill on the left (or send <code>/cc-super-resume</code> in Claude Code) to hand control back.</span></li>
-          <li><span class="help-key">🌐 Preview ▾</span><span>Opens private operator previews (files in <code>/workspace/preview/</code> and auto-detected live dev servers on ports 3000/5173/4321/8000/4000/8088) at <code>https://${escapeHtml(slug)}-preview.&lt;domain&gt;</code>.</span></li>
-          <li><span class="help-key">Control / Dispatch</span><span>Quick links to this crew's <code>/control</code> page and the Works-wide CC Dispatch Works dashboard.</span></li>
+          <li><span class="help-key">🌐 Preview ▾</span><span>Opens private operator previews (files in <code>/workspace/preview/</code>, read-only Roadwork docs at <code>/__roadwork/</code>, and auto-detected live dev servers on ports 3000/5173/4321/8000/4000/8088) at <code>https://${escapeHtml(slug)}-preview.&lt;domain&gt;</code>.</span></li>
+          <li><span class="help-key">🔑 Secrets / Dispatch</span><span>Quick links to this crew's browser-masked Plane A secret drop-in form (<code>/tooling-secrets</code>) and the Works-wide CC Dispatch Works dashboard (legacy <code>/control</code> page remains available directly).</span></li>
           <li><span class="help-key">Raw</span><span>Escape hatch (<code>/terminal/?raw=1</code>): opens plain <code>ttyd</code> with no status bar and no auto-launch.</span></li>
           <li><span class="help-key">▴ / ?</span><span>Collapse the bar into a corner pill, or open this live guide.</span></li>
         </ul>
@@ -2741,6 +2746,7 @@ function renderTerminalWrapperPage(initialLaunch = null) {
     const updCcPillEl = document.getElementById('upd-cc-pill');
     const toolPillEl = document.getElementById('tool-pill');
     const ghPillEl = document.getElementById('gh-pill');
+    const reposPillEl = document.getElementById('repos-pill');
     const noticePillEl = document.getElementById('notice-pill');
     const launchPrimaryBtn = document.getElementById('launch-primary-btn');
     const launchFreshBtn = document.getElementById('launch-fresh-btn');
@@ -2782,6 +2788,7 @@ function renderTerminalWrapperPage(initialLaunch = null) {
     const previewCloseBtn = document.getElementById('preview-close-btn');
     const previewBodyEl = document.getElementById('preview-body');
     const previewCopyBtn = document.getElementById('preview-copy-btn');
+    const previewDocsLinkEl = document.getElementById('preview-docs-link');
     const previewGalleryLinkEl = document.getElementById('preview-gallery-link');
 
     let latestStatus = null;
@@ -3132,6 +3139,25 @@ function renderTerminalWrapperPage(initialLaunch = null) {
           : 'GitHub repo token not connected yet. Click to connect at /github-auth.';
       }
 
+      // 7b. Seated Target & Reference repos badge
+      if (reposPillEl && st.repos && Array.isArray(st.repos.repos)) {
+        const allRepos = st.repos.repos;
+        const targets = allRepos.filter((r) => String(r.role || 'target').toLowerCase() === 'target');
+        const refs = allRepos.filter((r) => String(r.role || '').toLowerCase() === 'reference');
+        reposPillEl.textContent = '📦 ' + targets.length + ' Target' + (refs.length > 0 ? (' · ' + refs.length + ' Ref') : '');
+        reposPillEl.className = 'pill ' + (targets.length > 0 ? 'ok' : 'warn');
+        const tipLines = [];
+        if (targets.length > 0) {
+          tipLines.push('Target (R/W): ' + targets.map((r) => r.fullName || r.mountDir).join(', '));
+        } else {
+          tipLines.push('No Target (R/W) repo seated yet — assign one on Dispatch before starting build work.');
+        }
+        if (refs.length > 0) {
+          tipLines.push('Reference (RO): ' + refs.map((r) => r.fullName || r.mountDir).join(', '));
+        }
+        reposPillEl.dataset.tip = tipLines.join(' | ');
+      }
+
       // 8. Prompt Suggestions toggle (default Off)
       const suggOn = Boolean(cs.promptSuggestionEnabled);
       suggBtn.dataset.enabled = suggOn ? '1' : '0';
@@ -3351,8 +3377,17 @@ function renderTerminalWrapperPage(initialLaunch = null) {
         previewGalleryLinkEl.href = pvLivePort ? (previewOrigin + '/__files/') : (previewOrigin + '/');
         previewGalleryLinkEl.textContent = pvLivePort ? 'Saved Files ↗' : 'Open Gallery ↗';
         previewGalleryLinkEl.classList.remove('hidden');
+        if (previewDocsLinkEl) {
+          if (!isBare) {
+            previewDocsLinkEl.href = previewOrigin + '/__roadwork/';
+            previewDocsLinkEl.classList.remove('hidden');
+          } else {
+            previewDocsLinkEl.classList.add('hidden');
+          }
+        }
         previewCopyBtn.dataset.url = pvLivePort ? (previewOrigin + '/') : (previewOrigin + '/__files/');
       } else {
+        if (previewDocsLinkEl) previewDocsLinkEl.classList.add('hidden');
         previewGalleryLinkEl.classList.add('hidden');
         previewCopyBtn.dataset.url = '';
       }
@@ -4294,6 +4329,8 @@ export const server = http.createServer((req, res) => {
     const pane = inspectTerminalPane();
     const claudeState = readClaudeState();
     const forceFresh = urlObj.searchParams.get('refresh') === '1';
+    let reposSummary = { ok: true, count: 0, repos: [] };
+    try { reposSummary = readCrewReposStatus(); } catch {}
     getPreviewSummary({ forceFresh }).then((preview) => {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({
@@ -4301,6 +4338,7 @@ export const server = http.createServer((req, res) => {
         worker: slug,
         terminal: { ...pane, needsResumeChecks: computeNeedsResumeChecks(pane, claudeState) },
         github: getGitHubStatusSummary(),
+        repos: reposSummary,
         claudeSettings: readClaudeSettings(),
         orgMeta: readOrgMeta(),
         preview,
@@ -4313,6 +4351,7 @@ export const server = http.createServer((req, res) => {
         worker: slug,
         terminal: { ...pane, needsResumeChecks: computeNeedsResumeChecks(pane, claudeState) },
         github: getGitHubStatusSummary(),
+        repos: reposSummary,
         claudeSettings: readClaudeSettings(),
         orgMeta: readOrgMeta(),
         preview: { dir: '', livePort: null, files: [] },
