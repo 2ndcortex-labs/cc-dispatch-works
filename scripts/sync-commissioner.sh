@@ -125,8 +125,8 @@ Public, Works-optional **Works Project Commissioner Constitution**, **Works Proj
 
 ## Quick Start (True Single Source of Truth — Gemini, Claude, ChatGPT)
 
-### 1. Connect the Public Read-Only Spec MCP Server (Once)
-Add this StreamableHTTP MCP server (**No authentication**):
+### 1. Connect the `Works Project Commissioner Specs` MCP Server (Once)
+Add this StreamableHTTP MCP server (**Name:** `Works Project Commissioner Specs`, **No authentication**):
 
 `https://commissioner.cc-dispatch.app/mcp`
 
