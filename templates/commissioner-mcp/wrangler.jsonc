@@ -1,0 +1,11 @@
+{
+  "name": "cc-dispatch-commissioner-mcp",
+  "main": "worker.mjs",
+  "compatibility_date": "2025-03-01",
+  "routes": [
+    {
+      "pattern": "commissioner.cc-dispatch.app",
+      "custom_domain": true
+    }
+  ]
+}
