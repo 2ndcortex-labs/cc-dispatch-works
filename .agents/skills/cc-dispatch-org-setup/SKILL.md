@@ -81,7 +81,9 @@ Present the following clearly to the user (substituting the real `<REPO_ROOT>` p
      | `SCL_CF_DOMAIN` | Bare Cloudflare domain (e.g. `mytunnels.fyi`) under which private Crew/tunnel subdomains are routed (`<crew>.mytunnels.fyi`). Must be an active zone protected by a wildcard Cloudflare Access self-hosted app (`*.<domain>`). |
      | `SCL_CF_ACCESS_CLIENT_ID` | Client ID (ends in `.access`) of a Cloudflare Zero Trust Service Token (`Zero Trust → Access → Service Auth → Service Tokens`). Must be included in a **Service Auth (`non_identity`)** policy on the `*.<SCL_CF_DOMAIN>` Access app — an `Allow` policy is not sufficient. Sent via `CF-Access-Client-Id`. |
      | `SCL_CF_ACCESS_CLIENT_SECRET` | Matching Client Secret (prefixed `cfast_`) for `SCL_CF_ACCESS_CLIENT_ID`, sent via `CF-Access-Client-Secret`. Shown only once at creation/rotation; distinct from a Cloudflare API token. |
-     | `SCL_SUPER_DOCS_REPO` | *(Recommended)* Private GitHub repo holding this Works' Super-side docs (e.g. `<works>/super-docs`, created from `2ndcortex-labs/super-docs-skeleton`). |
+     | `SCL_SUPER_DOCS_REPO` | *(Recommended)* Private GitHub repo holding this Works' Super-side docs (e.g. `<gh-org>/super-docs`, or `<gh-org>/super-docs-<works>` when multiple Works share one GitHub org; created from `2ndcortex-labs/super-docs-skeleton`). |
+     | `SCL_GITHUB_ORG` | *(Optional — Multi-Works per GH Org)* Set when multiple Works share the same GitHub org so `SCL_ORG` stays a unique Works name while `SCL_GITHUB_ORG` names the shared GitHub org. Automatically scopes `super-docs-<works>` and `nexus-<works>-<crew>` to prevent repo name collisions. |
+     | `SCL_NEXUS_REPO_PREFIX` | *(Optional)* Override prefix for auto-created private nexus repos (must start with `nexus-`; defaults to `nexus-`, or `nexus-<works>-` when `SCL_GITHUB_ORG` differs from `SCL_ORG`). |
 
    - **Admin Dispatch Settings** *(needed to deploy Dispatch & spin up new Crews; operate-only teammates can skip)*:
      | Setting | Description |

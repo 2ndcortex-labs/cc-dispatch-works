@@ -6984,6 +6984,26 @@ try {
   );
   assert.equal(listed.repoUrl, 'https://github.com/acme-works/roadwork-guidebook-templates');
   assert.deepEqual(listed.slugs, ['cloudflare-workers', 'typescript-standards']);
+
+  // 5. Multiple Works sharing a single GitHub Org: non-colliding nexus prefixes & Works-specific guidebook fallback
+  const { resolveNexusRepoPrefix } = await import('./templates/fleet-dashboard/docs.mjs');
+  assert.equal(resolveNexusRepoPrefix({ ORG_NAME: 'acme-org', GITHUB_ORG: 'acme-org' }), 'nexus-');
+  assert.equal(resolveNexusRepoPrefix({ ORG_NAME: 'works-alpha', GITHUB_ORG: 'acme-org' }), 'nexus-works-alpha-');
+  assert.equal(resolveNexusRepoPrefix({ ORG_NAME: 'works-beta', GITHUB_ORG: 'acme-org' }), 'nexus-works-beta-');
+  assert.equal(resolveNexusRepoPrefix({ ORG_NAME: 'works-beta', GITHUB_ORG: 'acme-org', NEXUS_REPO_PREFIX: 'custom' }), 'nexus-custom-');
+
+  const worksSpecificGb = await discoverWorksGuidebookTemplatesRepo(
+    { ORG_NAME: 'works-beta', GITHUB_ORG: 'acme-org', GITHUB_ADMIN_TOKEN: 'tok' },
+    {
+      fetchImpl: async (u) => {
+        if (String(u).endsWith('/repos/acme-org/roadwork-guidebook-templates-works-beta')) {
+          return new Response(JSON.stringify({ name: 'roadwork-guidebook-templates-works-beta', html_url: 'https://github.com/acme-org/roadwork-guidebook-templates-works-beta', archived: false }), { status: 200 });
+        }
+        return new Response('Not found', { status: 404 });
+      },
+    }
+  );
+  assert.equal(worksSpecificGb, 'https://github.com/acme-org/roadwork-guidebook-templates-works-beta');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

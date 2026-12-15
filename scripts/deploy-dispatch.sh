@@ -77,15 +77,32 @@ HOSTNAME="${SUBDOMAIN}.${CLEAN_DOMAIN}"
 ACCOUNT_ID="${SCL_CF_ACCOUNT_ID:?SCL_CF_ACCOUNT_ID required}"
 CLEAN_CF_API_TOKEN="$(printf '%s' "${SCL_CF_API_TOKEN:?SCL_CF_API_TOKEN required}" | tr -d '\r\n' | sed -E 's/^[[:space:]"'"'"']+//; s/[[:space:]"'"'"']+$//; s/^[Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+//')"
 ORG_LABEL="${SCL_ORG:-}"
-CLEAN_SUPER_DOCS_REPO="$(printf '%s' "${SCL_SUPER_DOCS_REPO:-${ORG_LABEL:+${ORG_LABEL}/super-docs}}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
+WORKS_SAFE="$(printf '%s' "${ORG_LABEL}" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9-' '-' | sed -E 's/^-+//; s/-+$//')"
+# Support multiple Works sharing a single GitHub Org:
+# SCL_GITHUB_ORG (or owner extracted from SCL_SUPER_DOCS_REPO) identifies the GitHub owner/org,
+# while SCL_ORG identifies this distinct Works instance.
+EXPLICIT_DOCS_CLEAN="$(printf '%s' "${SCL_SUPER_DOCS_REPO:-}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
+DOCS_OWNER_HINT=""
+case "${EXPLICIT_DOCS_CLEAN}" in
+  */*) DOCS_OWNER_HINT="${EXPLICIT_DOCS_CLEAN%%/*}" ;;
+esac
+GH_ORG_LABEL="$(printf '%s' "${SCL_GITHUB_ORG:-${DOCS_OWNER_HINT:-${ORG_LABEL}}}" | tr -d '\r\n ' | sed -E 's#^@##; s#/*$##')"
+GH_ORG_LOWER="$(printf '%s' "${GH_ORG_LABEL}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9._-')"
+if [ -n "${EXPLICIT_DOCS_CLEAN}" ]; then
+  CLEAN_SUPER_DOCS_REPO="${EXPLICIT_DOCS_CLEAN}"
+elif [ -n "${GH_ORG_LABEL}" ] && [ -n "${WORKS_SAFE}" ] && [ "${WORKS_SAFE}" != "${GH_ORG_LOWER}" ]; then
+  CLEAN_SUPER_DOCS_REPO="${GH_ORG_LABEL}/super-docs-${WORKS_SAFE}"
+else
+  CLEAN_SUPER_DOCS_REPO="${GH_ORG_LABEL:+${GH_ORG_LABEL}/super-docs}"
+fi
 GCP_PROJECT_LABEL="${SCL_GCP_PROJECT:-}"
-SUPER_RUNTIME_REPO_LABEL="$(printf '%s' "${SCL_SUPER_RUNTIME_REPO:-${ORG_LABEL:+${ORG_LABEL}/cc-super}}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
+SUPER_RUNTIME_REPO_LABEL="$(printf '%s' "${SCL_SUPER_RUNTIME_REPO:-${GH_ORG_LABEL:+${GH_ORG_LABEL}/cc-super}}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
 SUPER_DOCS_RO_TOKEN_VAL="${SCL_SUPER_DOCS_RO_TOKEN:-}"
 SUPER_DOCS_RW_TOKEN_VAL="${SCL_SUPER_DOCS_RW_TOKEN:-}"
 GITHUB_ADMIN_TOKEN_VAL="${SCL_GITHUB_ADMIN_TOKEN:-}"
 ZONE_ID="${SCL_CF_ZONE_ID:-}"
-ORG_LOWER="$(printf '%s' "${ORG_LABEL}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9._-')"
-WORKER_IMAGE_LABEL="${SCL_RAILWAY_WORKER_IMAGE:-${ORG_LOWER:+ghcr.io/${ORG_LOWER}/cc-railway-worker:latest}}"
+WORKER_IMAGE_LABEL="${SCL_RAILWAY_WORKER_IMAGE:-${GH_ORG_LOWER:+ghcr.io/${GH_ORG_LOWER}/cc-railway-worker:latest}}"
+NEXUS_PREFIX_LABEL="$(printf '%s' "${SCL_NEXUS_REPO_PREFIX:-}" | tr -d '\r\n ')"
 RAILWAY_WORKSPACE_LABEL="${SCL_RAILWAY_WORKSPACE_ID:-}"
 HIPPOCAMPUS_URL_LABEL="$(printf '%s' "${SCL_HIPPOCAMPUS_URL:-}" | tr -d '\r\n ' | sed -E 's#/*$##')"
 HIPPOCAMPUS_NS_LABEL="$(printf '%s' "${SCL_HIPPOCAMPUS_NAMESPACE:-}" | tr -d '\r\n ')"
@@ -160,9 +177,9 @@ if [ -z "${D1_ID}" ]; then
 fi
 echo "[deploy-dispatch] Using D1 database '${D1_NAME}' (${D1_ID})."
 
-node - "${STAGE_DIR}/wrangler.jsonc" "${SUBDOMAIN}" "${ACCOUNT_ID}" "${CLEAN_DOMAIN}" "${HOSTNAME}" "${ORG_LABEL}" "${D1_NAME}" "${D1_ID}" "${CLEAN_SUPER_DOCS_REPO}" "${GCP_PROJECT_LABEL}" "${SUPER_RUNTIME_REPO_LABEL}" "${ZONE_ID}" "${WORKER_IMAGE_LABEL}" "${RAILWAY_WORKSPACE_LABEL}" "${HIPPOCAMPUS_URL_LABEL}" "${HIPPOCAMPUS_NS_LABEL}" << 'NODE_EOF'
+node - "${STAGE_DIR}/wrangler.jsonc" "${SUBDOMAIN}" "${ACCOUNT_ID}" "${CLEAN_DOMAIN}" "${HOSTNAME}" "${ORG_LABEL}" "${D1_NAME}" "${D1_ID}" "${CLEAN_SUPER_DOCS_REPO}" "${GCP_PROJECT_LABEL}" "${SUPER_RUNTIME_REPO_LABEL}" "${ZONE_ID}" "${WORKER_IMAGE_LABEL}" "${RAILWAY_WORKSPACE_LABEL}" "${HIPPOCAMPUS_URL_LABEL}" "${HIPPOCAMPUS_NS_LABEL}" "${GH_ORG_LABEL}" "${NEXUS_PREFIX_LABEL}" << 'NODE_EOF'
 const fs = require('node:fs');
-const [outPath, name, accountId, domain, hostname, orgName, d1Name, d1Id, superDocsRepo, gcpProjectId, superRuntimeRepo, zoneId, workerImage, railwayWorkspaceId, hippocampusUrl, hippocampusNs] = process.argv.slice(2);
+const [outPath, name, accountId, domain, hostname, orgName, d1Name, d1Id, superDocsRepo, gcpProjectId, superRuntimeRepo, zoneId, workerImage, railwayWorkspaceId, hippocampusUrl, hippocampusNs, githubOrg, nexusRepoPrefix] = process.argv.slice(2);
 const cfg = {
   name,
   main: 'worker.mjs',
@@ -191,6 +208,8 @@ const cfg = {
     CF_DOMAIN: domain,
     ROSTER_NAME: orgName,
     ORG_NAME: orgName,
+    ...(githubOrg ? { GITHUB_ORG: githubOrg } : {}),
+    ...(nexusRepoPrefix ? { NEXUS_REPO_PREFIX: nexusRepoPrefix } : {}),
     ...(zoneId ? { CF_ZONE_ID: zoneId } : {}),
     ...(superDocsRepo ? { SUPER_DOCS_REPO: superDocsRepo } : {}),
     ...(gcpProjectId ? { GCP_PROJECT_ID: gcpProjectId } : {}),

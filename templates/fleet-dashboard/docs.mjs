@@ -1027,6 +1027,28 @@ export function resolveGitHubOwner(env = {}) {
   return fallback && !fallback.includes('/') ? fallback : '';
 }
 
+/**
+ * Resolve the prefix for auto-created private nexus repositories (`<owner>/<prefix><crewSlug>`).
+ * - Always begins with `nexus-` (per Corhub Directive 2) and ends with `-`.
+ * - If `NEXUS_REPO_PREFIX` is explicitly set, honors it (normalizing to `nexus-...-`).
+ * - If multiple Works share the same GitHub Org (`ORG_NAME`/`ROSTER_NAME` differs from `GITHUB_ORG`),
+ *   auto-scopes to `nexus-<worksSlug>-` so two Works on the same GH org never collide on `nexus-<crewSlug>`.
+ * - When single Works matches the GitHub Org (legacy/default), returns `nexus-`.
+ */
+export function resolveNexusRepoPrefix(env = {}) {
+  const explicit = String(env.NEXUS_REPO_PREFIX || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+  if (explicit) {
+    const withStart = explicit.startsWith('nexus-') ? explicit : `nexus-${explicit.replace(/^-+/, '')}`;
+    return withStart.endsWith('-') ? withStart : `${withStart}-`;
+  }
+  const ghOwner = resolveGitHubOwner(env).toLowerCase();
+  const worksName = String(env.ROSTER_NAME || env.ORG_NAME || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
+  if (ghOwner && worksName && worksName !== ghOwner) {
+    return `nexus-${worksName}-`;
+  }
+  return 'nexus-';
+}
+
 export function hasGitHubAdminToken(env = {}) {
   return Boolean(cleanToken(env.GITHUB_ADMIN_TOKEN));
 }
@@ -1079,7 +1101,8 @@ export async function ensureNexusRepo(
     };
   }
 
-  const repo = `nexus-${slug}`;
+  const prefix = resolveNexusRepoPrefix(env);
+  const repo = `${prefix}${slug}`;
   const fullName = `${owner}/${repo}`;
   const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
   const repoUrl = `${base}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
@@ -1400,18 +1423,27 @@ export async function discoverWorksGuidebookTemplatesRepo(env, { apiBase = GITHU
     ? githubHeaders(token)
     : { Accept: 'application/vnd.github+json', 'User-Agent': 'cc-dispatch-works' };
 
-  try {
-    const exactRes = await fetchImpl(`${base}/repos/${encodeURIComponent(owner)}/roadwork-guidebook-templates`, {
-      method: 'GET',
-      headers,
-    });
-    if (exactRes.ok) {
-      const data = await exactRes.json().catch(() => ({}));
-      if (data && !data.archived) {
-        return String(data.html_url || `https://github.com/${owner}/roadwork-guidebook-templates`);
+  const worksName = String(env.ROSTER_NAME || env.ORG_NAME || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
+  const exactCandidates = [];
+  if (worksName && worksName !== owner.toLowerCase()) {
+    exactCandidates.push(`roadwork-guidebook-templates-${worksName}`);
+  }
+  exactCandidates.push('roadwork-guidebook-templates');
+
+  for (const candidate of exactCandidates) {
+    try {
+      const exactRes = await fetchImpl(`${base}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(candidate)}`, {
+        method: 'GET',
+        headers,
+      });
+      if (exactRes.ok) {
+        const data = await exactRes.json().catch(() => ({}));
+        if (data && !data.archived) {
+          return String(data.html_url || `https://github.com/${owner}/${candidate}`);
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
   try {
     const listed = await listGitHubOrgRepos(env, { orgName: owner, tokenOverride: token, includeInternal: true, apiBase: base, fetchImpl });

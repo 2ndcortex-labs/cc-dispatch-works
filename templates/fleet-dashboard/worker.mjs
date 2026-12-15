@@ -112,6 +112,7 @@ import {
   parseGeometryPlanes,
   parseGitHubRepoInput,
   resolveGitHubOwner,
+  resolveNexusRepoPrefix,
 } from './docs.mjs';
 import {
   getHippocampusMeta,
@@ -3352,6 +3353,7 @@ function renderDashboardHtml(env) {
     superRuntimeRepo: cleanRuntimeRepo,
     superRuntimeRepoUrl,
     githubOwner: resolveGitHubOwner(env),
+    nexusRepoPrefix: resolveNexusRepoPrefix(env),
     nexusAutoCreateEnabled: hasGitHubAdminToken(env),
   };
   const baseTitle = org ? `CC Dispatch Works — ${org}` : 'CC Dispatch Works';
@@ -7492,8 +7494,9 @@ function renderDashboardHtml(env) {
       const isUtility = Boolean(nwFlavorEl && (nwFlavorEl.value === 'utility' || nwFlavorEl.value === 'bare' || nwFlavorEl.value === 'solo' || nwFlavorEl.value === 'express'));
       const fl = isUtility ? 'Utility · bare' : 'Roadwork · corhub';
       const ghOwner = (latestData?.provisioning?.githubOwner || DISPATCH_META.githubOwner || '').trim();
+      const nxPrefix = (DISPATCH_META.nexusRepoPrefix || 'nexus-');
       const nexusEnabled = Boolean(latestData?.provisioning?.nexusAutoCreateEnabled ?? DISPATCH_META.nexusAutoCreateEnabled);
-      const repoRef = ghOwner ? (ghOwner + '/nexus-' + s) : ('nexus-' + s);
+      const repoRef = ghOwner ? (ghOwner + '/' + nxPrefix + s) : (nxPrefix + s);
       if (nwNexusWrapEl) nwNexusWrapEl.style.display = 'flex';
       if (nwNexusLabelEl) {
         nwNexusLabelEl.innerHTML = 'Auto-create private GitHub repo <code>' + esc(repoRef) + '</code> (<code>README.md</code> on <code>main</code>)';
