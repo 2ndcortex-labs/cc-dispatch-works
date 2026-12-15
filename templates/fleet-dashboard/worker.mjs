@@ -87,7 +87,16 @@ import {
   upsertProjectModelRoutes,
   upsertProjectRepo,
   upsertRoadProject,
+  listWorksAccessMembers,
+  upsertWorksAccessMember,
+  deleteWorksAccessMember,
 } from './orderbook.mjs';
+import {
+  buildWorksHostnames,
+  normalizeAccessEmail,
+  normalizeAccessRole,
+  syncWorksCloudflareAccess,
+} from './access.mjs';
 import {
   defaultWorkerImage,
   getFleetRailwayUsage,
@@ -1890,6 +1899,52 @@ export async function handleWorkerAction(request, env, slug, action) {
   return jsonResponse({ ok: true, ...res.data });
 }
 
+async function collectWorksCrewSlugs(env, extraSlugs = []) {
+  const slugSet = new Set();
+  for (const s of (Array.isArray(extraSlugs) ? extraSlugs : [])) {
+    const clean = String(s || '').trim().toLowerCase();
+    if (clean) slugSet.add(clean);
+  }
+  try {
+    const discovered = await discoverWorkers(env);
+    for (const w of (Array.isArray(discovered) ? discovered : [])) {
+      if (w?.slug) slugSet.add(String(w.slug).trim().toLowerCase());
+    }
+  } catch {}
+  if (env.DB) {
+    try {
+      const projects = await listRoadProjects(env.DB);
+      for (const p of (Array.isArray(projects) ? projects : [])) {
+        for (const c of (Array.isArray(p?.crews) ? p.crews : [])) {
+          const s = String(c?.slug || c?.crew_slug || '').trim().toLowerCase();
+          if (s) slugSet.add(s);
+        }
+      }
+    } catch {}
+  }
+  return Array.from(slugSet).sort();
+}
+
+async function runWorksAccessSync(env, request, extraSlugs = []) {
+  const members = await listWorksAccessMembers(env.DB);
+  const crewSlugs = await collectWorksCrewSlugs(env, extraSlugs);
+  const reqUrl = new URL(request.url);
+  const domain = cleanDomain(env.CF_DOMAIN || '');
+  const hostnames = buildWorksHostnames({
+    dashboardHost: reqUrl.host,
+    domain,
+    crewSlugs,
+  });
+  const cfSync = await syncWorksCloudflareAccess(env, {
+    worksLabel: String(env.ROSTER_NAME || env.ORG_NAME || '').trim(),
+    dashboardHost: reqUrl.host,
+    domain,
+    crewSlugs,
+    members,
+  });
+  return { members, hostnames, cfSync };
+}
+
 export async function handleProvisionWorker(request, env) {
   const missing = [];
   if (!env.CF_ACCOUNT_ID) missing.push('CF_ACCOUNT_ID');
@@ -2053,6 +2108,16 @@ export async function handleProvisionWorker(request, env) {
 
     const workerBase = `https://${slug}.${domain}`;
     const previewBase = `https://${slug}-preview.${domain}`;
+    // Best-effort: if this Works has native Access members configured, add the new Crew's hostnames immediately
+    let accessSync = null;
+    if (env.DB) {
+      try {
+        const members = await listWorksAccessMembers(env.DB);
+        if (members.length > 0) {
+          accessSync = await runWorksAccessSync(env, request, [slug]);
+        }
+      } catch {}
+    }
     return jsonResponse({
       ok: true,
       slug,
@@ -2060,6 +2125,7 @@ export async function handleProvisionWorker(request, env) {
       crewType,
       workerFlavor,
       billingMode,
+      ...(accessSync ? { accessSync } : {}),
       urls: {
         terminal: `${workerBase}/terminal`,
         control: `${workerBase}/control`,
@@ -4491,7 +4557,8 @@ function renderDashboardHtml(env) {
       <span id="fleet-orders-pill" class="pill" style="display:none"></span>
       <button id="guidebooks-pill-btn" type="button" class="pill" style="cursor:pointer;display:none" title="Works-wide reusable Guidebook Templates (super-docs/guidebooks/ &amp; org guidebook-templates repo)">📚 Guidebooks (0)</button>
       <a id="shared-playbook-link" href="#" target="_blank" rel="noopener noreferrer" class="pill doc-md-link" data-doc-preview="1" data-doc-shared="PLAYBOOK.md" style="display:none;text-decoration:none;color:#9ecbff" data-tip="Works-wide Shared Super Playbook (shared/PLAYBOOK.md) — click to preview (Cmd/Ctrl-click for GitHub)">📖 Playbook</a>
-      <button id="top-info-help-btn" type="button" class="help-circle" data-open-group-help="works-info" style="margin-left:auto" data-tip="Help: Works telemetry bar — Domain, Crew summary, Railway spend, Turns, Orders, Guidebooks, and Shared Playbook." aria-label="Works Info Bar Help">?</button>
+      <button id="works-access-pill-btn" type="button" class="pill" style="cursor:pointer" data-tip="Manage who can access THIS Works (Dashboard, Crew terminals, and Previews) via Cloudflare Access One-Time PIN — isolated from other Works and tunnels.">👥 Access</button>
+      <button id="top-info-help-btn" type="button" class="help-circle" data-open-group-help="works-info" style="margin-left:auto" data-tip="Help: Works telemetry bar — Domain, Crew summary, Railway spend, Turns, Orders, Guidebooks, Shared Playbook, and Works Access." aria-label="Works Info Bar Help">?</button>
     </div>
     <header>
       <div class="title-row">
@@ -4523,6 +4590,34 @@ function renderDashboardHtml(env) {
       <div class="empty">Loading Road Projects and Crews in this Works...</div>
     </main>
     <section id="plan-bar" class="plan-bar"></section>
+  </div>
+
+  <!-- Native Per-Works Cloudflare Access Modal -->
+  <div id="works-access-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="wa-modal-title">
+    <div class="modal" style="max-width:600px">
+      <div class="modal-head">
+        <h2 id="wa-modal-title">👥 Works Access (Cloudflare Zero Trust)</h2>
+        <button type="button" data-close-modal="works-access-modal">✕</button>
+      </div>
+      <div style="font-size:12.5px;color:#8b949e;line-height:1.45">
+        Grant specific people email One-Time PIN access strictly to <strong>this Works&rsquo; hostnames</strong> (never exposing other Works or tunnels in your Cloudflare account). New Crews are synced automatically.
+      </div>
+      <div id="wa-status" style="font-size:12px;min-height:16px;color:#8b949e"></div>
+      <form id="wa-add-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input id="wa-email-input" type="email" required placeholder="teammate@example.com" autocomplete="off" style="flex:1;min-width:200px" />
+        <select id="wa-role-select" style="width:auto">
+          <option value="operator">Operator (Dashboard + Terminals + Previews)</option>
+          <option value="preview">Preview Only (Crew Previews only)</option>
+        </select>
+        <button id="wa-add-btn" type="submit" class="primary">+ Grant Access</button>
+      </form>
+      <div id="wa-members-list" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto"></div>
+      <div id="wa-hosts-box" style="background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:9px 11px;font-size:11.5px;color:#8b949e;line-height:1.5"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:4px;border-top:1px solid #21262d">
+        <button id="wa-sync-btn" type="button">🔄 Sync to Cloudflare Now</button>
+        <button type="button" data-close-modal="works-access-modal">Close</button>
+      </div>
+    </div>
   </div>
 
   <!-- Quick Create Road Project Stub Modal -->
@@ -8609,6 +8704,7 @@ function renderDashboardHtml(env) {
           ['Turns & Orders', 'Rolling fleet turn activity and open Dispatch Work Order counts across the Works.'],
           ['📚 Guidebooks', 'Works-wide reusable <strong>Guidebook Templates</strong> (<code>super-docs/guidebooks/</code> plus any auto-discovered <code>roadwork-guidebook-templates</code> repo in the Works GitHub org) that guide planning and build agents across projects.'],
           ['📖 Playbook', 'The Works-wide <strong>Shared Super Playbook</strong> (<code>shared/PLAYBOOK.md</code>) defining default Superintendent governance, safety invariants, and the 6-step Decision Rubric. Click to preview (Cmd/Ctrl-click for GitHub).'],
+          ['👥 Access', 'Native per-Works <strong>Cloudflare Zero Trust Access</strong> manager. Grant email One-Time PIN access (<strong>Operator</strong> = Dashboard + Terminals + Previews, or <strong>Preview Only</strong> = Crew Previews only) scoped strictly to this Works&rsquo; hostnames &mdash; never exposing other Works or personal tunnels.'],
         ],
         showFooterLinks: false,
       },
@@ -8708,6 +8804,158 @@ function renderDashboardHtml(env) {
     if (worksHelpModal) {
       worksHelpModal.addEventListener('click', (e) => {
         if (e.target === worksHelpModal) worksHelpModal.classList.remove('open');
+      });
+    }
+
+    // Native Per-Works Cloudflare Access Modal
+    const worksAccessModal = document.getElementById('works-access-modal');
+    const worksAccessPillBtn = document.getElementById('works-access-pill-btn');
+    const waStatusEl = document.getElementById('wa-status');
+    const waAddForm = document.getElementById('wa-add-form');
+    const waEmailInput = document.getElementById('wa-email-input');
+    const waRoleSelect = document.getElementById('wa-role-select');
+    const waAddBtn = document.getElementById('wa-add-btn');
+    const waMembersListEl = document.getElementById('wa-members-list');
+    const waHostsBoxEl = document.getElementById('wa-hosts-box');
+    const waSyncBtn = document.getElementById('wa-sync-btn');
+
+    function renderWorksAccessData(data) {
+      const members = Array.isArray(data?.members) ? data.members : [];
+      const curEmail = String(data?.currentUserEmail || '').toLowerCase();
+      if (worksAccessPillBtn) {
+        worksAccessPillBtn.textContent = members.length > 0 ? ('👥 Access (' + members.length + ')') : '👥 Access';
+      }
+      if (waMembersListEl) {
+        if (members.length === 0) {
+          waMembersListEl.innerHTML = '<div style="font-size:12px;color:#8b949e;padding:6px 0">No Works-specific Access members yet (currently falling back to your account wildcard <code>*.' + esc(DISPATCH_META.domain || '') + '</code> Access app). Adding a member will auto-include your own email' + (curEmail ? (' (<code>' + esc(curEmail) + '</code>)') : '') + ' as an Operator so you never lock yourself out.</div>';
+        } else {
+          waMembersListEl.innerHTML = members.map((m) => {
+            const isSelf = curEmail && m.email === curEmail;
+            const roleBadge = m.role === 'preview'
+              ? '<span class="badge blue" style="font-size:10.5px">Preview Only</span>'
+              : '<span class="badge ok" style="font-size:10.5px">Operator</span>';
+            return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;background:#0d1117;border:1px solid #21262d;border-radius:8px">'
+              + '<div style="display:flex;align-items:center;gap:8px;min-width:0">'
+                + '<span style="font-size:12.5px;color:#e6edf3;overflow:hidden;text-overflow:ellipsis">' + esc(m.email) + (isSelf ? ' <span style="color:#8b949e">(you)</span>' : '') + '</span>'
+                + roleBadge
+              + '</div>'
+              + '<button type="button" class="wa-remove-btn" data-wa-remove="' + esc(m.email) + '" style="padding:2px 8px;font-size:11px">✕ Remove</button>'
+            + '</div>';
+          }).join('');
+        }
+      }
+      if (waHostsBoxEl) {
+        const h = data?.hostnames || {};
+        const dash = h.dashboard ? ('<code>' + esc(h.dashboard) + '</code>') : '<em>none</em>';
+        const terms = Array.isArray(h.terminals) && h.terminals.length ? h.terminals.map((x) => '<code>' + esc(x) + '</code>').join(', ') : '<em>none yet</em>';
+        const prevs = Array.isArray(h.previews) && h.previews.length ? h.previews.map((x) => '<code>' + esc(x) + '</code>').join(', ') : '<em>none yet</em>';
+        waHostsBoxEl.innerHTML =
+          '<div><strong>Scoped Hostnames for This Works:</strong></div>'
+          + '<div>Dashboard: ' + dash + '</div>'
+          + '<div>Crew Terminals: ' + terms + '</div>'
+          + '<div>Crew Previews: ' + prevs + '</div>';
+      }
+    }
+
+    async function loadWorksAccess() {
+      if (waStatusEl) { waStatusEl.style.color = '#8b949e'; waStatusEl.textContent = 'Loading Works Access...'; }
+      try {
+        const res = await fetch('/api/works/access', { headers: { 'X-Requested-With': 'fetch' } });
+        const data = await res.json().catch(() => ({ ok: false, error: 'Failed to load Works Access' }));
+        if (!res.ok || !data.ok) {
+          if (waStatusEl) { waStatusEl.style.color = '#ff7b72'; waStatusEl.textContent = data.error || 'Failed to load Works Access'; }
+          return;
+        }
+        if (waStatusEl) waStatusEl.textContent = '';
+        renderWorksAccessData(data);
+      } catch (err) {
+        if (waStatusEl) { waStatusEl.style.color = '#ff7b72'; waStatusEl.textContent = String(err?.message || err); }
+      }
+    }
+
+    if (worksAccessPillBtn && worksAccessModal) {
+      worksAccessPillBtn.addEventListener('click', () => {
+        worksAccessModal.classList.add('open');
+        loadWorksAccess();
+      });
+      worksAccessModal.addEventListener('click', (e) => {
+        if (e.target === worksAccessModal) worksAccessModal.classList.remove('open');
+      });
+    }
+    if (waAddForm) {
+      waAddForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = (waEmailInput?.value || '').trim();
+        const role = (waRoleSelect?.value || 'operator').trim();
+        if (!email) return;
+        if (waAddBtn) waAddBtn.disabled = true;
+        if (waStatusEl) { waStatusEl.style.color = '#8b949e'; waStatusEl.textContent = 'Granting access & syncing Cloudflare Zero Trust...'; }
+        try {
+          const res = await fetch('/api/works/access/members', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+            body: JSON.stringify({ email, role }),
+          });
+          const data = await res.json().catch(() => ({ ok: false, error: 'Failed to update access' }));
+          if (!res.ok || !data.ok) {
+            if (waStatusEl) { waStatusEl.style.color = '#ff7b72'; waStatusEl.textContent = data.error || 'Failed to grant access'; }
+            return;
+          }
+          if (waEmailInput) waEmailInput.value = '';
+          if (waStatusEl) {
+            waStatusEl.style.color = '#86efac';
+            waStatusEl.textContent = '✓ Granted ' + role + ' access to ' + email + ' and synced to Cloudflare Access.';
+          }
+          renderWorksAccessData(data);
+        } finally {
+          if (waAddBtn) waAddBtn.disabled = false;
+        }
+      });
+    }
+    if (waMembersListEl) {
+      waMembersListEl.addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-wa-remove]');
+        if (!btn) return;
+        const email = btn.dataset.waRemove || '';
+        if (!email) return;
+        btn.disabled = true;
+        if (waStatusEl) { waStatusEl.style.color = '#8b949e'; waStatusEl.textContent = 'Revoking ' + email + ' & syncing Cloudflare Access...'; }
+        try {
+          const res = await fetch('/api/works/access/members/' + encodeURIComponent(email), {
+            method: 'DELETE',
+            headers: { 'X-Requested-With': 'fetch' },
+          });
+          const data = await res.json().catch(() => ({ ok: false, error: 'Failed to revoke access' }));
+          if (!res.ok || !data.ok) {
+            if (waStatusEl) { waStatusEl.style.color = '#ff7b72'; waStatusEl.textContent = data.error || 'Failed to revoke access'; }
+            return;
+          }
+          if (waStatusEl) { waStatusEl.style.color = '#86efac'; waStatusEl.textContent = '✓ Revoked ' + email + ' and updated Cloudflare Access.'; }
+          renderWorksAccessData(data);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+    if (waSyncBtn) {
+      waSyncBtn.addEventListener('click', async () => {
+        waSyncBtn.disabled = true;
+        if (waStatusEl) { waStatusEl.style.color = '#8b949e'; waStatusEl.textContent = 'Syncing all Works hostnames to Cloudflare Zero Trust...'; }
+        try {
+          const res = await fetch('/api/works/access/sync', {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'fetch' },
+          });
+          const data = await res.json().catch(() => ({ ok: false, error: 'Sync failed' }));
+          if (!res.ok || !data.ok) {
+            if (waStatusEl) { waStatusEl.style.color = '#ff7b72'; waStatusEl.textContent = data.error || 'Sync failed'; }
+            return;
+          }
+          if (waStatusEl) { waStatusEl.style.color = '#86efac'; waStatusEl.textContent = '✓ Synced to Cloudflare Access (' + (data.cfSync?.mode || 'ok') + ').'; }
+          renderWorksAccessData(data);
+        } finally {
+          waSyncBtn.disabled = false;
+        }
       });
     }
 
@@ -11459,6 +11707,93 @@ export default {
       const auth = await authorizeAdmin(request, env, true);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
       return handleProvisionWorker(request, env);
+    }
+
+    // Native Per-Works Cloudflare Zero Trust Access endpoints
+    if (request.method === 'GET' && url.pathname === '/api/works/access') {
+      const auth = await authorizeAdmin(request, env, false);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const currentUserEmail = normalizeAccessEmail(request.headers.get('Cf-Access-Authenticated-User-Email') || '');
+        const members = await listWorksAccessMembers(env.DB);
+        const crewSlugs = await collectWorksCrewSlugs(env);
+        const hostnames = buildWorksHostnames({
+          dashboardHost: url.host,
+          domain: env.CF_DOMAIN || '',
+          crewSlugs,
+        });
+        return jsonResponse({
+          ok: true,
+          worksLabel: String(env.ROSTER_NAME || env.ORG_NAME || '').trim(),
+          currentUserEmail,
+          members,
+          hostnames,
+        });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, Number(err?.status || 500));
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/works/access/members') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const body = await request.json().catch(() => ({}));
+        const email = normalizeAccessEmail(body?.email);
+        if (!email) return jsonResponse({ ok: false, error: 'Valid email address is required.' }, 400);
+        const role = normalizeAccessRole(body?.role);
+        const currentUserEmail = normalizeAccessEmail(request.headers.get('Cf-Access-Authenticated-User-Email') || '');
+        const existing = await listWorksAccessMembers(env.DB);
+        // Never lock the current signed-in Operator out when initializing Works Access for the first time
+        if (existing.length === 0 && currentUserEmail && currentUserEmail !== email) {
+          await upsertWorksAccessMember(env.DB, { email: currentUserEmail, role: 'operator', addedBy: 'auto-self' });
+        }
+        await upsertWorksAccessMember(env.DB, { email, role, addedBy: currentUserEmail || 'operator' });
+        const { members, hostnames, cfSync } = await runWorksAccessSync(env, request);
+        return jsonResponse({ ok: true, currentUserEmail, members, hostnames, cfSync });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, Number(err?.status || 500));
+      }
+    }
+
+    const delAccessMatch = url.pathname.match(/^\/api\/works\/access\/members\/([^/]+)$/);
+    if (request.method === 'DELETE' && delAccessMatch) {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const targetEmail = normalizeAccessEmail(decodeURIComponent(delAccessMatch[1] || ''));
+        if (!targetEmail) return jsonResponse({ ok: false, error: 'Invalid email address.' }, 400);
+        const currentUserEmail = normalizeAccessEmail(request.headers.get('Cf-Access-Authenticated-User-Email') || '');
+        const existing = await listWorksAccessMembers(env.DB);
+        const remainingOps = existing.filter((m) => m.role === 'operator' && m.email !== targetEmail);
+        if (currentUserEmail && targetEmail === currentUserEmail && existing.length > 1 && remainingOps.length === 0) {
+          return jsonResponse({
+            ok: false,
+            error: 'Cannot remove yourself while other members remain and no other Operator is configured.',
+          }, 400);
+        }
+        await deleteWorksAccessMember(env.DB, targetEmail);
+        const { members, hostnames, cfSync } = await runWorksAccessSync(env, request);
+        return jsonResponse({ ok: true, currentUserEmail, members, hostnames, cfSync });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, Number(err?.status || 500));
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/works/access/sync') {
+      const auth = await authorizeAdmin(request, env, true);
+      if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
+      if (!env.DB) return jsonResponse({ ok: false, error: 'D1 database binding (DB) not configured' }, 503);
+      try {
+        const currentUserEmail = normalizeAccessEmail(request.headers.get('Cf-Access-Authenticated-User-Email') || '');
+        const { members, hostnames, cfSync } = await runWorksAccessSync(env, request);
+        return jsonResponse({ ok: true, currentUserEmail, members, hostnames, cfSync });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, Number(err?.status || 500));
+      }
     }
 
     const docContentMatch = url.pathname.match(/^\/api\/workers\/([a-z0-9][a-z0-9-]{0,62})\/docs\/content$/);

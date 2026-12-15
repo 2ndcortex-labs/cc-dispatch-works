@@ -3312,3 +3312,59 @@ export async function reserveSubSendSlot(
 
   return { ok: false, error: 'Could not reserve subscription send slot after concurrent retries' };
 }
+
+// ---------------------------------------------------------------------------
+// Native Per-Works Cloudflare Access Members (Operators & Preview Viewers)
+// ---------------------------------------------------------------------------
+async function ensureWorksAccessTable(db) {
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS works_access_members (
+      email TEXT PRIMARY KEY,
+      role TEXT NOT NULL DEFAULT 'operator' CHECK (role IN ('operator', 'preview')),
+      added_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`
+  ).run();
+}
+
+export async function listWorksAccessMembers(db) {
+  await ensureWorksAccessTable(db);
+  const res = await db.prepare(
+    `SELECT email, role, added_by, created_at, updated_at
+     FROM works_access_members
+     ORDER BY CASE role WHEN 'operator' THEN 0 ELSE 1 END, email ASC`
+  ).all();
+  return (res?.results || []).map((r) => ({
+    email: String(r.email || '').toLowerCase(),
+    role: r.role === 'preview' ? 'preview' : 'operator',
+    addedBy: String(r.added_by || ''),
+    createdAt: String(r.created_at || ''),
+    updatedAt: String(r.updated_at || ''),
+  }));
+}
+
+export async function upsertWorksAccessMember(db, { email, role = 'operator', addedBy = '' } = {}) {
+  await ensureWorksAccessTable(db);
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    const err = new Error('Invalid email address.');
+    err.status = 400;
+    throw err;
+  }
+  const cleanRole = (role === 'preview' || role === 'viewer') ? 'preview' : 'operator';
+  const now = new Date().toISOString();
+  await db.prepare(
+    `INSERT INTO works_access_members (email, role, added_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(email) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at`
+  ).bind(cleanEmail, cleanRole, String(addedBy || '').slice(0, 120), now, now).run();
+  return { email: cleanEmail, role: cleanRole, addedBy: String(addedBy || ''), updatedAt: now };
+}
+
+export async function deleteWorksAccessMember(db, email) {
+  await ensureWorksAccessTable(db);
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const res = await db.prepare('DELETE FROM works_access_members WHERE email = ?').bind(cleanEmail).run();
+  return Number(res?.meta?.changes || 0) > 0;
+}

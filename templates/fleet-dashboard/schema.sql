@@ -299,3 +299,11 @@ CREATE TABLE IF NOT EXISTS sub_send_slots (
   last_crew_slug TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS works_access_members (
+  email TEXT PRIMARY KEY,
+  role TEXT NOT NULL DEFAULT 'operator' CHECK (role IN ('operator', 'preview')),
+  added_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

@@ -115,6 +115,7 @@ cp "${REPO_ROOT}/templates/fleet-dashboard/hippocampus.mjs" "${STAGE_DIR}/hippoc
 cp "${REPO_ROOT}/templates/fleet-dashboard/monitor-ui.mjs" "${STAGE_DIR}/monitor-ui.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/railway.mjs" "${STAGE_DIR}/railway.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/docs.mjs" "${STAGE_DIR}/docs.mjs"
+cp "${REPO_ROOT}/templates/fleet-dashboard/access.mjs" "${STAGE_DIR}/access.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/standup-constitution.mjs" "${STAGE_DIR}/standup-constitution.mjs"
 cp "${REPO_ROOT}/templates/fleet-dashboard/schema.sql" "${STAGE_DIR}/schema.sql"
 

@@ -7488,4 +7488,117 @@ assert.ok(mcpSrc.includes('X-Sub-Ticket-Seq') && mcpSrc.includes('X-Sub-Ticket-S
 NODE_EOF
 echo "Monotonic Subscription Send-Slot Ticket Server tests passed!"
 
+# 52. Native Per-Works Cloudflare Zero Trust Access Management (Operators + Preview-Only Tiers)
+echo "52. Testing Native Per-Works Cloudflare Zero Trust Access (multi-host apps, Service Auth, & tier split)..."
+node --no-warnings --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+const { buildWorksHostnames, syncWorksCloudflareAccess } = await import('./templates/fleet-dashboard/access.mjs');
+
+const hosts = buildWorksHostnames({
+  dashboardHost: 'cc-dispatch-alpha.example.com',
+  domain: 'example.com',
+  crewSlugs: ['web', 'api'],
+});
+assert.equal(hosts.dashboard, 'cc-dispatch-alpha.example.com');
+assert.deepEqual(hosts.terminals, ['api.example.com', 'web.example.com']);
+assert.deepEqual(hosts.previews, ['api-preview.example.com', 'web-preview.example.com']);
+
+// Mock Cloudflare Access API
+const cfApps = [];
+const cfPolicies = [
+  { id: 'pol-svc', name: 'Service Auth', decision: 'non_identity', reusable: true, include: [{ service_token: { token_id: 'tok-1' } }] },
+];
+let nextId = 1;
+const mockFetch = async (url, init = {}) => {
+  const u = String(url);
+  const method = String(init.method || 'GET').toUpperCase();
+  const body = init.body ? JSON.parse(init.body) : null;
+  if (u.endsWith('/access/service_tokens')) {
+    return new Response(JSON.stringify({ success: true, result: [{ id: 'tok-1', client_id: 'cid-works' }] }), { status: 200 });
+  }
+  if (u.endsWith('/access/policies') && method === 'GET') {
+    return new Response(JSON.stringify({ success: true, result: cfPolicies }), { status: 200 });
+  }
+  if (u.endsWith('/access/policies') && method === 'POST') {
+    const p = { id: `pol-${nextId++}`, reusable: true, ...body };
+    cfPolicies.push(p);
+    return new Response(JSON.stringify({ success: true, result: p }), { status: 200 });
+  }
+  if (u.includes('/access/policies/') && method === 'PUT') {
+    const id = u.split('/').pop();
+    const idx = cfPolicies.findIndex((p) => p.id === id);
+    if (idx >= 0) cfPolicies[idx] = { ...cfPolicies[idx], ...body };
+    return new Response(JSON.stringify({ success: true, result: cfPolicies[idx] }), { status: 200 });
+  }
+  if (u.endsWith('/access/apps') && method === 'GET') {
+    return new Response(JSON.stringify({ success: true, result: cfApps }), { status: 200 });
+  }
+  if (u.endsWith('/access/apps') && method === 'POST') {
+    const a = { id: `app-${nextId++}`, ...body };
+    cfApps.push(a);
+    return new Response(JSON.stringify({ success: true, result: a }), { status: 200 });
+  }
+  if (u.includes('/access/apps/') && method === 'PUT') {
+    const id = u.split('/').pop();
+    const idx = cfApps.findIndex((a) => a.id === id);
+    if (idx >= 0) cfApps[idx] = { ...cfApps[idx], ...body };
+    return new Response(JSON.stringify({ success: true, result: cfApps[idx] }), { status: 200 });
+  }
+  if (u.includes('/access/apps/') && method === 'DELETE') {
+    const id = u.split('/').pop();
+    const idx = cfApps.findIndex((a) => a.id === id);
+    if (idx >= 0) cfApps.splice(idx, 1);
+    return new Response(JSON.stringify({ success: true, result: { id } }), { status: 200 });
+  }
+  return new Response(JSON.stringify({ success: false, errors: [{ message: `Unexpected ${method} ${u}` }] }), { status: 404 });
+};
+
+const env = { CF_API_TOKEN: 'tok', CF_ACCOUNT_ID: 'acc-1', CF_ACCESS_CLIENT_ID: 'cid-works', ORG_NAME: 'alpha' };
+
+// 1. Operators only -> unified single Works Access App covering Dashboard + Terminals + Previews + Service Auth
+const s1 = await syncWorksCloudflareAccess(env, {
+  worksLabel: 'alpha',
+  dashboardHost: 'cc-dispatch-alpha.example.com',
+  domain: 'example.com',
+  crewSlugs: ['web'],
+  members: [{ email: 'owner@example.com', role: 'operator' }, { email: 'teammate@example.com', role: 'operator' }],
+  fetchImpl: mockFetch,
+});
+assert.equal(s1.mode, 'unified_works');
+assert.equal(s1.serviceAuthAttached, true);
+assert.equal(cfApps.length, 1);
+assert.deepEqual(cfApps[0].destinations.map((d) => d.uri), ['cc-dispatch-alpha.example.com', 'web.example.com', 'web-preview.example.com']);
+assert.ok(cfApps[0].policies.some((p) => p.id === 'pol-svc'), 'Service Auth policy must stay attached');
+
+// 2. Add a Preview-Only viewer -> splits previews into dedicated Previews App (Operators + Viewer) with zero duplicate destinations
+const s2 = await syncWorksCloudflareAccess(env, {
+  worksLabel: 'alpha',
+  dashboardHost: 'cc-dispatch-alpha.example.com',
+  domain: 'example.com',
+  crewSlugs: ['web'],
+  members: [
+    { email: 'owner@example.com', role: 'operator' },
+    { email: 'client@example.com', role: 'preview' },
+  ],
+  fetchImpl: mockFetch,
+});
+assert.equal(s2.mode, 'split_operator_and_preview');
+assert.equal(cfApps.length, 2);
+assert.deepEqual(s2.operatorsApp.hostnames, ['cc-dispatch-alpha.example.com', 'web.example.com']);
+assert.deepEqual(s2.previewsApp.hostnames, ['web-preview.example.com']);
+
+// 3. Remove all members -> cleans up Works-specific apps so wildcard fallback resumes
+const s3 = await syncWorksCloudflareAccess(env, {
+  worksLabel: 'alpha',
+  dashboardHost: 'cc-dispatch-alpha.example.com',
+  domain: 'example.com',
+  crewSlugs: ['web'],
+  members: [],
+  fetchImpl: mockFetch,
+});
+assert.equal(s3.mode, 'wildcard_fallback');
+assert.equal(cfApps.length, 0);
+NODE_EOF
+echo "Native Per-Works Cloudflare Zero Trust Access tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."
