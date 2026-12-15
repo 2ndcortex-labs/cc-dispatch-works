@@ -14,6 +14,7 @@
  *  - Revokes tokens & URL-scoped git credential entries cleanly when a crew seat is removed.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -267,17 +268,33 @@ function cloneRepoIfMissing(destDir, cloneUrl, defaultBranch, gitConfigFile, opt
 
 export function resolveAutoModeSettingsFile(options = {}) {
   if (options.autoModeSettingsFile) return options.autoModeSettingsFile;
+  if (options.claudeConfigDir) {
+    return path.join(path.resolve(options.claudeConfigDir), 'settings.json');
+  }
+  if (options.configDir) {
+    return path.join(path.resolve(options.configDir), 'claude', 'settings.json');
+  }
+  const claudeConfigDir = String(process.env.CLAUDE_CONFIG_DIR || '').trim() || path.join(os.homedir(), '.claude');
+  return path.join(path.resolve(claudeConfigDir), 'settings.json');
+}
+
+export function resolveProjectLocalSettingsFile(options = {}) {
+  if (options.projectLocalSettingsFile) return options.projectLocalSettingsFile;
   return path.join(path.resolve(resolveWorkspaceDir(options)), 'corhub', '.claude', 'settings.local.json');
 }
 
 /**
  * Sync Claude Code `autoMode.environment` ("Trusted repo:" and "Source control:") into
- * `<workspace>/corhub/.claude/settings.local.json` (gitignored, project-local, overrides user settings).
- * Preserves `$defaults` and every other key/entry from Corhub's skeleton settings.local.json.
+ * user-level `${CLAUDE_CONFIG_DIR}/settings.json` (i.e. `~/.claude/settings.json` — Claude Code
+ * ignores `autoMode` in project-local `.claude/settings.local.json`), while keeping project-local
+ * `env.ROADWORK_CONFIG` (e.g. `guidebook-templates`) in `<workspace>/corhub/.claude/settings.local.json`
+ * and stripping any legacy ignored `autoMode` block from `settings.local.json`.
+ * Preserves `$defaults` and every other key/entry in both settings files.
  * Reference (RO) repos are intentionally excluded from `Source control:`.
  */
 export function syncClaudeAutoModeEnvironment(reposList = [], options = {}) {
-  const settingsPath = resolveAutoModeSettingsFile(options);
+  const userSettingsPath = resolveAutoModeSettingsFile(options);
+  const localSettingsPath = resolveProjectLocalSettingsFile(options);
   const nexusFullName = normalizeFullName(
     options.nexusRepoUrl !== undefined ? options.nexusRepoUrl : (process.env.NEXUS_GIT_REMOTE || '')
   );
@@ -308,65 +325,109 @@ export function syncClaudeAutoModeEnvironment(reposList = [], options = {}) {
   ).trim();
   const guidebookTemplatesUrl = /^https?:\/\/\S+$/i.test(rawGuidebookUrl) ? rawGuidebookUrl : '';
 
-  const exists = fs.existsSync(settingsPath);
-  if (!exists && sourceControlRepos.length === 0 && !guidebookTemplatesUrl) {
-    return { updated: false, path: settingsPath, trustedRepo: '', sourceControlRepos: [], guidebookTemplatesUrl: '' };
+  const userExists = fs.existsSync(userSettingsPath);
+  const localExists = fs.existsSync(localSettingsPath);
+  if (!userExists && !localExists && sourceControlRepos.length === 0 && !guidebookTemplatesUrl) {
+    return {
+      updated: false,
+      path: userSettingsPath,
+      localSettingsPath,
+      trustedRepo: '',
+      sourceControlRepos: [],
+      guidebookTemplatesUrl: '',
+    };
   }
 
-  let cfg = {};
-  if (exists) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) cfg = parsed;
-    } catch {
-      cfg = {};
-    }
-  }
+  let userUpdated = false;
+  let localUpdated = false;
 
-  const prevAuto = (cfg.autoMode && typeof cfg.autoMode === 'object' && !Array.isArray(cfg.autoMode))
-    ? { ...cfg.autoMode }
-    : {};
-  const prevEnv = Array.isArray(prevAuto.environment) ? prevAuto.environment : [];
-  const preserved = prevEnv.filter((entry) => {
-    const s = String(entry || '').trim();
-    if (!s) return false;
-    if (/^Trusted repo:/i.test(s)) return false;
-    if (/^Source control:/i.test(s)) return false;
-    return true;
-  });
-
-  const nextEnv = [];
-  if (!preserved.includes('$defaults')) {
-    nextEnv.push('$defaults');
-  }
-  for (const item of preserved) {
-    if (!nextEnv.includes(item)) nextEnv.push(item);
-  }
-  if (trustedRepo) {
-    nextEnv.push(`Trusted repo: github.com/${trustedRepo}`);
-  }
-  if (sourceControlRepos.length > 0) {
-    nextEnv.push(`Source control: ${sourceControlRepos.map((n) => `github.com/${n}`).join(', ')}`);
-  }
-
-  cfg.autoMode = { ...prevAuto, environment: nextEnv };
-  if (guidebookTemplatesUrl) {
-    const prevEnvObj = (cfg.env && typeof cfg.env === 'object' && !Array.isArray(cfg.env)) ? { ...cfg.env } : {};
-    let rwCfg = {};
-    if (typeof prevEnvObj.ROADWORK_CONFIG === 'string' && prevEnvObj.ROADWORK_CONFIG.trim()) {
+  // 1. Write `autoMode.environment` into user-level `${CLAUDE_CONFIG_DIR}/settings.json`
+  if (sourceControlRepos.length > 0 || userExists) {
+    let userCfg = {};
+    if (userExists) {
       try {
-        const parsedRw = JSON.parse(prevEnvObj.ROADWORK_CONFIG);
-        if (parsedRw && typeof parsedRw === 'object' && !Array.isArray(parsedRw)) rwCfg = parsedRw;
-      } catch {}
+        const parsed = JSON.parse(fs.readFileSync(userSettingsPath, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) userCfg = parsed;
+      } catch {
+        userCfg = {};
+      }
     }
-    rwCfg['guidebook-templates'] = guidebookTemplatesUrl;
-    cfg.env = { ...prevEnvObj, ROADWORK_CONFIG: JSON.stringify(rwCfg) };
+
+    const hadAuto = Boolean(userCfg.autoMode && typeof userCfg.autoMode === 'object' && !Array.isArray(userCfg.autoMode));
+    if (sourceControlRepos.length > 0 || hadAuto) {
+      const prevAuto = hadAuto ? { ...userCfg.autoMode } : {};
+      const prevEnv = Array.isArray(prevAuto.environment) ? prevAuto.environment : [];
+      const preserved = prevEnv.filter((entry) => {
+        const s = String(entry || '').trim();
+        if (!s) return false;
+        if (/^Trusted repo:/i.test(s)) return false;
+        if (/^Source control:/i.test(s)) return false;
+        return true;
+      });
+
+      const nextEnv = [];
+      if (!preserved.includes('$defaults')) {
+        nextEnv.push('$defaults');
+      }
+      for (const item of preserved) {
+        if (!nextEnv.includes(item)) nextEnv.push(item);
+      }
+      if (trustedRepo) {
+        nextEnv.push(`Trusted repo: github.com/${trustedRepo}`);
+      }
+      if (sourceControlRepos.length > 0) {
+        nextEnv.push(`Source control: ${sourceControlRepos.map((n) => `github.com/${n}`).join(', ')}`);
+      }
+
+      userCfg.autoMode = { ...prevAuto, environment: nextEnv };
+      writeAtomicFile(userSettingsPath, JSON.stringify(userCfg, null, 2) + '\n', 0o600);
+      userUpdated = true;
+    }
   }
-  writeAtomicFile(settingsPath, JSON.stringify(cfg, null, 2) + '\n', 0o644);
+
+  // 2. Keep project-local `env.ROADWORK_CONFIG` in `corhub/.claude/settings.local.json`
+  //    and strip any legacy ignored `autoMode` block if present there.
+  if (localExists || guidebookTemplatesUrl) {
+    let localCfg = {};
+    if (localExists) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(localSettingsPath, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) localCfg = parsed;
+      } catch {
+        localCfg = {};
+      }
+    }
+
+    let localDirty = false;
+    if (Object.prototype.hasOwnProperty.call(localCfg, 'autoMode')) {
+      delete localCfg.autoMode;
+      localDirty = true;
+    }
+
+    if (guidebookTemplatesUrl) {
+      const prevEnvObj = (localCfg.env && typeof localCfg.env === 'object' && !Array.isArray(localCfg.env)) ? { ...localCfg.env } : {};
+      let rwCfg = {};
+      if (typeof prevEnvObj.ROADWORK_CONFIG === 'string' && prevEnvObj.ROADWORK_CONFIG.trim()) {
+        try {
+          const parsedRw = JSON.parse(prevEnvObj.ROADWORK_CONFIG);
+          if (parsedRw && typeof parsedRw === 'object' && !Array.isArray(parsedRw)) rwCfg = parsedRw;
+        } catch {}
+      }
+      rwCfg['guidebook-templates'] = guidebookTemplatesUrl;
+      localCfg.env = { ...prevEnvObj, ROADWORK_CONFIG: JSON.stringify(rwCfg) };
+      localDirty = true;
+    }
+
+    if (localDirty) {
+      writeAtomicFile(localSettingsPath, JSON.stringify(localCfg, null, 2) + '\n', 0o644);
+      localUpdated = true;
+    }
+  }
 
   return {
-    updated: true,
-    path: settingsPath,
+    updated: userUpdated || localUpdated,
+    path: userSettingsPath,
+    localSettingsPath,
     trustedRepo,
     sourceControlRepos,
     guidebookTemplatesUrl,

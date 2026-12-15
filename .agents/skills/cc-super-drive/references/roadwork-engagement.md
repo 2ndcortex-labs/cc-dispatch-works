@@ -18,7 +18,7 @@ Use this guide whenever driving a **`🚧 Roadwork`** (`corhub`) Crew. Unlike a 
    - **Output style note:** Verify `/output-style` reads `Terse bullets`.
    - **Settings note:** Reply `"none for now"` unless `BRIEF.md` / `PLAYBOOK_local.md` specifies `/roadwork-config` overrides (see Phase 0.5).
    - **Target Repository setup (`/corhub-target-repo-setup` — HARD PRE-WORK GATE):**
-     - A **Target Repo** *(a.k.a. Claude's `Trusted repo`, auto-synced into `corhub/.claude/settings.local.json`)* is the read/write Git repository where **all versioned work product** lives — never leave deliverables unversioned in `/workspace` and never mix work product into `nexus-<slug>`.
+     - A **Target Repo** *(a.k.a. Claude's `Trusted repo`, auto-synced into user-level `${CLAUDE_CONFIG_DIR}/settings.json` / `~/.claude/settings.json`)* is the read/write Git repository where **all versioned work product** lives — never leave deliverables unversioned in `/workspace` and never mix work product into `nexus-<slug>`.
      - **DO NOT allow build work to start without an assigned Target Repo.** If `BRIEF.md` and Dispatch (`roster-discover.sh --json`) show zero Target Repos seated on this Crew, **STOP immediately** and ask the Operator to assign a Target Repo on Dispatch (**`+ Target`** in the Project's Repos bar → seat this Crew) before running `/corhub-target-repo-setup` or starting Atlas/build work.
      - Once assigned, seat every read/write Target Repo via `/corhub-target-repo-setup` (Chief verifies write access via `git push --dry-run`; widen GitHub FGT via Operator if prompted).
    - **Reference Repository setup (`/corhub-reference-repo-setup`):** Install any read-only Reference Repos listed in `BRIEF.md` (or reply `"none"`).

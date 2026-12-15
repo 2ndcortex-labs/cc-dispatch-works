@@ -6832,8 +6832,8 @@ configure_claude_hooks
 NODE_EOF
 echo "Utility crew corhub/nexus stub & nexus auto-create tests passed!"
 
-# 47. Claude Code autoMode.environment (Trusted repo + tight per-crew Source control) synced into corhub/.claude/settings.local.json
-echo "47. Testing Claude autoMode.environment (Trusted repo & Source control) sync into corhub/.claude/settings.local.json..."
+# 47. Claude Code autoMode.environment (Trusted repo + tight per-crew Source control) synced into user-level settings.json
+echo "47. Testing Claude autoMode.environment sync into user-level settings.json & ROADWORK_CONFIG into settings.local.json..."
 node --input-type=module << 'NODE_EOF'
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6845,14 +6845,22 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-automode-'));
 try {
   const ws = path.join(tmp, 'workspace');
   const cfgDir = path.join(ws, '.config');
-  const settingsPath = path.join(ws, 'corhub', '.claude', 'settings.local.json');
-  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
-  fs.writeFileSync(settingsPath, JSON.stringify({
-    permissions: { allow: ['Read'] },
+  const claudeConfigDir = path.join(cfgDir, 'claude');
+  const userSettingsPath = path.join(claudeConfigDir, 'settings.json');
+  const localSettingsPath = path.join(ws, 'corhub', '.claude', 'settings.local.json');
+  fs.mkdirSync(claudeConfigDir, { recursive: true });
+  fs.mkdirSync(path.dirname(localSettingsPath), { recursive: true });
+  fs.writeFileSync(userSettingsPath, JSON.stringify({
+    hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node /app/claude-hook.mjs' }] }] },
     autoMode: { environment: ['$defaults', 'Custom rule: keep me'] },
   }, null, 2));
+  fs.writeFileSync(localSettingsPath, JSON.stringify({
+    permissions: { allow: ['Read'] },
+    autoMode: { environment: ['$defaults', 'Stale ignored rule'] },
+  }, null, 2));
 
-  // 1. Sync 1 Target repo + 1 Reference repo + nexusRepoUrl -> Reference excluded from Source control, existing keys preserved
+  // 1. Sync 1 Target repo + 1 Reference repo + nexusRepoUrl -> autoMode goes to user-level settings.json,
+  //    Reference excluded from Source control, existing user hooks preserved, legacy autoMode stripped from settings.local.json
   const r1 = syncCrewRepos({
     autoClone: false,
     nexusRepoUrl: 'https://github.com/2ndcortex-labs/nexus-alpha',
@@ -6863,17 +6871,23 @@ try {
   }, { workspaceDir: ws, configDir: cfgDir, secretsFile: path.join(cfgDir, 'crew-secrets.env'), skipTmux: true });
 
   assert.equal(r1.ok, true);
+  assert.equal(r1.autoMode.path, userSettingsPath);
+  assert.equal(r1.autoMode.localSettingsPath, localSettingsPath);
   assert.equal(r1.autoMode.trustedRepo, '2ndcortex-labs/app-web');
   assert.deepEqual(r1.autoMode.sourceControlRepos, ['2ndcortex-labs/app-web', '2ndcortex-labs/nexus-alpha']);
 
-  const saved1 = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-  assert.deepEqual(saved1.permissions, { allow: ['Read'] }, 'existing skeleton keys must be preserved');
-  assert.deepEqual(saved1.autoMode.environment, [
+  const savedUser1 = JSON.parse(fs.readFileSync(userSettingsPath, 'utf8'));
+  assert.ok(savedUser1.hooks?.Stop, 'existing user-level hooks must be preserved');
+  assert.deepEqual(savedUser1.autoMode.environment, [
     '$defaults',
     'Custom rule: keep me',
     'Trusted repo: github.com/2ndcortex-labs/app-web',
     'Source control: github.com/2ndcortex-labs/app-web, github.com/2ndcortex-labs/nexus-alpha',
   ]);
+
+  const savedLocal1 = JSON.parse(fs.readFileSync(localSettingsPath, 'utf8'));
+  assert.deepEqual(savedLocal1.permissions, { allow: ['Read'] }, 'existing skeleton keys must be preserved');
+  assert.equal('autoMode' in savedLocal1, false, 'legacy ignored autoMode must be stripped from settings.local.json');
 
   // 2. Revoke Target repo -> Trusted repo falls back to nexus-alpha, Source control drops app-web
   const r2 = syncCrewRepos({
@@ -6887,35 +6901,40 @@ try {
   assert.equal(r2.autoMode.trustedRepo, '2ndcortex-labs/nexus-alpha');
   assert.deepEqual(r2.autoMode.sourceControlRepos, ['2ndcortex-labs/nexus-alpha']);
 
-  const saved2 = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-  assert.deepEqual(saved2.autoMode.environment, [
+  const savedUser2 = JSON.parse(fs.readFileSync(userSettingsPath, 'utf8'));
+  assert.deepEqual(savedUser2.autoMode.environment, [
     '$defaults',
     'Custom rule: keep me',
     'Trusted repo: github.com/2ndcortex-labs/nexus-alpha',
     'Source control: github.com/2ndcortex-labs/nexus-alpha',
   ]);
 
-  // 3. Direct boot-time helper call works cleanly + ROADWORK_CONFIG guidebook-templates merge
+  // 3. Direct boot-time helper call writes autoMode to user settings.json + ROADWORK_CONFIG to settings.local.json
   const r3 = syncClaudeAutoModeEnvironment([], {
     workspaceDir: ws,
+    configDir: cfgDir,
     nexusRepoUrl: 'acme-works/nexus-alpha',
     guidebookTemplatesUrl: 'https://github.com/acme-works/roadwork-guidebook-templates',
   });
   assert.equal(r3.updated, true);
+  assert.equal(r3.path, userSettingsPath);
+  assert.equal(r3.localSettingsPath, localSettingsPath);
   assert.equal(r3.trustedRepo, 'acme-works/nexus-alpha');
-  const s3 = JSON.parse(fs.readFileSync(r3.path, 'utf8'));
-  assert.equal(JSON.parse(s3.env.ROADWORK_CONFIG)['guidebook-templates'], 'https://github.com/acme-works/roadwork-guidebook-templates');
+  const s3Local = JSON.parse(fs.readFileSync(r3.localSettingsPath, 'utf8'));
+  assert.equal('autoMode' in s3Local, false, 'settings.local.json must not contain autoMode');
+  assert.equal(JSON.parse(s3Local.env.ROADWORK_CONFIG)['guidebook-templates'], 'https://github.com/acme-works/roadwork-guidebook-templates');
 
   // Preserve existing ROADWORK_CONFIG keys when merging guidebook-templates
-  s3.env.ROADWORK_CONFIG = JSON.stringify({ 'review-mode': 'file', 'model-heavy': 'opus' });
-  fs.writeFileSync(r3.path, JSON.stringify(s3, null, 2));
+  s3Local.env.ROADWORK_CONFIG = JSON.stringify({ 'review-mode': 'file', 'model-heavy': 'opus' });
+  fs.writeFileSync(r3.localSettingsPath, JSON.stringify(s3Local, null, 2));
   syncClaudeAutoModeEnvironment([], {
     workspaceDir: ws,
+    configDir: cfgDir,
     nexusRepoUrl: 'acme-works/nexus-alpha',
     guidebookTemplatesUrl: 'https://github.com/acme-works/my-roadwork-guidebook-templates',
   });
-  const s4 = JSON.parse(fs.readFileSync(r3.path, 'utf8'));
-  const rwCfg4 = JSON.parse(s4.env.ROADWORK_CONFIG);
+  const s4Local = JSON.parse(fs.readFileSync(r3.localSettingsPath, 'utf8'));
+  const rwCfg4 = JSON.parse(s4Local.env.ROADWORK_CONFIG);
   assert.equal(rwCfg4['review-mode'], 'file');
   assert.equal(rwCfg4['model-heavy'], 'opus');
   assert.equal(rwCfg4['guidebook-templates'], 'https://github.com/acme-works/my-roadwork-guidebook-templates');

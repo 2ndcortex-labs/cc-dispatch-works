@@ -247,9 +247,11 @@ else
   setup_corhub_instance
 fi
 
-# Sync Claude Code autoMode.environment (Trusted repo + Source control) into corhub/.claude/settings.local.json
+# Sync Claude Code autoMode.environment (Trusted repo + Source control) into user-level
+# ${CLAUDE_CONFIG_DIR}/settings.json (Claude Code ignores autoMode in project settings.local.json)
+# and project-local env.ROADWORK_CONFIG into corhub/.claude/settings.local.json.
 # Runs strictly after setup_corhub_instance so fresh-clone Check 6 has already passed.
-if [ -f /app/crew-repos.mjs ] && { [ -n "${NEXUS_GIT_REMOTE:-}" ] || [ -f "${XDG_CONFIG_HOME}/crew-repos.json" ]; }; then
+if [ -f /app/crew-repos.mjs ] && { [ -n "${NEXUS_GIT_REMOTE:-}" ] || [ -f "${XDG_CONFIG_HOME}/crew-repos.json" ] || [ -n "${ROADWORK_GUIDEBOOK_TEMPLATES_URL:-}" ]; }; then
   node --input-type=module -e '
     import { readReposManifest, syncClaudeAutoModeEnvironment } from "/app/crew-repos.mjs";
     const manifest = readReposManifest();
