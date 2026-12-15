@@ -1,46 +1,36 @@
-# Voice Stand-Up
+# Works Project Commissioner (Voice & Text)
 
-Voice-first (or typed) interviewer for standing up a new Project or workstream — launched straight from CC Dispatch Works on phone or desktop.
+Phone-first voice (or typed) **Works Project Commissioner** for brainstorming, commissioning new Projects end-to-end, authoring reusable guidebooks, and running ongoing Project reviews — works standalone (portable Markdown bundle) or connected live to any CC Dispatch Works.
 
-Uses a **single source of truth**: the brand-free **[Super Stand-Up Constitution](../../../.agents/skills/cc-super-docs/references/standup-constitution.md)** (`standup-constitution.md`), attached as a Knowledge File alongside the slim `SKILL.md` instructions below.
+Uses a **true single source of truth**: the public **`Works Project Commissioner Specs`** MCP (`https://commissioner.cc-dispatch.app/mcp`) streams `SKILL.md`, `constitution.md`, and `GUIDEBOOK_SKILL.md` live from `2ndcortex-labs/commissioner` so your Skill never goes stale.
 
-## Setup (Once)
+## Pre-Commissioner Setup (Two Distinct Scopes)
 
-### 1. Download the Super Stand-Up Constitution (`standup-constitution.md`)
-Download or copy `standup-constitution.md` from either:
-- Your Dispatch dashboard: `https://cc-dispatch-works.<your-domain>/standup-constitution?download=1`
-- Or directly from this repo: `.agents/skills/cc-super-docs/references/standup-constitution.md`
+### 1. Once Per Gemini / Claude / ChatGPT Account *(NOT per Works, NOT per Project)*
+Do this **once** for your AI account — it works across all brainstorms, all Projects, and all Works you ever create:
 
-### 2. Add the Voice Stand-Up Skill + Knowledge File
+1. **Connect the `Works Project Commissioner Specs` MCP server** (`StreamableHTTP`, **No authentication**):
+   - **Gemini:** Open https://gemini.google.com/customize/connectors → **`+ Custom`** → paste **`https://commissioner.cc-dispatch.app/mcp`** → **No authentication** → Save. *(Works on both desktop and mobile app once added.)*
+   - **Claude / ChatGPT:** Add the same `StreamableHTTP` MCP URL (`No authentication`).
+2. **Add the `Works Project Commissioner` Skill (`/works-project-commissioner`):**
+   - Copy the scanner-safe Skill title, description, and instructions from https://github.com/2ndcortex-labs/commissioner#2-create-the-works-project-commissioner-skill-scanner-safe-zero-urls (or paste the prompt from `SKILL.md` directly).
 
-- **Gemini (Recommended):**
-  1. Open the shared **Voice Stand-Up** skill: https://gemini.google.com/customize/skills/d/1Foz1D5p7MKKAHm4hfWz30ZephvDsHOUS?usp=sharing (sign in to your Google account if prompted) and add it to your Skills — or create a Gem using the instructions below and attach **`standup-constitution.md`** under **Knowledge**.
-- **ChatGPT (Custom GPT):**
-  1. Open [chatgpt.com](https://chatgpt.com) → **Explore GPTs → Create → Configure**, name it **Voice Stand-Up**, paste the **Instructions** block below (replacing `<your-domain>` on line 1), and upload **`standup-constitution.md`** under **Knowledge**. Set access to **Only me**.
-- **Claude (Project):**
-  1. Open [claude.ai](https://claude.ai) → **Projects → New Project**, name it **Voice Stand-Up**, paste the **Instructions** block below into **Project instructions** (replacing `<your-domain>` on line 1), and upload **`standup-constitution.md`** into **Project knowledge**.
+### 2. Optional — Once Per Deployed Works *(For Live Read/Write & Ongoing Reviews)*
+Each deployed Works exposes its own StreamableHTTP **Works Project MCP** at:
 
-### 3. Optional: Connect Remote MCP for Live Auto-Post & Repost (Phone + Desktop)
+`https://<works-host>/mcp/project` *(e.g. `https://cc-dispatch-works.<your-domain>/mcp/project`; legacy alias `/mcp/standup`)*
 
-CC Dispatch Works exposes a write-only StreamableHTTP MCP server at:
+- **Cloudflare Access (Works Admin, once per Works):** `deploy-dispatch.sh` adds a path-scoped **Bypass** rule on `/mcp/project` (and `/mcp/standup` + `/api/standup/ingest/*`). No data is exposed — every call requires a scoped 128-bit `su_...` session token minted for a single Project in D1 (1-year TTL, revocable in 1 click).
+- **Gemini / Claude / ChatGPT:** Add `https://<works-host>/mcp/project` (`StreamableHTTP`, **No authentication**). It auto-identifies itself as **`Works Project MCP (<works>)`**.
 
-`https://cc-dispatch-works.<your-domain>/mcp/project` *(legacy alias: `/mcp/standup`)*
+## Use (Launch from CC Dispatch Works or Standalone)
 
-- **Cloudflare Access (Works Admin, once):** Add a path-scoped **Bypass** rule on `cc-dispatch-works.<your-domain>/mcp/project` (and `/mcp/standup` + `/api/standup/ingest/*` for direct HTTP webhooks). No data is exposed — every call requires the unique 128-bit `su_...` token minted for that project and is strictly pinned to its Project in SQLite.
-- **Gemini (Connectors):** Open **Customize** in the top-left menu on `gemini.google.com` (or go directly to https://gemini.google.com/customize/connectors), click **`+ Custom`**, paste `https://cc-dispatch-works.<your-domain>/mcp/project`, choose **No authentication**, and save. (Works on both desktop and phone once added.)
-- **Claude / ChatGPT:** Add the same StreamableHTTP MCP URL (`No authentication`).
-
-## Use (Launch from CC Dispatch Works)
-
-1. Open **CC Dispatch Works** (`https://cc-dispatch-works.<your-domain>`) and click **`+ New Project`** on the Dashboard — or choose **`＋ New Project…`** on any idea in the **Suggestion Box** (`/suggestion-box`).
-2. Enter an unused project slug (live-checked automatically) plus your seed idea/notes, then click **Prepare Stand-Up Interview**. Dispatch mints a unique `STANDUP_TOKEN` / `STANDUP_POST_URL` scoped strictly to that Project.
-3. Launch your preferred client with the idea and unique token pre-loaded:
-   - **🎙️ Copy & Open Gemini:** Copies `/voice-standup` + your seed idea + `STANDUP_TOKEN` and opens Gemini. Paste and send as Turn 1 (if Gemini doesn't auto-attach the Skill chip on paste, type `/` → pick **`voice-standup`** → paste), then tap **Gemini Live** to talk hands-free.
-   - **Open in Claude ↗** / **Open in ChatGPT ↗:** Opens with the full kickoff prompt pre-filled in the composer.
-4. Answer one short question at a time until the recap is locked in.
-5. **Save & revise anytime:**
-   - **With `/mcp/project` connected:** Ask to *"post the docs"* (and anytime later, *"update the charter and repost"*). The `post_standup_docs` tool saves directly to `projects/<slug>/` and automatically archives any superseded doc as `<name>.r1.md`, `<name>.r2.md`, etc.
-   - **Without MCP (fallback):** End voice mode, send `generate bundle`, tap **Copy**, tap the `/import` link below the block, tap **Paste**, and tap **Save** (re-imports also retain `.r1.md` / `.r2.md` revisions automatically).
+1. **Standalone Brainstorm:** Start a chat, invoke `/works-project-commissioner`, and talk hands-free (zero Works setup required).
+2. **Connected to a Works:** Open your Works Dashboard and click **`🏛️ + Commissioner`** (top bar, new Project) or **`🏛️ Commissioner`** (on an existing Project card) to mint a long-lived (1-year, revocable anytime) `su_...` session prompt.
+3. Click **🎙️ Copy & Open Gemini** (or grab an existing prompt anytime from **`🔗 Active Links`**), paste into chat, and tap **Gemini Live** to talk hands-free.
+4. **Save & revise anytime:**
+   - **With `/mcp/project` connected:** Ask to *"post the docs"* (or *"update the charter and repost"*). `post_standup_docs` commits straight to `projects/<slug>/` with automatic `.r1.md`/`.r2.md` revisioning.
+   - **Without MCP (fallback):** End voice mode, send `generate bundle`, tap **Copy**, and paste into your Works `/import` page (or keep the portable Markdown).
 
 ## Instructions (Attach `standup-constitution.md` as Knowledge File)
 

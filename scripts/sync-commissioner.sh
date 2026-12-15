@@ -125,14 +125,18 @@ Public, Works-optional **Works Project Commissioner Constitution**, **Works Proj
 
 ## Quick Start (True Single Source of Truth — Gemini, Claude, ChatGPT)
 
-### 1. Connect the `Works Project Commissioner Specs` MCP Server (Once)
-Add this StreamableHTTP MCP server (**Name:** `Works Project Commissioner Specs`, **No authentication**):
+There are **two distinct MCP connectors** — notice the scope difference:
+1. **`Works Project Commissioner Specs` (Required — ONCE per Gemini / Claude / ChatGPT account, NOT per Works, NOT per Project):** Shared public specs & interview server.
+2. **`Works Project MCP (<works>)` (Optional — ONCE per deployed Works):** Connects directly to a specific Works to read live Project state, commit docs, and queue Work Orders.
+
+### 1. Connect `Works Project Commissioner Specs` (Once Per Gemini / Claude / ChatGPT Account)
+Add this StreamableHTTP MCP server (**Name:** `Works Project Commissioner Specs`, **No authentication**) **once** in your Gemini (`https://gemini.google.com/customize/connectors` → `+ Custom`), Claude, or ChatGPT account — you never need to re-add it when standing up additional Works or Projects:
 
 `https://commissioner.cc-dispatch.app/mcp`
 
 It streams `SKILL.md`, `constitution.md`, and `GUIDEBOOK_SKILL.md` live from this repository (5-minute edge cache) via the `get_commissioner_spec` tool — so your Skill never goes stale and never triggers remote-URL security flags.
 
-*(Optional — Connected Works Mode: once your Works is deployed, also add your **Works Project MCP** at `https://<works-host>/mcp/project` — e.g. `https://cc-dispatch-works.<your-domain>/mcp/project`; legacy alias `/mcp/standup` — with StreamableHTTP & No authentication. Security is enforced per-call by the long-lived 1-year scoped project session identifier minted via **`🏛️ + Commissioner`** / **`🏛️ Commissioner`** on the Works Dashboard and pasted into chat.)*
+*(Optional — Once Per Deployed Works: when you have a live Works you want to read/write directly, also add its **Works Project MCP** at `https://<works-host>/mcp/project` — e.g. `https://cc-dispatch-works.<your-domain>/mcp/project`; legacy alias `/mcp/standup` — with StreamableHTTP & No authentication. Security is enforced per-call by the long-lived 1-year scoped `su_...` session identifier minted via **`🏛️ + Commissioner`** / **`🏛️ Commissioner`** on that Works Dashboard and pasted into chat.)*
 
 ### 2. Create the `Works Project Commissioner` Skill (Scanner-Safe, Zero URLs)
 - **Title:** `Works Project Commissioner` *(invoked as `/works-project-commissioner`)*
