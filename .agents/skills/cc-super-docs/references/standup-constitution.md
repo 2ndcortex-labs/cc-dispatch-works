@@ -106,7 +106,10 @@ Every non-trivial decision during execution is evaluated in this exact order:
 - **What belongs:**
   - **Section per workstream** covering:
     - **Overview:** Workstream name, workspace type (Structured Build or Lightweight Utility), primary purpose, and current phase.
-    - **Repositories & Workspace Topology:** Exact repos (read/write vs. read-only) or workspace layout.
+    - **Repositories & Workspace Topology (Target Repo Required Before Build Work):**
+      - **Target Repo *(a.k.a. `Trusted repo` — Read/Write)*:** The Git repository where this workstream's **versioned work product** lives and is committed/pushed. **Hard rule:** All build/code work product must be versioned in an assigned Target Repo — **never start build work without an assigned Target Repo** (never strand deliverables unversioned in `/workspace` and never mix work product into an operational register repo).
+      - **Reference Repo *(Read-Only)*:** External or sibling repos consulted for context only (never written or pushed to).
+      - **Operational Register Repo *(Structured Build workspaces)*:** Holds lifecycle metadata (charter, plans, gates) — never the work product itself.
     - **Stack, Dependencies & Environments:** Non-secret URLs for preview, staging, production, and external services.
     - **Applicable Shared Standards/Templates:** Any organization-wide standards or reusable guides that apply to this workstream.
     - **Current Horizon & Immediate Deliverables:** What the workstream is focused on right now (updated as phases evolve).
@@ -142,7 +145,7 @@ Every non-trivial decision during execution is evaluated in this exact order:
 - **What belongs:**
   - **Purpose:** Why this workstream's system exists and the value it delivers.
   - **Scope (In & Out):** What the workstream owns, external interfaces it exposes or consumes, and explicit non-goals.
-  - **Tech Stack, Runtime Secrets & Standing Constraints:** Approved stack reprised from `geometry.md`, disallowed dependencies/patterns, how app code reads runtime secrets (env vars/bindings + `.env.example` manifest, zero hardcoded/committed/logged secrets), craft trade-offs (*X over Y*), and non-negotiable red lines.
+  - **Tech Stack, Versioned Delivery, Runtime Secrets & Standing Constraints:** Approved stack reprised from `geometry.md`, disallowed dependencies/patterns, explicit rule that **all work product is versioned in the assigned Target (`Trusted`) repository**, how app code reads runtime secrets (env vars/bindings + `.env.example` manifest, zero hardcoded/committed/logged secrets), craft trade-offs (*X over Y*), and non-negotiable red lines.
   - **Definition of Done & Success:** Observable outcomes, quality bar, required verification checks, and completion criteria.
   - **Governance:** Decisions the execution agent may make autonomously vs. changes requiring Operator approval, priority ranking, and how the charter changes.
 - **What does *not* belong:** Any mention of `northstar.md`, `manifesto.md`, `geometry.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, oversight/Lead roles, billing mode, or build-platform internals (strictly written in the Operator's direct voice), or secret values.

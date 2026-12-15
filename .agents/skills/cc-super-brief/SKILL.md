@@ -48,9 +48,11 @@ Walk the decision tree in dependency order, skipping anything already establishe
 
 #### Branch A — Crew Identity & Repositories
 - **Primary Deliverable / Work Product:** In one concrete sentence, what exact system, product, site, or body of work does this Crew own?
-- **Crew Type & Repo Topology:**
-  - For **Roadwork** crews: confirm `nexus-<slug>` repo URL, **Target Repo(s)** (read/write code/content repos), and **Reference Repo(s)** (read-only repos for consultation).
-  - For **Utility** crews: confirm working directory conventions under `/workspace` and any git repos or external folders it operates on.
+- **Crew Type & Repo Topology (Target Repo = `Trusted repo`):**
+  - **Target Repo(s) *(a.k.a. Claude's `Trusted repo` — Read/Write, REQUIRED before build work starts)*:** The exact Git repository(ies) where this Crew's **versioned work product** lives and is committed/pushed (auto-synced into Claude Code's `autoMode.environment` `Trusted repo:` & `Source control:`). Work product is **never** left unversioned in `/workspace` and **never** mixed into `nexus-<slug>`.
+  - **Reference Repo(s) *(Read-Only)*:** Repos consulted for context only (excluded from `Source control:`, never pushed to).
+  - **Operational Register (`nexus-<slug>`):** Claude-owned Roadwork lifecycle state (charter, atlas, destinations, specplans) — **not** the work product.
+  - For **Utility** crews: still require a Target Repo whenever producing versioned code/artifacts; only pure scratch/research/ops Utility crews may omit a Target Repo (state explicitly).
 
 #### Branch B — Stack, Surfaces & Environments
 - **Core Stack & Tooling:** Languages, frameworks, databases, hosting platforms, or creative/doc formats in use (or confirm greenfield if Claude Code should propose options within `manifesto.md` constraints).
