@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const DEFAULT_TICKET_TTL_MS = 60_000;
+export const DEFAULT_TICKET_TTL_MS = 180_000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const FORTY_EIGHT_HOURS_MS = 48 * 60 * 60 * 1000;
@@ -944,15 +944,18 @@ export function registerAgPromptTicket(
 ) {
   const nowMs = Date.now();
   const active = readActiveTickets(ticketFile, nowMs);
+  const normalized = normalizePrompt(promptText);
   const digest = digestPrompt(promptText);
-  const expiresAt = nowMs + Math.max(5000, Math.min(ttlMs, 300_000));
+  const prefix = normalized.slice(0, 40);
+  const expiresAt = nowMs + Math.max(5000, Math.min(ttlMs, 600_000));
   const recentIdx = active.findIndex(
     (t) => t.digest === digest && (nowMs - Number(t.createdAt || 0)) <= dedupeWindowMs
   );
   if (recentIdx !== -1) {
     active[recentIdx].expiresAt = Math.max(Number(active[recentIdx].expiresAt || 0), expiresAt);
+    active[recentIdx].prefix = prefix;
   } else {
-    active.push({ digest, createdAt: nowMs, expiresAt });
+    active.push({ digest, prefix, createdAt: nowMs, expiresAt });
   }
   const trimmed = active.slice(-32);
   writeAtomicJson(ticketFile, trimmed);
@@ -963,8 +966,25 @@ export function consumeAgPromptTicket(promptText, ticketFile = getAgTicketFile()
   const nowMs = Date.now();
   const active = readActiveTickets(ticketFile, nowMs);
   if (active.length === 0) return false;
+  const normalized = normalizePrompt(promptText);
   const digest = digestPrompt(promptText);
-  const idx = active.findIndex((t) => t.digest === digest);
+  let idx = active.findIndex((t) => t.digest === digest);
+  // Fallback 1: prefix match (handles tmux send-keys / Ink TUI altering trailing chars or newlines on long prompts)
+  if (idx === -1 && normalized.length >= 12) {
+    const incomingPrefix = normalized.slice(0, 40);
+    idx = active.findIndex((t) => {
+      const tp = typeof t.prefix === 'string' ? t.prefix : '';
+      return tp.length >= 12 && (incomingPrefix.startsWith(tp) || tp.startsWith(incomingPrefix));
+    });
+  }
+  // Fallback 2: short recency window (15s) with shared 8-char prefix (catches immediate Ink paste/submit drift)
+  if (idx === -1 && normalized.length >= 8) {
+    const head = normalized.slice(0, 8);
+    idx = active.findIndex((t) => {
+      const tp = typeof t.prefix === 'string' ? t.prefix : '';
+      return (nowMs - Number(t.createdAt || 0)) <= 15_000 && tp.startsWith(head);
+    });
+  }
   if (idx === -1) {
     return false;
   }

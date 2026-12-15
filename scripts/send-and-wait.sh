@@ -648,10 +648,16 @@ async function main() {
     paneId = await resolvePaneId(mcp, toolMap);
     await sendPromptViaMcp(mcp, toolMap, paneId);
 
-    const checkWindowMs = Math.min(1500, Math.max(400, maxWaitSec * 400));
+    // Give Claude Code's Ink TUI a brief settle moment on longer/multi-line pastes before checking/nudging Enter
+    if (promptText.length > 200) {
+      await new Promise((r) => setTimeout(r, 450));
+    }
+    const checkWindowMs = maxWaitSec >= 10
+      ? 2000
+      : Math.min(1500, Math.max(400, maxWaitSec * 400));
     let sub = await waitForSubmissionEvidence(beforeSeq, checkWindowMs);
-    for (let attempt = 0; !sub.submitted && attempt < 2; attempt += 1) {
-      console.error('[send-and-wait] Prompt not yet submitted; nudging standalone Enter...');
+    for (let attempt = 0; !sub.submitted && attempt < 3; attempt += 1) {
+      console.error(`[send-and-wait] Prompt not yet submitted (attempt ${attempt + 1}/3); nudging standalone Enter...`);
       await sendEnterNudge(mcp, toolMap, paneId);
       sub = await waitForSubmissionEvidence(beforeSeq, checkWindowMs);
     }

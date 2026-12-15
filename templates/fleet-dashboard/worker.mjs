@@ -6006,8 +6006,11 @@ function renderDashboardHtml(env) {
             '</span>'
           : '';
 
+        const pausedDetail = (w.pausedReason || w.pausedSource)
+          ? (' [paused: ' + [w.pausedReason, w.pausedSource].filter(Boolean).join(' via ') + ']')
+          : '';
         const statusBadgeHtml = st.clickableResume
-          ? '<button type="button" class="badge ' + st.badgeCls + ' badge-btn" data-toggle="resume" data-slug="' + esc(w.slug) + '" data-tip="Operator control is active — the Crew is still running, but Super write access is locked. Click here to hand control back to the Super (same as typing /cc-super-resume inside the Crew Claude Code chat).">' + esc(st.badgeText) + '</button>'
+          ? '<button type="button" class="badge ' + st.badgeCls + ' badge-btn" data-toggle="resume" data-slug="' + esc(w.slug) + '" data-tip="Operator control is active' + esc(pausedDetail) + ' — the Crew is still running, but Super write access is locked. Click here to hand control back to the Super (same as typing /cc-super-resume inside the Crew Claude Code chat).">' + esc(st.badgeText) + '</button>'
           : '<span class="badge ' + st.badgeCls + '" data-tip="Current Super status for ' + esc(w.slug) + '.">' + esc(st.badgeText) + '</span>';
 
         // Row 2: Super status + Crew Type + Road/Session State + Claude Permission Mode + Billing
