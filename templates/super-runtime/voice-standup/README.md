@@ -2,14 +2,14 @@
 
 Phone-first voice (or typed) **Works Project Commissioner** for brainstorming, commissioning new Projects end-to-end, authoring reusable guidebooks, and running ongoing Project reviews — works standalone (portable Markdown bundle) or connected live to any CC Dispatch Works.
 
-Uses a **true single source of truth**: the public **`Works Project Commissioner Specs`** MCP (`https://commissioner.cc-dispatch.app/mcp`) streams `SKILL.md`, `constitution.md`, and `GUIDEBOOK_SKILL.md` live from `2ndcortex-labs/commissioner` so your Skill never goes stale.
+Uses a **true single source of truth**: the public **`Works Project Commissioner Specs MCP`** (`https://commissioner.cc-dispatch.app/mcp`) streams `SKILL.md`, `constitution.md`, and `GUIDEBOOK_SKILL.md` live from `2ndcortex-labs/commissioner` so your Skill never goes stale.
 
 ## Pre-Commissioner Setup (Two Distinct Scopes)
 
 ### 1. Once Per Gemini / Claude / ChatGPT Account *(NOT per Works, NOT per Project)*
 Do this **once** for your AI account — it works across all brainstorms, all Projects, and all Works you ever create:
 
-1. **Connect the `Works Project Commissioner Specs` MCP server** (`StreamableHTTP`, **No authentication**):
+1. **Connect `Works Project Commissioner Specs MCP`** (`StreamableHTTP`, **No authentication**):
    - **Gemini:** Open https://gemini.google.com/customize/connectors → **`+ Custom`** → paste **`https://commissioner.cc-dispatch.app/mcp`** → **No authentication** → Save. *(Works on both desktop and mobile app once added.)*
    - **Claude / ChatGPT:** Add the same `StreamableHTTP` MCP URL (`No authentication`).
 2. **Add the `Works Project Commissioner` Skill (`/works-project-commissioner`):**

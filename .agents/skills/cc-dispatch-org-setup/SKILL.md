@@ -159,7 +159,7 @@ Once the user confirms the wizard completed:
      - Policy: `name: "Bypass (App-Enforced Token Auth)"`, `decision: "bypass"`, `precedence: 1`, `include: [{ everyone: {} }]`
    - Give the Operator their Works Project Commissioner details so they can commission & review Projects by voice from phone or desktop:
      - **Dashboard Launch Point:** `https://cc-dispatch-works.<SCL_CF_DOMAIN>` (**`🏛️ + Commissioner`** or **`🏛️ Commissioner`** on a Project card — mints a 1-year project-scoped `su_...` prompt)
-     - **Once Per Gemini / Claude / ChatGPT Account *(NOT per Works)*:** `Works Project Commissioner Specs` MCP → `https://commissioner.cc-dispatch.app/mcp` (`No authentication`) + `/works-project-commissioner` Skill (see https://github.com/2ndcortex-labs/commissioner)
+     - **Once Per Gemini / Claude / ChatGPT Account *(NOT per Works)*:** `Works Project Commissioner Specs MCP` → `https://commissioner.cc-dispatch.app/mcp` (`No authentication`) + `/works-project-commissioner` Skill (see https://github.com/2ndcortex-labs/commissioner)
      - **Once Per Deployed Works (Gemini: `https://gemini.google.com/customize/connectors` → `+ Custom`, Claude, or ChatGPT — `No authentication`):** `Works Project MCP` → `https://cc-dispatch-works.<SCL_CF_DOMAIN>/mcp/project`
      - **Commissioner Setup README:** https://github.com/2ndcortex-labs/commissioner
      *(When `SCL_SUPER_DOCS_RW_TOKEN` is configured, posting via MCP or `/import` commits straight to `<works>/super-docs` with automatic `.r1.md`/`.r2.md` revision archiving; otherwise it stages in D1 for `./scripts/super-docs.sh pull-staged`.)*

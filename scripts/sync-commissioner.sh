@@ -126,11 +126,11 @@ Public, Works-optional **Works Project Commissioner Constitution**, **Works Proj
 ## Quick Start (True Single Source of Truth — Gemini, Claude, ChatGPT)
 
 There are **two distinct MCP connectors** — notice the scope difference:
-1. **`Works Project Commissioner Specs` (Required — ONCE per Gemini / Claude / ChatGPT account, NOT per Works, NOT per Project):** Shared public specs & interview server.
+1. **`Works Project Commissioner Specs MCP` (Required — ONCE per Gemini / Claude / ChatGPT account, NOT per Works, NOT per Project):** Shared public specs & interview server.
 2. **`Works Project MCP (<works>)` (Optional — ONCE per deployed Works):** Connects directly to a specific Works to read live Project state, commit docs, and queue Work Orders.
 
-### 1. Connect `Works Project Commissioner Specs` (Once Per Gemini / Claude / ChatGPT Account)
-Add this StreamableHTTP MCP server (**Name:** `Works Project Commissioner Specs`, **No authentication**) **once** in your Gemini (`https://gemini.google.com/customize/connectors` → `+ Custom`), Claude, or ChatGPT account — you never need to re-add it when standing up additional Works or Projects:
+### 1. Connect `Works Project Commissioner Specs MCP` (Once Per Gemini / Claude / ChatGPT Account)
+Add this StreamableHTTP MCP server (**Name:** `Works Project Commissioner Specs MCP`, **No authentication**) **once** in your Gemini (`https://gemini.google.com/customize/connectors` → `+ Custom`), Claude, or ChatGPT account — you never need to re-add it when standing up additional Works or Projects:
 
 `https://commissioner.cc-dispatch.app/mcp`
 

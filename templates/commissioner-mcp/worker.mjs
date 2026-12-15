@@ -94,7 +94,7 @@ async function handleMcpMessage(msg) {
           tools: { listChanged: false },
           resources: { listChanged: false, subscribe: false },
         },
-        serverInfo: { name: 'Works Project Commissioner Specs', version: '1.1.0' },
+        serverInfo: { name: 'Works Project Commissioner Specs MCP', version: '1.1.0' },
         instructions:
           'Call get_commissioner_spec at the start of every Works Project Commissioner session to load the canonical SKILL.md, ' +
           'constitution.md, and GUIDEBOOK_SKILL.md from 2ndcortex-labs/commissioner, then follow them strictly.',
@@ -214,7 +214,7 @@ export default {
     if (url.pathname === '/health' || url.pathname === '/') {
       return jsonResp({
         ok: true,
-        service: 'Works Project Commissioner Specs',
+        service: 'Works Project Commissioner Specs MCP',
         mcp_endpoint: `${url.origin}/mcp`,
         tools: ['get_commissioner_spec'],
         source_repo: REPO_HTML_URL,
@@ -245,7 +245,7 @@ export default {
       if (request.method === 'GET') {
         return jsonResp({
           ok: true,
-          name: 'Works Project Commissioner Specs',
+          name: 'Works Project Commissioner Specs MCP',
           protocol: 'StreamableHTTP MCP (JSON-RPC 2.0)',
           tools: ['get_commissioner_spec'],
           source_repo: REPO_HTML_URL,
