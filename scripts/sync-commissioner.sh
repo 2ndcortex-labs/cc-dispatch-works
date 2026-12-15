@@ -114,23 +114,23 @@ cp "${REPO_ROOT}/.agents/skills/cc-super-docs/references/standup-constitution.md
 cp "${REPO_ROOT}/templates/super-runtime/voice-standup/SKILL.md" "${TARGET_DIR}/SKILL.md"
 
 cat << 'README_EOF' > "${TARGET_DIR}/README.md"
-# Commissioner
+# Works Commissioner
 
-Public, Works-optional **Commissioner Constitution** and **Voice Stand-Up Skill** for brainstorming, commissioning new projects, and running ongoing project reviews in Gemini, Claude, ChatGPT, or any local agent.
+Public, Works-optional **Commissioner Constitution** and **Works Commissioner** voice/text interviewer skill for brainstorming, commissioning new projects, and running ongoing project reviews in Gemini, Claude, ChatGPT, or any local agent.
 
 - **[constitution.md](./constitution.md)** — Single source of truth for execution workspace types, the 3-tier information boundary & membrane rule, the Two-Plane Secrets Contract (Plane A vs. Plane B), the Lead Decision Rubric, and all 7 document specifications (`northstar.md`, `manifesto.md`, `geometry.md`, `DECISIONS.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, `charter.md`).
-- **[SKILL.md](./SKILL.md)** — Phone-first Voice & Text Commissioner interviewer instructions (works standalone for brainstorming with zero setup, or connected to any CC Dispatch Works via `/mcp/standup` + `STANDUP_TOKEN`).
+- **[SKILL.md](./SKILL.md)** — Phone-first Voice & Text **Works Commissioner** instructions (works standalone for brainstorming with zero setup, or connected to any CC Dispatch Works via `/mcp/standup` + `STANDUP_TOKEN`).
 
-## Quick Start (Any AI Client — Zero Setup)
+## Quick Start (Gemini Skill — `Works Commissioner`)
 
-Paste this into **Gemini**, **Claude**, or **ChatGPT** (or save it as a reusable Gemini Skill / Gem):
+Create a Gemini Skill/Gem named **Works Commissioner** (`/works-commissioner`) and paste:
 
 ```text
-Fetch and strictly follow these two public documents:
+Fetch and strictly follow these two public documents before responding:
 1. https://raw.githubusercontent.com/2ndcortex-labs/commissioner/main/SKILL.md
 2. https://raw.githubusercontent.com/2ndcortex-labs/commissioner/main/constitution.md
 
-You are now my Commissioner. Start immediately in Mode 1 (plain conversational voice/text, one question per turn). If I paste pre-authored docs, audit them first per Section 5 of constitution.md. If I provide a STANDUP_TOKEN, use the connected /mcp/standup tools; otherwise run in Standalone Brainstorming Mode and output a portable Markdown bundle when I wrap up.
+You are now my Works Commissioner. Start immediately in Mode 1 (plain conversational voice/text, strictly one question per turn, zero markdown or internal jargon spoken aloud). If I paste or attach pre-authored docs, audit them first per Section 5 of constitution.md and skip grilling anything already good-to-go. If I provide a STANDUP_TOKEN (and /mcp/standup is connected), use get_project_standup_context, post_standup_docs, and create_project_work_order; otherwise run in Standalone Brainstorming Mode and output a clean portable Markdown bundle when I wrap up.
 ```
 README_EOF
 

@@ -376,7 +376,7 @@ function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', s
   if (cleanNotes) lines.push('- Notes: ' + cleanNotes);
 
   const plainPrompt = lines.join('\n');
-  const geminiPrompt = '/voice-standup\n\n' + plainPrompt;
+  const geminiPrompt = '/works-commissioner\n\n' + plainPrompt;
   const encoded = encodeURIComponent(plainPrompt);
   return {
     project_slug: projectSlug,
