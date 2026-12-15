@@ -4450,8 +4450,6 @@ const SUB_TICKET_INLINE_MAX_WAIT_MS = 60000;
 async function acquireSubSendTicketIfNeeded(req) {
   if (process.env.SUB_TICKET_DISABLED === '1') return { action: 'proceed' };
   const bil = detectWorkerBilling();
-  // API / Broker crews bypass subscription send pacing completely
-  if (bil.isApiBilled) return { action: 'proceed' };
 
   const ticketUrl = String(process.env.SUB_TICKET_URL || '').trim()
     || (process.env.CF_DOMAIN && process.env.PROJECT_SLUG
@@ -4479,8 +4477,19 @@ async function acquireSubSendTicketIfNeeded(req) {
     };
   }
 
-  const acctId = String(bil.account?.id || bil.account?.email || 'default').trim().toLowerCase();
-  const accountKey = acctId.startsWith('sub:') ? acctId : `sub:${acctId}`;
+  let accountKey = 'sub:default';
+  if (bil.isApiBilled) {
+    // API / Broker crews use minimal fixed-interval pacing (no jitter) keyed by provider bucket
+    const apiBucket = String(
+      bil.mode === 'broker'
+        ? 'broker'
+        : (bil.providerHost || bil.mode || 'default')
+    ).trim().toLowerCase();
+    accountKey = apiBucket.startsWith('api:') ? apiBucket : `api:${apiBucket}`;
+  } else {
+    const acctId = String(bil.account?.id || bil.account?.email || 'default').trim().toLowerCase();
+    accountKey = acctId.startsWith('sub:') ? acctId : `sub:${acctId}`;
+  }
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 5000);

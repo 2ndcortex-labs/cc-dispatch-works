@@ -7480,9 +7480,31 @@ assert.equal(t3.ok, true);
 assert.equal(t3.seq, 1);
 assert.equal(t3.waitMs, 0);
 
-// 5. Verify gateway.mjs & mcp-call.sh wire the ticket gate + 429 retry cleanly
+// 5. API crews use fixed minimal pacing (2s default, zero jitter) under api:<provider> bucket
+const rApi1 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/sub-ticket/crew-a/reserve', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokA}` },
+  body: JSON.stringify({ accountKey: 'api:openscale.so' }),
+}), env);
+const tApi1 = await rApi1.json();
+assert.equal(tApi1.ok, true);
+assert.equal(tApi1.seq, 1);
+assert.equal(tApi1.waitMs, 0);
+
+const rApi2 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/sub-ticket/crew-b/reserve', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokB}` },
+  body: JSON.stringify({ accountKey: 'api:openscale.so' }),
+}), env);
+const tApi2 = await rApi2.json();
+assert.equal(tApi2.ok, true);
+assert.equal(tApi2.seq, 2);
+assert.equal(tApi2.gapMs, 2000, 'API crews must use fixed minimal 2s pacing with zero jitter');
+assert.equal(tApi2.sendAtMs, tApi1.sendAtMs + 2000);
+
+// 6. Verify gateway.mjs & mcp-call.sh wire both sub: and api: ticket buckets cleanly
 const gwSrc = fs.readFileSync('./templates/railway-worker/gateway.mjs', 'utf8');
-assert.ok(gwSrc.includes('acquireSubSendTicketIfNeeded') && gwSrc.includes('SUB_TICKET_WAIT') && gwSrc.includes('if (bil.isApiBilled) return'));
+assert.ok(gwSrc.includes('acquireSubSendTicketIfNeeded') && gwSrc.includes('SUB_TICKET_WAIT') && gwSrc.includes('api:${apiBucket}'));
 const mcpSrc = fs.readFileSync('./scripts/mcp-call.sh', 'utf8');
 assert.ok(mcpSrc.includes('X-Sub-Ticket-Seq') && mcpSrc.includes('X-Sub-Ticket-Send-At'));
 NODE_EOF

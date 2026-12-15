@@ -10480,14 +10480,17 @@ export default {
       }
       let body = {};
       try { body = await parseJsonRequest(request); } catch {}
+      const rawAccountKey = String(body.accountKey || body.account_key || 'sub:default').trim().toLowerCase();
+      const isApiBucket = rawAccountKey.startsWith('api:');
+      const apiGapSec = Number.isFinite(Number(env.API_TICKET_GAP_SEC)) ? Number(env.API_TICKET_GAP_SEC) : 2;
       const minGapSec = Number.isFinite(Number(body.minGapSec))
         ? Number(body.minGapSec)
-        : Number(env.SUB_TICKET_MIN_GAP_SEC || 20);
+        : (isApiBucket ? apiGapSec : Number(env.SUB_TICKET_MIN_GAP_SEC || 20));
       const maxGapSec = Number.isFinite(Number(body.maxGapSec))
         ? Number(body.maxGapSec)
-        : Number(env.SUB_TICKET_MAX_GAP_SEC || 120);
+        : (isApiBucket ? minGapSec : Number(env.SUB_TICKET_MAX_GAP_SEC || 120));
       const ticket = await reserveSubSendSlot(env.DB, {
-        accountKey: body.accountKey || body.account_key || 'sub:default',
+        accountKey: rawAccountKey,
         crewSlug: cleanCrew,
         minGapSec,
         maxGapSec,
