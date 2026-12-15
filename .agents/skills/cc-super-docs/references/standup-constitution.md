@@ -1,6 +1,6 @@
-# Super Stand-Up Constitution
+# Commissioner Constitution (Pre-Execution & Ongoing Review)
 
-This document is the **single source of truth** for the pre-execution project scoping and stand-up documentation process. It defines execution workspace types, the information boundary between oversight and execution agents, the two-plane secrets contract, and the exact specification for every document produced during stand-up.
+This document is the **single source of truth** for the **Commissioner** layer — both initial project commissioning (Day 0) and ongoing periodic reviews (Day 30+). It defines execution workspace types, the information boundary between oversight and execution agents, the two-plane secrets contract, the exact specification for every document, and the Lead/Oversight decision rubric.
 
 > **Target deliverables:** `northstar.md`, `manifesto.md`, `geometry.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md` *(plus one self-contained `charter.md` per workstream when ready to launch execution agents).*
 

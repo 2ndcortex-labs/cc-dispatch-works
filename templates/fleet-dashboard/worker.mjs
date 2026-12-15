@@ -708,6 +708,119 @@ const STANDUP_GET_CONTEXT_TOOL_DEF = {
   },
 };
 
+const STANDUP_CREATE_ORDER_TOOL_DEF = {
+  name: 'create_project_work_order',
+  title: 'Create Project Work Order (or Triage Idea)',
+  description:
+    'Queue a Dispatch Work Order for a specific Crew belonging to the single Project bound to standup_token (su_...). ' +
+    'Optionally pass idea_id to route an existing Suggestion Box idea directly into this Work Order.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      standup_token: {
+        type: 'string',
+        description: 'Unique Commissioner / stand-up session token (su_...) from Turn 1.',
+      },
+      standup_post_url: {
+        type: 'string',
+        description: 'Optional full STANDUP_POST_URL; token is extracted automatically if standup_token is omitted.',
+      },
+      crew_slug: {
+        type: 'string',
+        description: 'Target Crew slug belonging to this Project.',
+      },
+      title: {
+        type: 'string',
+        description: 'Short, concrete Work Order title.',
+      },
+      notes: {
+        type: 'string',
+        description: 'Optional acceptance criteria, context, or instructions for the Super.',
+      },
+      priority: {
+        type: 'integer',
+        description: 'Priority 0 (Critical) to 3 (Background). Defaults to 2.',
+      },
+      idea_id: {
+        type: 'string',
+        description: 'Optional Suggestion Box idea ID to route directly into this Work Order.',
+      },
+    },
+    required: ['crew_slug', 'title'],
+  },
+  annotations: {
+    title: 'Create Project Work Order',
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+};
+
+async function createStandupProjectWorkOrder(env, rawToken, args = {}) {
+  if (!env.DB) {
+    const err = new Error('D1 database binding (DB) not configured');
+    err.status = 503;
+    throw err;
+  }
+  const token = String(rawToken || '').trim();
+  const session = await getStandupSession(env.DB, token, { includeRevoked: false, includeExpired: false });
+  if (!session) {
+    const err = new Error('Forbidden: Invalid, expired, or revoked Stand-Up token.');
+    err.status = 403;
+    throw err;
+  }
+  const projectSlug = session.project_slug;
+  const crewSlug = String(args.crew_slug || args.crewSlug || session.crew_slug || '').trim().toLowerCase();
+  if (!crewSlug || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(crewSlug)) {
+    const err = new Error('Missing or invalid crew_slug.');
+    err.status = 400;
+    throw err;
+  }
+  const rp = await getRoadProject(env.DB, projectSlug).catch(() => null);
+  const projectCrewSlugs = new Set(
+    Array.isArray(rp?.crews) ? rp.crews.map((c) => c.slug || c.crew_slug).filter(Boolean) : []
+  );
+  if (session.crew_slug) projectCrewSlugs.add(session.crew_slug);
+  if (!projectCrewSlugs.has(crewSlug)) {
+    const err = new Error(`Forbidden: Crew "${crewSlug}" is not assigned to Project "${projectSlug}".`);
+    err.status = 403;
+    throw err;
+  }
+  const title = String(args.title || '').trim();
+  if (!title) {
+    const err = new Error('Missing required "title" for Work Order.');
+    err.status = 400;
+    throw err;
+  }
+  const notes = String(args.notes || args.payload || '').trim();
+  const rawPri = Number.parseInt(String(args.priority ?? '2'), 10);
+  const priority = Number.isFinite(rawPri) ? Math.min(Math.max(rawPri, 0), 3) : 2;
+  const ideaId = String(args.idea_id || args.ideaId || '').trim();
+  const hub = getHub(env);
+
+  if (ideaId && hub.available) {
+    const routed = await hub.routeIdeaToWorkOrder(ideaId, {
+      workerSlug: crewSlug,
+      priority,
+      title,
+      notes,
+      author: 'commissioner',
+    });
+    if (!routed) {
+      const err = new Error(`Idea "${ideaId}" not found.`);
+      err.status = 404;
+      throw err;
+    }
+    return { ok: true, mode: 'routed_idea', project_slug: projectSlug, crew_slug: crewSlug, order: routed.order || routed, idea: routed.idea || null };
+  }
+
+  const order = hub.available
+    ? await hub.createWorkOrder({ workerSlug: crewSlug, priority, title, payload: notes, author: 'commissioner' })
+    : await createWorkOrder(env.DB, { workerSlug: crewSlug, priority, title, payload: notes, author: 'commissioner' });
+  return { ok: true, mode: 'created_order', project_slug: projectSlug, crew_slug: crewSlug, order };
+}
+
 function extractStandupTokenFromArgs(args = {}) {
   const direct = String(args.standup_token || args.standupToken || args.token || '').trim();
   if (/^su_[a-f0-9]{24,64}$/.test(direct)) return direct;
@@ -750,9 +863,10 @@ async function dispatchStandupMcpMessage(msg, env) {
           version: '1.0.0',
         },
         instructions:
-          'For follow-up reviews, call get_project_standup_context with the standup_token (su_...) from Turn 1 to read current docs, ' +
-          'recent progress, work orders, and open blockers. Call post_standup_docs whenever Project/Workstream docs are ready or revised — ' +
-          'prior docs in the Project folder are preserved automatically as <name>.r1.md, <name>.r2.md, etc.',
+          'You are the Commissioner for this Project. For follow-up reviews, call get_project_standup_context with the standup_token (su_...) ' +
+          'from Turn 1 to read current docs, recent progress, work orders, open blockers, and Suggestion Box ideas. ' +
+          'Call post_standup_docs whenever Project/Workstream docs are ready or revised (prior docs are preserved as .r1.md/.r2.md), ' +
+          'and call create_project_work_order to queue a Work Order or route a Suggestion Box idea to a Crew in this Project.',
       },
     };
   }
@@ -760,7 +874,7 @@ async function dispatchStandupMcpMessage(msg, env) {
     return {
       jsonrpc: '2.0',
       id: msg.id,
-      result: { tools: [STANDUP_GET_CONTEXT_TOOL_DEF, STANDUP_MCP_TOOL_DEF] },
+      result: { tools: [STANDUP_GET_CONTEXT_TOOL_DEF, STANDUP_MCP_TOOL_DEF, STANDUP_CREATE_ORDER_TOOL_DEF] },
     };
   }
   if (method === 'resources/list') {
@@ -772,11 +886,11 @@ async function dispatchStandupMcpMessage(msg, env) {
   if (method === 'tools/call') {
     const toolName = String(params.name || '').trim();
     const args = (params.arguments && typeof params.arguments === 'object') ? params.arguments : {};
-    if (toolName !== 'post_standup_docs' && toolName !== 'get_project_standup_context') {
+    if (toolName !== 'post_standup_docs' && toolName !== 'get_project_standup_context' && toolName !== 'create_project_work_order') {
       return {
         jsonrpc: '2.0',
         id: msg.id,
-        error: { code: -32602, message: `Unknown tool "${toolName}". Available tools: get_project_standup_context, post_standup_docs` },
+        error: { code: -32602, message: `Unknown tool "${toolName}". Available tools: get_project_standup_context, post_standup_docs, create_project_work_order` },
       };
     }
     const token = extractStandupTokenFromArgs(args);
@@ -789,6 +903,28 @@ async function dispatchStandupMcpMessage(msg, env) {
           content: [{ type: 'text', text: 'Error: Missing or invalid standup_token (expected su_... token from Turn 1).' }],
         },
       };
+    }
+    if (toolName === 'create_project_work_order') {
+      try {
+        const res = await createStandupProjectWorkOrder(env, token, args);
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            content: [{ type: 'text', text: `Queued P${res.order?.priority ?? 2} Work Order for ${res.crew_slug}: "${res.order?.title || args.title}" (id: ${res.order?.id || 'created'}).` }],
+            structuredContent: res,
+          },
+        };
+      } catch (err) {
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }],
+          },
+        };
+      }
     }
     if (toolName === 'get_project_standup_context') {
       try {
@@ -4350,11 +4486,11 @@ function renderDashboardHtml(env) {
         <div class="this-works-bar">
           ${org ? `<span class="this-works-pill">This Works: <strong>${escapeHtml(org)}</strong></span>` : ''}
           <span id="active-projects-pill" class="pill" style="display:none;font-size:12px;font-weight:600"></span>
-          <span id="attention-badge" class="badge warn" style="display:none"></span>
+          <button id="attention-badge" type="button" class="badge warn" style="display:none;cursor:pointer" data-tip="Open Unified Attention Queue — Blocked/Waiting crews, Open External Waits, Super Suggested Prompts, and Suggestion Box Inbox."></button>
         </div>
         <div class="works-create-bar" aria-label="Create and help actions">
           <button id="open-quick-project-btn" class="primary" type="button" data-tip="Quickly create a new Road Project stub (ready immediately for Crews &amp; Supers).">+ Project</button>
-          <button id="open-new-project-btn" type="button" data-tip="Launch or revise a Voice Stand-Up Project Brief for any Road Project, or manage active Stand-Up links.">📋 + Project Brief</button>
+          <button id="open-new-project-btn" type="button" data-tip="Launch Commissioner (New Project Stand-Up or Ongoing Review), or manage active 7-day Commissioner tokens.">🏛️ + Commissioner</button>
           <button id="open-new-super-btn" type="button" data-tip="Assign a Superintendent (Super) to an existing Road Project.">👷 + New Super</button>
           <button id="open-new-worker-btn" type="button" data-tip="Provision an isolated Crew under an existing Road Project (Cloudflare Tunnel + Railway container + /workspace volume).">🛠️ + New Crew</button>
           <button id="open-works-help-btn" type="button" class="help-circle" data-tip="CC Dispatch Works guide — how Road Projects, Supers, Crews, Suggestion, and Stand-Up fit together." aria-label="CC Dispatch Works Help">?</button>
@@ -4405,11 +4541,24 @@ function renderDashboardHtml(env) {
     </div>
   </div>
 
-  <!-- Launch / Revise Road Project Brief & Manage Active Stand-Up Links Modal -->
+  <!-- Unified Operator Attention Queue Modal -->
+  <div id="attention-queue-modal" class="modal-backdrop">
+    <div class="modal" style="max-width:680px">
+      <div class="modal-head">
+        <h2>🔔 Unified Attention Queue</h2>
+        <button type="button" data-close-modal="attention-queue-modal">✕</button>
+      </div>
+      <div id="attention-queue-body" style="display:flex;flex-direction:column;gap:10px;max-height:70vh;overflow-y:auto">
+        <div style="color:var(--muted);font-size:13px">All clear — nothing needs your input right now.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Launch / Revise Commissioner Project Brief & Manage Active Links Modal -->
   <div id="new-project-modal" class="modal-backdrop">
     <div class="modal">
       <div class="modal-head">
-        <h2>📋 Road Project Brief &amp; Stand-Up</h2>
+        <h2>🏛️ Commissioner — Project Brief &amp; Review</h2>
         <button type="button" data-close-modal="new-project-modal">✕</button>
       </div>
       <div id="dnp-tabs" style="display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #373e47;padding-bottom:8px">
@@ -5644,13 +5793,65 @@ function renderDashboardHtml(env) {
       const workers = Array.isArray(data.workers) ? data.workers : [];
       summaryEl.textContent = data.onlineCount + ' online / ' + data.totalCount + ' total';
 
-      if (data.attentionCount > 0) {
+      let openWaitsCount = 0;
+      let openAdviceCount = 0;
+      for (const w of workers) {
+        if (Array.isArray(w.externalWaits)) openWaitsCount += w.externalWaits.length;
+        if (Array.isArray(w.superAdvice)) openAdviceCount += w.superAdvice.length;
+      }
+      const inboxIdeasCount = Number(data.ideasInboxCount || 0);
+      const totalAttentionItems = Number(data.attentionCount || 0) + openWaitsCount + openAdviceCount + inboxIdeasCount;
+      window.__lastAttentionSnapshot = { workers, attentionCount: Number(data.attentionCount || 0), openWaitsCount, openAdviceCount, inboxIdeasCount };
+
+      if (totalAttentionItems > 0) {
         attentionEl.style.display = 'inline-flex';
-        attentionEl.textContent = '🔔 ' + data.attentionCount + ' Needs Attention';
-        document.title = '(' + data.attentionCount + ') ' + BASE_TITLE;
+        attentionEl.textContent = '🔔 ' + totalAttentionItems + ' Needs Attention';
+        document.title = '(' + totalAttentionItems + ') ' + BASE_TITLE;
       } else {
         attentionEl.style.display = 'none';
         document.title = BASE_TITLE;
+      }
+      if (!attentionEl.dataset.wired) {
+        attentionEl.dataset.wired = '1';
+        attentionEl.addEventListener('click', () => {
+          const snap = window.__lastAttentionSnapshot || { workers: [], inboxIdeasCount: 0 };
+          const bodyEl = document.getElementById('attention-queue-body');
+          const modalEl = document.getElementById('attention-queue-modal');
+          if (!bodyEl || !modalEl) return;
+          const waitingItems = [];
+          const waitItems = [];
+          const adviceItems = [];
+          for (const w of snap.workers || []) {
+            if (w.state === 'waiting_operator' || w.pendingFeedback) {
+              waitingItems.push({ slug: w.slug, project: w.roadProject || '', text: w.pendingFeedback || 'Waiting for Operator ruling', term: w.terminalUrl || ('/terminal/' + encodeURIComponent(w.slug)) });
+            }
+            for (const ew of (Array.isArray(w.externalWaits) ? w.externalWaits : [])) {
+              waitItems.push({ slug: w.slug, project: w.roadProject || '', text: ew.summary || ew.waiting_on || ew.item_ref || 'External wait', term: w.terminalUrl || ('/terminal/' + encodeURIComponent(w.slug)) });
+            }
+            for (const adv of (Array.isArray(w.superAdvice) ? w.superAdvice : [])) {
+              adviceItems.push({ slug: w.slug, project: w.roadProject || '', judgement: adv.judgement || '', prompt: adv.suggestedPrompt || '', mon: w.roadProject ? ('/monitor/' + encodeURIComponent(w.roadProject)) : '/monitor' });
+            }
+          }
+          const parts = [];
+          if (waitingItems.length || waitItems.length) {
+            parts.push('<div style="font-size:12px;font-weight:700;color:#fca5a5;text-transform:uppercase;letter-spacing:.04em">🔴 Blocked / Waiting for Operator (' + (waitingItems.length + waitItems.length) + ')</div>');
+            for (const it of [...waitingItems, ...waitItems]) {
+              parts.push('<div style="padding:9px 11px;border-radius:8px;background:#1c1215;border:1px solid #7f1d1d;display:flex;justify-content:space-between;align-items:center;gap:8px"><div><strong style="color:#fecaca">' + esc(it.slug) + '</strong>' + (it.project ? ' <span style="color:var(--muted);font-size:11px">(' + esc(it.project) + ')</span>' : '') + '<div style="font-size:12px;color:#e2e8f0;margin-top:2px">' + esc(it.text) + '</div></div><a class="btn" href="' + esc(it.term) + '" target="_blank" rel="noopener noreferrer" style="flex-shrink:0">Open ↗</a></div>');
+            }
+          }
+          if (adviceItems.length) {
+            parts.push('<div style="font-size:12px;font-weight:700;color:#fde68a;text-transform:uppercase;letter-spacing:.04em;margin-top:4px">💡 Super Suggested Prompts (' + adviceItems.length + ')</div>');
+            for (const adv of adviceItems) {
+              parts.push('<div style="padding:9px 11px;border-radius:8px;background:#171923;border:1px solid #854d0e;display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="min-width:0;flex:1"><strong style="color:#fef08a">' + esc(adv.slug) + '</strong><div style="font-size:12px;color:#cbd5e1;margin-top:2px">' + esc(adv.judgement) + '</div>' + (adv.prompt ? '<pre style="margin:6px 0 0;padding:6px 8px;border-radius:6px;background:#0d1117;border:1px solid #30363d;color:#93c5fd;font-size:11px;white-space:pre-wrap;word-break:break-word">' + esc(adv.prompt) + '</pre>' : '') + '</div><a class="btn" href="' + esc(adv.mon) + '" style="flex-shrink:0">Monitor ↗</a></div>');
+            }
+          }
+          if (snap.inboxIdeasCount > 0) {
+            parts.push('<div style="font-size:12px;font-weight:700;color:#93c5fd;text-transform:uppercase;letter-spacing:.04em;margin-top:4px">📥 Suggestion Box Inbox (' + snap.inboxIdeasCount + ')</div>');
+            parts.push('<div style="padding:9px 11px;border-radius:8px;background:#0f172a;border:1px solid #1e3a8a;display:flex;justify-content:space-between;align-items:center;gap:8px"><div style="font-size:12.5px;color:#cbd5e1">' + snap.inboxIdeasCount + ' unrouted idea' + (snap.inboxIdeasCount === 1 ? '' : 's') + ' ready to route as Work Orders or Commission as new Projects.</div><a class="btn primary" href="/suggestion-box" style="flex-shrink:0">Triage Ideas →</a></div>');
+          }
+          bodyEl.innerHTML = parts.length ? parts.join('') : '<div style="color:var(--muted);font-size:13px">All clear — nothing needs your input right now.</div>';
+          modalEl.classList.add('open');
+        });
       }
 
       const fr = data.fleetRolling || {};
@@ -6478,7 +6679,7 @@ function renderDashboardHtml(env) {
                 + '<button type="button" data-rp-providers="' + esc(rp.slug) + '" data-tip="Manage project-wide API provider keys (Anthropic, OpenRouter, CheaperInference, OpenScale) & 3-tier Chief routing on ' + esc(rp.slug) + '.">🔑 API Keys' + ((Array.isArray(rp.apiProviders) && rp.apiProviders.filter((p) => p.hasApiKey).length > 0) ? (' (' + rp.apiProviders.filter((p) => p.hasApiKey).length + ')') : '') + '</button>'
                 + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Chats" data-tip="Open live chats for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Chats</a>'
                 + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
-                + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Launch a Follow-Up Voice Stand-Up — reads live progress, blockers & current docs, and posts updates to super-docs (7-day scoped token).">🎙️ Stand-Up</button>'
+                + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Launch Commissioner Review — reads live progress, work orders, ideas &amp; current docs, and posts updates or queues Work Orders (7-day scoped token).">🏛️ Commissioner</button>'
               + '</div>'
             + '</div>'
             + rpReposAreaHtml
@@ -10071,7 +10272,7 @@ export default {
       });
     }
 
-    if (request.method === 'GET' && url.pathname === '/standup-constitution') {
+    if (request.method === 'GET' && (url.pathname === '/standup-constitution' || url.pathname === '/commissioner-constitution')) {
       const auth = await authorizeAdmin(request, env, false);
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
       const isDownload = url.searchParams.get('download') === '1';

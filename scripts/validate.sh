@@ -4455,9 +4455,10 @@ assert.equal(rNotif.status, 202);
 
 const rTools = await mcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
 assert.equal(rTools.status, 200);
-assert.equal(rTools.json.result.tools.length, 2);
+assert.equal(rTools.json.result.tools.length, 3);
 assert.ok(rTools.json.result.tools.some((t) => t.name === 'get_project_standup_context'));
 assert.ok(rTools.json.result.tools.some((t) => t.name === 'post_standup_docs'));
+assert.ok(rTools.json.result.tools.some((t) => t.name === 'create_project_work_order'));
 
 // Mint a dedicated stand-up session for MCP testing
 const rMcpLaunch = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/launch', {
@@ -4705,7 +4706,8 @@ try {
 assert.ok(dashUiHtml.includes('rp-edit-modal'));
 assert.ok(dashUiHtml.includes('rp-supers-modal'));
 assert.ok(dashUiHtml.includes('nw-planes-wrap'));
-assert.ok(dashUiHtml.includes('🎙️ Stand-Up'));
+assert.ok(dashUiHtml.includes('🏛️ Commissioner'));
+assert.ok(dashUiHtml.includes('attention-queue-modal'));
 assert.ok(fs.readFileSync('./scripts/org-setup-gsm.sh', 'utf8').includes('SCL_ORDERBOOK_INGEST_TOKEN'));
 
 // Test 7-day mid-lifespan STANDUP_TOKEN, get_project_standup_context MCP tool, expiry enforcement, & Super doc-update notification
@@ -4768,6 +4770,40 @@ const rCharterPost = await worker.fetch(new Request('https://cc-dispatch-works.m
 assert.equal(rCharterPost.status, 200);
 const advList = await listAdv(db, { workerSlug: 'api-crew', status: 'open', limit: 10 });
 assert.ok(advList.some((a) => String(a.judgement || '').includes('Stand-Up updated super-docs') && String(a.judgement || '').includes('do NOT silently overwrite')), 'active Super must be notified with charter guard');
+
+// Test Commissioner create_project_work_order (valid crew vs cross-project crew rejection)
+const rOrderOk = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    jsonrpc: '2.0',
+    id: 31,
+    method: 'tools/call',
+    params: {
+      name: 'create_project_work_order',
+      arguments: { standup_token: followUpSess.token, crew_slug: 'api-crew', title: 'Add caching layer', priority: 2 },
+    },
+  }),
+}), env);
+const orderOkJson = await rOrderOk.json();
+assert.equal(orderOkJson.result?.isError, undefined);
+assert.equal(orderOkJson.result?.structuredContent?.crew_slug, 'api-crew');
+
+const rOrderBad = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    jsonrpc: '2.0',
+    id: 32,
+    method: 'tools/call',
+    params: {
+      name: 'create_project_work_order',
+      arguments: { standup_token: followUpSess.token, crew_slug: 'other-project-crew', title: 'Should fail' },
+    },
+  }),
+}), env);
+const orderBadJson = await rOrderBad.json();
+assert.equal(orderBadJson.result?.isError, true, 'must reject crew not assigned to bound project');
 
 // Force expiry on followUpSess and verify rejection
 await db.prepare('UPDATE standup_sessions SET expires_at = ? WHERE token = ?').bind('2020-01-01T00:00:00.000Z', followUpSess.token).run();
