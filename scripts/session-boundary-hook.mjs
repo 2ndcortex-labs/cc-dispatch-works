@@ -8,7 +8,7 @@
  *   - Works Admin sessions cannot read Superintendent skills/bootloaders or
  *     run crew-driving commands (send-and-wait, wait-for-claude, tmux MCP, CC_SESSION_ROLE=super).
  *   - Superintendent sessions cannot run Works backend admin mutations
- *     (deploy-dispatch, org-setup-gsm, provision-cf-tunnel, project-factory).
+ *     (deploy-dispatch, works-setup-gsm, provision-cf-tunnel, project-factory).
  *   - Repo-maintenance sessions (neither latched admin nor super) are unaffected.
  */
 
@@ -99,7 +99,7 @@ function isAdminMutationCommand(cmd) {
     /\bCC_SESSION_ROLE\s*=\s*['"]?admin\b/i.test(s) ||
     /\bsession-role\.sh\s+lock-admin\b/.test(s) ||
     /(?:^|[\s"'/])deploy-dispatch\.sh(?:\s|$|["'])/.test(s) ||
-    /(?:^|[\s"'/])org-setup-gsm\.sh(?:\s|$|["'])/.test(s) ||
+    /(?:^|[\s"'/])(?:works|org)-setup-gsm\.sh(?:\s|$|["'])/.test(s) ||
     /(?:^|[\s"'/])provision-cf-tunnel\.sh(?:\s|$|["'])/.test(s) ||
     /(?:^|[\s"'/])project-factory\.sh(?:\s|$|["'])/.test(s) ||
     (/\bgit\b/.test(s) && /\b(?:commit|push)\b/.test(s) && !/super-docs/.test(s))

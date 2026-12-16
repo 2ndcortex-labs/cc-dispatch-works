@@ -21,14 +21,14 @@ This skill is strictly for **Works backend administration**.
        ./scripts/session-role.sh lock-admin
 
 2. **Check configured Works profiles** (`./scripts/org-profile.sh list`):
-   - If **no Works profiles** exist and `SCL_*` variables are not already set in the environment (or if the user asks to onboard a new Works), read and follow **`.agents/skills/cc-dispatch-org-setup/SKILL.md`**.
+   - If **no Works profiles** exist and `SCL_*` variables are not already set in the environment (or if the user asks to onboard a new Works), read and follow **`.agents/skills/cc-dispatch-works-setup/SKILL.md`**.
    - If **multiple Works profiles** exist and `SCL_ORG` is not already set (or named in the user's message), ask the user **which Works** they are administering alongside the 3 workflows below (and `export SCL_ORG="<works>"` once chosen).
    - If **1 Works profile** exists, `scripts/load-env.sh` auto-selects it automatically.
 
 3. When invoked without an explicit workflow choice, **immediately present the 3 Works Admin workflows**:
 
 > **How would you like to proceed in Works Admin?**
-> 1. **Stand Up or Rotate a Works (`cc-dispatch-org-setup`)** — Create a brand-new isolated Works (GCP Secret Manager vault, Cloudflare domain, GitHub `super-docs`, and Dispatch board) or rotate credentials / redeploy Dispatch.
+> 1. **Stand Up or Rotate a Works (`cc-dispatch-works-setup`)** — Create a brand-new isolated Works (GCP Secret Manager vault, Cloudflare domain, GitHub `super-docs`, and Dispatch board) or rotate credentials / redeploy Dispatch.
 > 2. **Provision a New Crew or Project (`bootstrap <crew-slug>` / `project-factory`)** — Provision a Cloudflare Tunnel (`cc-<crew-slug>`), DNS CNAME, and standalone Railway Crew (`Roadwork` or `Utility`) with its own persistent `/workspace` volume, or batch-provision all planes from a Project's `geometry.md`.
 > 3. **Works Crew Discovery & Billing (`list`)** — Query CC Dispatch Works (`./scripts/roster-discover.sh`) to list active Crews, live health, queued orders, and manage Crew billing (`./scripts/crew-billing.sh`).
 >
@@ -40,9 +40,9 @@ This skill is strictly for **Works backend administration**.
 
 ---
 
-## Option 1: Stand Up or Rotate a Works (`cc-dispatch-org-setup`)
+## Option 1: Stand Up or Rotate a Works (`cc-dispatch-works-setup`)
 
-Read and follow **`.agents/skills/cc-dispatch-org-setup/SKILL.md`** step by step.
+Read and follow **`.agents/skills/cc-dispatch-works-setup/SKILL.md`** step by step.
 
 ---
 

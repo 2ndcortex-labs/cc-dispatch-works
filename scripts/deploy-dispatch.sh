@@ -311,7 +311,7 @@ async function cfReq(method, path, body) {
   const listed = await cfReq('GET', `/accounts/${accountId}/access/apps`);
   if (!listed.ok) {
     if (listed.status === 401 || listed.status === 403) {
-      console.log('[deploy-dispatch] Note: SCL_CF_API_TOKEN does not include Access Apps write scope — ensure the path-scoped Bypass app exists via Cloudflare MCP (see cc-dispatch-org-setup Step 3.4).');
+      console.log('[deploy-dispatch] Note: SCL_CF_API_TOKEN does not include Access Apps write scope — ensure the path-scoped Bypass app exists via Cloudflare MCP (see cc-dispatch-works-setup Step 3.4).');
     } else {
       console.log(`[deploy-dispatch] Note: Could not inspect Cloudflare Access apps (HTTP ${listed.status}).`);
     }

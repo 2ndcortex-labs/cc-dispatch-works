@@ -2,7 +2,7 @@
 
 This repository (`cc-dispatch-works`) is the **Works Backend / Admin** control plane. Inside the shared **CC Dispatch Works** workspace, two strictly separated session roles can run in **separate chat sessions**:
 
-1. **Works Admin Session** *(default when opened via `README.md`, `cc-dispatch`, `cc-dispatch-org-setup`, or `cc-dispatch-bootstrap`)*
+1. **Works Admin Session** *(default when opened via `README.md`, `cc-dispatch`, `cc-dispatch-works-setup`, or `cc-dispatch-bootstrap`)*
 2. **Superintendent Session** *(only when explicitly started in a separate chat session via `templates/super-runtime/AGENTS.md` / https://github.com/2ndcortex-labs/cc-super/blob/main/README.md)*
 
 ---
@@ -11,7 +11,7 @@ This repository (`cc-dispatch-works`) is the **Works Backend / Admin** control p
 
 - **A Works Admin session MUST NEVER run a Superintendent shift.**
   - On Turn 1 of any Works Admin session, run `./scripts/session-role.sh lock-admin` (permanently latches the session role in Antigravity and Claude Code `PreToolUse` hooks).
-  - Works Admin owns: Works onboarding & Secret Manager (`cc-dispatch-org-setup`, `cc-dispatch-gcp-setup`), Dispatch deployment (`deploy-dispatch.sh`), Crew provisioning & teardown (`cc-dispatch-bootstrap`, `project-factory.sh`), Crew billing (`crew-billing.sh`), and Works Crew discovery (`roster-discover.sh`).
+  - Works Admin owns: Works onboarding & Secret Manager (`cc-dispatch-works-setup`, `cc-dispatch-gcp-setup`), Dispatch deployment (`deploy-dispatch.sh`), Crew provisioning & teardown (`cc-dispatch-bootstrap`, `project-factory.sh`), Crew billing (`crew-billing.sh`), and Works Crew discovery (`roster-discover.sh`).
   - Works Admin is **FORBIDDEN** from reading or invoking `cc-super-drive`, `cc-super-docs`, `templates/super-runtime/AGENTS.md`, `send-and-wait.sh`, `wait-for-claude.sh`, `/tmux` MCP writes, or setting `CC_SESSION_ROLE=super`.
   - If asked to lead a Project or Crew, or to author Project/Crew Super docs, **refuse immediately** and tell the Operator to open a separate chat session in **CC Dispatch Works** and follow https://github.com/2ndcortex-labs/cc-super/blob/main/README.md.
 
@@ -24,7 +24,7 @@ This repository (`cc-dispatch-works`) is the **Works Backend / Admin** control p
 ## Fast Works Admin Entry Points
 
 - **Interactive Works Admin Router:** Read and follow `.agents/skills/cc-dispatch/SKILL.md`.
-- **Works Onboarding / Secret Rotation:** `.agents/skills/cc-dispatch-org-setup/SKILL.md` (and `.agents/skills/cc-dispatch-gcp-setup/SKILL.md`).
+- **Works Onboarding / Secret Rotation:** `.agents/skills/cc-dispatch-works-setup/SKILL.md` (and `.agents/skills/cc-dispatch-gcp-setup/SKILL.md`).
 - **Provision a New Crew:** `.agents/skills/cc-dispatch-bootstrap/SKILL.md` (or batch-provision all planes from `geometry.md` with `./scripts/project-factory.sh provision <project>`).
 - **Local Verification:** `./scripts/validate.sh`.
 

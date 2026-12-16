@@ -1,13 +1,13 @@
 ---
-name: cc-dispatch-org-setup
+name: cc-dispatch-works-setup
 description: >-
   Guides a user step-by-step through onboarding a new organization (or rotating an existing
   organization's secrets) onto its own isolated Google Cloud Secret Manager and gcloud config
   for cc-dispatch-works. Use when the user asks to set up a new organization,
-  onboard an org, configure Secret Manager for an org, or invokes /cc-dispatch-org-setup.
+  onboard an org, configure Secret Manager for an org, or invokes /cc-dispatch-works-setup.
 ---
 
-# Skill: Organization Setup & Secret Manager Onboarding (`cc-dispatch-org-setup`)
+# Skill: Works Setup & Secret Manager Onboarding (`cc-dispatch-works-setup`)
 
 Use this skill in a new or existing session to set the stage for onboarding an organization onto its own isolated Google Cloud Secret Manager, direct the user to run the secret-safe interactive terminal wizard outside chat, and verify readiness once they return.
 
@@ -15,7 +15,7 @@ Use this skill in a new or existing session to set the stage for onboarding an o
 
 ## Hard Security Rule
 - **NEVER ask the user to paste secret values into chat** (`SCL_RAILWAY_API_TOKEN`, `SCL_CF_API_TOKEN`, `SCL_CLAUDE_CODE_OAUTH_TOKEN`, `SCL_CF_ACCESS_CLIENT_SECRET`, `SCL_MCP_BASE_SECRET`, `SCL_SUPER_DOCS_RW_TOKEN`, `SCL_SUPER_DOCS_RO_TOKEN`).
-- **NEVER run `scripts/org-setup-gsm.sh` inside the agent terminal** — it requires an interactive local terminal (`-t 0`) so secret values stay hidden (`stty -echo`) and never enter chat transcripts.
+- **NEVER run `scripts/works-setup-gsm.sh` inside the agent terminal** — it requires an interactive local terminal (`-t 0`) so secret values stay hidden (`stty -echo`) and never enter chat transcripts.
 
 ---
 
@@ -25,11 +25,11 @@ Locate the repository root (`REPO_ROOT`) and check local tool readiness and any 
 
 ```bash
 export PATH="/workspace/.onboarding/bin:${HOME}/.local/bin:${PATH}"
-if [ -x "./scripts/org-setup-gsm.sh" ]; then
+if [ -x "./scripts/works-setup-gsm.sh" ]; then
   REPO_ROOT="$(pwd)"
-elif [ -x "./cc-dispatch-works/scripts/org-setup-gsm.sh" ]; then
+elif [ -x "./cc-dispatch-works/scripts/works-setup-gsm.sh" ]; then
   REPO_ROOT="$(pwd)/cc-dispatch-works"
-elif [ -x "./labs-cc-dispatch/scripts/org-setup-gsm.sh" ]; then
+elif [ -x "./labs-cc-dispatch/scripts/works-setup-gsm.sh" ]; then
   REPO_ROOT="$(pwd)/labs-cc-dispatch"
 else
   REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
@@ -73,7 +73,7 @@ Present the following clearly to the user (substituting the real `<REPO_ROOT>` p
 
    - **Helper Skill — Cloudflare Setup (`cloudflare-private-tunnels-env`):**
      - Always explicitly include this callout: *"Need to set up, audit, or retrieve the 6 Cloudflare values (`SCL_CF_*`)? Run the **`cloudflare-private-tunnels-env`** skill (in this session or a separate one)—it uses the Cloudflare MCP plugin to inspect your account, create/attach your Zero Trust Service Token automatically, and guide you through `SCL_CF_API_TOKEN`."*
-     - If the user asks for help with the Cloudflare values right here, activate the **`cloudflare-private-tunnels-env`** skill if it is available in your skills list; otherwise fall back to `.agents/skills/cc-dispatch-org-setup/references/credential-guide.md`.
+     - If the user asks for help with the Cloudflare values right here, activate the **`cloudflare-private-tunnels-env`** skill if it is available in your skills list; otherwise fall back to `.agents/skills/cc-dispatch-works-setup/references/credential-guide.md`.
 
    - **Shared Operator Settings** *(used by anyone operating Crews in this Works)*:
      | Setting | Description |
@@ -101,14 +101,14 @@ Present the following clearly to the user (substituting the real `<REPO_ROOT>` p
    - **Interactive Help Offer (Always Include):**
      Tell the user clearly:
      > *"Need help finding or creating any of these values? Just tell me which one(s) (for example, 'walk me through Cloudflare Access', 'how do I scope the super-docs GitHub token?', or 'walk me through all of them one by one') and I'll guide you step-by-step right here—keeping the actual secret values in your password manager until you run the terminal command."*
-   - Whenever the user asks where or how to get any setting(s), read **`.agents/skills/cc-dispatch-org-setup/references/credential-guide.md`** and guide them interactively one item (or group) at a time!
-   - *(Tip for existing Works: to add or rotate a single key like `SCL_SUPER_DOCS_RW_TOKEN` without re-running the whole wizard, run `<REPO_ROOT>/scripts/org-setup-gsm.sh --works <works> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN` in your local terminal, then re-run `deploy-dispatch.sh`.)*
+   - Whenever the user asks where or how to get any setting(s), read **`.agents/skills/cc-dispatch-works-setup/references/credential-guide.md`** and guide them interactively one item (or group) at a time!
+   - *(Tip for existing Works: to add or rotate a single key like `SCL_SUPER_DOCS_RW_TOKEN` without re-running the whole wizard, run `<REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN` in your local terminal, then re-run `deploy-dispatch.sh`.)*
 
 3. **Exact Command to Run in Local Terminal (Outside Chat):**
    ```bash
-   <REPO_ROOT>/scripts/org-setup-gsm.sh
+   <REPO_ROOT>/scripts/works-setup-gsm.sh
    ```
-   *(If the user already named an org, include it: `<REPO_ROOT>/scripts/org-setup-gsm.sh <org-name>`.)*
+   *(If the user already named an org, include it: `<REPO_ROOT>/scripts/works-setup-gsm.sh <org-name>`.)*
 
 4. **Print "What it walks you through":**
    1. Sets up a separate Google Cloud login for this organization and opens your browser to sign in.

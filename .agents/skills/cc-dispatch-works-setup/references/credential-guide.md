@@ -105,8 +105,8 @@ Use this reference whenever an operator asks **"what is `<setting>`?"** or **"wh
   2. Name it `cc-dispatch-super-docs` and set **Resource owner** to your Works' GitHub org/account.
   3. Under **Repository access**, pick **Only select repositories** → select **only `<works>/super-docs`**.
   4. Under **Repository permissions → Contents**, select **Read and write** (for `SCL_SUPER_DOCS_RW_TOKEN`) or **Read-only** (for `SCL_SUPER_DOCS_RO_TOKEN`). Leave all other permissions off.
-  5. Click **Generate token** and save it in your password manager until prompted in `org-setup-gsm.sh`.
-  - *(Adding to an existing Works later: run `./scripts/org-setup-gsm.sh --works <works> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN` in your local terminal, then `./scripts/deploy-dispatch.sh --works <works>`.)*
+  5. Click **Generate token** and save it in your password manager until prompted in `works-setup-gsm.sh`.
+  - *(Adding to an existing Works later: run `./scripts/works-setup-gsm.sh --works <works> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN` in your local terminal, then `./scripts/deploy-dispatch.sh --works <works>`.)*
 
 ---
 

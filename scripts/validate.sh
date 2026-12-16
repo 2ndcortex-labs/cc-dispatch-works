@@ -14,7 +14,7 @@ for script in \
   scripts/cc-init.sh \
   scripts/load-env.sh \
   scripts/org-profile.sh \
-  scripts/org-setup-gsm.sh \
+  scripts/works-setup-gsm.sh \
   scripts/install-railway-cli.sh \
   scripts/derive-token.sh \
   scripts/provision-cf-tunnel.sh \
@@ -52,7 +52,7 @@ bash -n \
   scripts/cc-init.sh \
   scripts/load-env.sh \
   scripts/org-profile.sh \
-  scripts/org-setup-gsm.sh \
+  scripts/works-setup-gsm.sh \
   scripts/install-railway-cli.sh \
   scripts/derive-token.sh \
   scripts/provision-cf-tunnel.sh \
@@ -4716,7 +4716,7 @@ assert.ok(dashUiHtml.includes('rp-supers-modal'));
 assert.ok(dashUiHtml.includes('nw-planes-wrap'));
 assert.ok(dashUiHtml.includes('🏛️ Commissioner'));
 assert.ok(dashUiHtml.includes('attention-queue-modal'));
-assert.ok(fs.readFileSync('./scripts/org-setup-gsm.sh', 'utf8').includes('SCL_ORDERBOOK_INGEST_TOKEN'));
+assert.ok(fs.readFileSync('./scripts/works-setup-gsm.sh', 'utf8').includes('SCL_ORDERBOOK_INGEST_TOKEN'));
 
 // Test 7-day mid-lifespan STANDUP_TOKEN, get_project_standup_context MCP tool, expiry enforcement, & Super doc-update notification
 const {
@@ -4849,7 +4849,7 @@ assert.ok(fs.existsSync('./templates/super-docs-skeleton/guidebooks/README.md'))
 assert.ok(fs.readFileSync('./scripts/sync-cc-super.sh', 'utf8').includes('cc-super-guidebook'));
 assert.ok(fs.readFileSync('./.agents/skills/cc-super-docs/SKILL.md', 'utf8').includes('cc-super-guidebook'));
 assert.ok(fs.readFileSync('./.agents/skills/cc-super-drive/references/roadwork-engagement.md', 'utf8').includes('/api/guidebook-templates'));
-assert.ok(fs.readFileSync('./scripts/org-setup-gsm.sh', 'utf8').includes('SCL_GUIDEBOOK_TEMPLATES_TOKEN'));
+assert.ok(fs.readFileSync('./scripts/works-setup-gsm.sh', 'utf8').includes('SCL_GUIDEBOOK_TEMPLATES_TOKEN'));
 assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('GUIDEBOOK_TEMPLATES_TOKEN'));
 assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('/api/guidebook-templates/*'));
 
@@ -5177,7 +5177,7 @@ const worker = workerMod.default;
 assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('hippocampus.mjs'));
 assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('HIPPOCAMPUS_URL'));
 assert.ok(fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8').includes('HIPPOCAMPUS_TOKEN'));
-assert.ok(fs.readFileSync('./scripts/org-setup-gsm.sh', 'utf8').includes('SCL_HIPPOCAMPUS_URL'));
+assert.ok(fs.readFileSync('./scripts/works-setup-gsm.sh', 'utf8').includes('SCL_HIPPOCAMPUS_URL'));
 
 // Verify D1 fallback when HIPPOCAMPUS_URL is unset
 assert.equal(hippoMod.isHippocampusConfigured({}), false);
@@ -7388,15 +7388,15 @@ try {
   globalThis.fetch = origFetch50;
 }
 
-const orgSetupSh = fs.readFileSync('./scripts/org-setup-gsm.sh', 'utf8');
-assert.ok(orgSetupSh.includes('pick_cf_domain_from_token') && orgSetupSh.includes('/zones?status=active'), 'org-setup-gsm.sh must auto-populate Cloudflare domains via GET /zones');
+const orgSetupSh = fs.readFileSync('./scripts/works-setup-gsm.sh', 'utf8');
+assert.ok(orgSetupSh.includes('pick_cf_domain_from_token') && orgSetupSh.includes('/zones?status=active'), 'works-setup-gsm.sh must auto-populate Cloudflare domains via GET /zones');
 assert.ok(orgSetupSh.includes('PREFILL_CF_DOMAIN') && orgSetupSh.includes('PREFILL_CF_ZONE_ID') && orgSetupSh.includes('PREFILL_CF_ACCT_ID'));
 
 const deploySh = fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8');
 assert.ok(deploySh.includes('--namespace|--multi-works') && deploySh.includes('cc-dispatch-${WORKS_SAFE}') && deploySh.includes('cc-orders-${WORKS_SAFE}-db'));
 
 const newWorksSkill = fs.readFileSync('./.agents/skills/new-works/SKILL.md', 'utf8');
-assert.ok(newWorksSkill.includes('cc-dispatch-gcp-setup') && newWorksSkill.includes('cc-dispatch-org-setup') && newWorksSkill.includes('deploy-dispatch.sh'), 'new-works skill must orchestrate gcp-setup, org-setup, and deploy-dispatch');
+assert.ok(newWorksSkill.includes('cc-dispatch-gcp-setup') && newWorksSkill.includes('cc-dispatch-works-setup') && newWorksSkill.includes('deploy-dispatch.sh'), 'new-works skill must orchestrate gcp-setup, org-setup, and deploy-dispatch');
 
 const orgProfileSh = fs.readFileSync('./scripts/org-profile.sh', 'utf8');
 assert.ok(orgProfileSh.includes('SHARED_SECRET="cc-dispatch-shared"') && orgProfileSh.includes('ADMIN_SECRET="cc-dispatch-admin"'), 'org-profile.sh must default to cc-dispatch-* secrets');

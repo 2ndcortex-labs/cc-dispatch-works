@@ -5,8 +5,8 @@
 # nothing is printed or written to disk.
 #
 # Usage:
-#   ./scripts/org-setup-gsm.sh [org-name] [gcp-project-id]
-#   ./scripts/org-setup-gsm.sh --org <org-name> --set-admin-key <KEY_NAME>
+#   ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id]
+#   ./scripts/works-setup-gsm.sh --works <works-slug> --set-admin-key <KEY_NAME>
 set -euo pipefail
 
 export PATH="/workspace/.onboarding/bin:${HOME}/.local/bin:${PATH}"
@@ -104,7 +104,7 @@ upsert_secret() {
 }
 
 echo "========================================================================"
-echo " CC Orchestrator — Organization Google Secret Manager Setup Wizard"
+echo " CC Dispatch Works — Works Google Secret Manager Setup Wizard"
 echo "========================================================================"
 
 ORG=""
@@ -127,8 +127,8 @@ while [ $# -gt 0 ]; do
       ;;
     -h|--help)
       echo "Usage:"
-      echo "  ./scripts/org-setup-gsm.sh [org-name] [gcp-project-id]"
-      echo "  ./scripts/org-setup-gsm.sh --org <org-name> --set-admin-key <KEY_NAME>"
+      echo "  ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id]"
+      echo "  ./scripts/works-setup-gsm.sh --works <works-slug> --set-admin-key <KEY_NAME>"
       exit 0
       ;;
     *)
@@ -146,7 +146,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "${ORG}" ]; then
-  ORG="$(prompt_plain "Organization short name (lowercase, e.g. 2ndcortex or acme)")"
+  ORG="$(prompt_plain "Works slug (lowercase, e.g. 2ndcortex or acme-prod)")"
 fi
 validate_org_name "${ORG}"
 # gcloud configuration names must start with a lowercase letter [a-z]
