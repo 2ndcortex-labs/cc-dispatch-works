@@ -4,9 +4,17 @@ Control plane and infrastructure for **CC Dispatch Works** — an isolated multi
 
 > **Preferred SOP (`1 : 1 : 1`):** **1 GitHub Organization → 1 Works → 1 dedicated Railway Workspace** (plus 1 isolated GCP Secret Manager vault). *(Sharing a single GitHub Org via `SCL_GITHUB_ORG` or a single Cloudflare account via `--multi-works` is also supported when needed, while keeping each Works' GSM vault, Railway Workspace, Worker, D1 database, and Access roster strictly isolated.)*
 
-## Architecture: Planes, Sessions & Tools
+## Architecture: Hierarchy, Planes & Tools
 
-CC Dispatch Works separates **Works administration**, **live project supervision**, and **phone-first commissioning** into three distinct planes — each with its own session cardinality and preferred tool:
+### Hierarchy & Relationships (Where Everything Lives)
+- **Works** *(1 per org/environment — Preferred SOP: `1 GitHub Org → 1 Works → 1 dedicated Railway Workspace` + 1 isolated GCP Secret Manager vault + 1 Cloudflare Worker/D1 Dashboard)*
+  - **Master Works Admin session** *(1 per Works — lives in your `cc-dispatch-<works>` desktop workspace in Antigravity/Codex/Claude)* — administers the Works backend (vault, Dashboard deploy, Crew provisioning & billing). Never runs Superintendent shifts.
+  - **Works Project** *(1..N per Works — docs in `super-docs/projects/<project>/`, state in the Works Dashboard)*
+    - **Works Project Commissioner session** *(1:1 per Project — lives in the Gemini app for phone voice, or Claude/ChatGPT)* — brainstorms, commissions Project docs & reusable guidebooks, and runs Day 30+ reviews; reads/writes live Project state via `Works Project MCP (<works>)`.
+    - **Superintendent session** *(1:1 per Project — lives as a separate chat session in `cc-dispatch-<works>`, or in a Supervision-Only workspace on another machine without Works Admin)* — leads the Project day-to-day, steers its Crews, reviews previews, and manages Work Orders & handoffs.
+    - **Crew** *(1..N per Project, one per plane — each lives in its own isolated Railway container + persistent `/workspace` volume + Cloudflare Tunnel `/terminal` & `-preview` endpoints)* — containerized Claude Code execution unit (`Roadwork` or `Utility`) that builds and commits versioned work product into assigned Target repos.
+
+### Planes, Sessions & Preferred Tools
 
 | Plane | Session Role | How Many? | Preferred Tool / Environment | Where It Lives |
 |---|---|---|---|---|
