@@ -14,9 +14,9 @@ End-to-end interactive router for provisioning a brand-new **CC Dispatch Works**
 ## Step 0 — Quick Discovery
 Infer the default **Works slug** from the user's kickoff prompt or the workspace folder name (e.g. `cc-dispatch-<works>` → `<works>`), and ask the operator to confirm 3 short items:
 1. **Works slug (assume & confirm):** Assume `<works>` matches the workspace folder / GitHub Org slug (under the preferred `1 : 1 : 1` SOP — e.g. `acme-labs`; only add a suffix like `acme-labs-test` if intentionally sharing a GitHub Org across multiple Works) and ask *"Confirming we're standing up `<works>` (matching GitHub Org `<works>`)?"*
-2. **Do you already have a dedicated GCP Project ID with Billing enabled for this Works?**
-   - **No / unsure** → run **Stage 1 (`cc-dispatch-gcp-setup`)** first.
-   - **Yes** → skip straight to **Stage 2 (`cc-dispatch-works-setup`)**.
+2. **Dedicated GCP Project & GSM vault (1 per Works — never shared with another Works):** Ask *"Every Works gets its own dedicated GCP Project & Secret Manager vault (never shared with another Works). Have you already pre-created a dedicated empty GCP Project (with Billing enabled) for `<works>`, or should we create a brand-new one now?"*
+   - **Create a brand-new one / No / unsure** → run **Stage 1 (`cc-dispatch-gcp-setup`)** first.
+   - **Already pre-created a dedicated empty GCP Project for `<works>`** → skip straight to **Stage 2 (`cc-dispatch-works-setup`)**.
 3. **Will this Works share an existing Cloudflare account with another Works?**
    - **Yes** → remember to pick a **distinct domain (zone)** in Stage 2 and pass `--multi-works` to `deploy-dispatch.sh` in Stage 3 so Worker & D1 names (`cc-dispatch-<works>`, `cc-orders-<works>-db`) stay isolated (tunnel discovery is automatically zone-filtered).
    - **No (dedicated Cloudflare account)** → standard `deploy-dispatch.sh` defaults work out of the box.
