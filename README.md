@@ -2,7 +2,7 @@
 
 Control plane and infrastructure for **CC Dispatch Works** — an isolated multi-Crew AI engineering system that coordinates containerized Claude Code **Crews** (`Roadwork` and `Utility`) behind Cloudflare Access & Tunnels, a Cloudflare Workers + D1 Dispatch Dashboard, per-Works Google Cloud Secret Manager vaults, and dedicated Railway Workspaces (`1 Railway Workspace = 1 Works`).
 
-> **Multi-Works Friendly:** Multiple Works can share the same GitHub organization (`SCL_GITHUB_ORG`, with auto-scoped `super-docs-<works>` and `nexus-<works>-<crew>` repos) and even the same Cloudflare account (`--multi-works`), while keeping each Works' GCP Secret Manager vault, Railway Workspace, Cloudflare Worker, D1 database, and Access roster strictly isolated.
+> **Preferred SOP (`1 : 1 : 1`):** **1 GitHub Organization → 1 Works → 1 dedicated Railway Workspace** (plus 1 isolated GCP Secret Manager vault). *(Sharing a single GitHub Org via `SCL_GITHUB_ORG` or a single Cloudflare account via `--multi-works` is also supported when needed, while keeping each Works' GSM vault, Railway Workspace, Worker, D1 database, and Access roster strictly isolated.)*
 
 ## Architecture (Three Planes)
 
@@ -10,9 +10,9 @@ CC Dispatch Works separates backend administration, live project operations, and
 
 1. **Works (Backend Admin)** *(this repository)* — Stand up an isolated Works (GCP Secret Manager vault, dedicated Railway Workspace, Cloudflare Access & domain, Dispatch Dashboard + D1 Orderbook) and provision, bill, and manage isolated Crews.
 2. **Superintendent (Project & Crew Operations)** — Orchestrate a Project and all of its Crews from Antigravity, Codex, or the Claude Desktop app (one Superintendent session per Project).
-3. **Works Project Commissioner (Phone-First Voice & Text)** — Brainstorm, commission new Projects, author reusable guidebooks, and run ongoing Project reviews in Gemini, Claude, or ChatGPT. Uses two distinct MCP connectors:
+3. **Works Project Commissioner (Phone-First Voice & Text — 1:1 per Project)** — There is a **1:1 relationship between each Works Project and its Commissioner** (one ongoing Commissioner thread & scoped `su_...` session link per Project, from initial brainstorming/commissioning through Day 30+ reviews and guidebook updates) in Gemini, Claude, or ChatGPT. Uses two distinct MCP connectors:
    - **`Works Project Commissioner Specs MCP`** (`https://commissioner.cc-dispatch.app/mcp`) — added **once per Gemini / Claude / ChatGPT account (NOT per Works, NOT per Project)** alongside the `/works-project-commissioner` Skill.
-   - **`Works Project MCP (<works>)`** (`https://<works-host>/mcp/project`) — optional, added **once per deployed Works** for live read/write Project context, doc commits, and Work Orders (secured per call by a 1-year, revocable `su_...` session prompt minted from **`🏛️ + Commissioner`** on the Dashboard).
+   - **`Works Project MCP (<works>)`** (`https://<works-host>/mcp/project`) — optional, added **once per deployed Works** for live read/write Project context, doc commits, and Work Orders (secured per call by that Project's dedicated 1-year, revocable `su_...` session prompt minted from **`🏛️ + Commissioner`** / **`🏛️ Commissioner`** on the Dashboard).
 
 ## Getting Started (Works Admin)
 
