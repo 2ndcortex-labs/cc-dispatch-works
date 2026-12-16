@@ -69,20 +69,27 @@ echo "--- Existing Works profiles ---"
    - If `<gh-org>/super-docs` does **not** exist yet, **do NOT tell the user to pick `super-docs` in the GitHub PAT dropdown yet** (it won't exist in the dropdown!) — create it first via `gh repo create <gh-org>/super-docs --private --template 2ndcortex-labs/super-docs-skeleton` (falling back to `--add-readme` if the template isn't accessible).
    - If `gh` is not authenticated (so you couldn't check), include a 1-line pre-step right before the GitHub token instructions: *"First, if `<gh-org>/super-docs` doesn't exist yet, create a private repo named `super-docs` (with a README) at `https://github.com/organizations/<gh-org>/repositories/new` so it appears in the dropdown below."*
 
-3. **Give ONLY a Short Plain-English Checklist (Zero `SCL_*` Variable Soup) + Exact 1-Line Command:**
-   Write in plain English — **do NOT list internal `SCL_*` env var names** unless the operator asks for them. Only list the exact 2–3 browser tokens they need to grab right now (filling in their real `<account_id>`, `<gh-org>`, and `<works>`):
-   - **If sharing a Cloudflare account with an existing local Works (e.g. `2ndcortex-test`):** Tell the operator in plain English: *"You don't need to create new Cloudflare tokens — the terminal command below reuses your Cloudflare credentials from `<existing-works>` (just make sure your existing Cloudflare API token includes `<domain>` at https://dash.cloudflare.com/profile/api-tokens; if not, the script will let you paste a fresh one)."* Then walk them through grabbing the **2 tokens** below in friendly step-by-step form:
-     1. **Railway Workspace Token** *(scoped strictly to the `<works>` workspace so it can spin up Crews here without touching any other workspace)*:
-        - Open https://railway.com/dashboard.
-        - Click the **workspace switcher** in the top-left → create a new workspace named **`<works>`** (or select it if it already exists; if this is your first/only Works in Railway, your default workspace is fine).
-        - Open **Settings → Tokens** (or https://railway.com/account/tokens), click **New Token**, name it `<works>-dispatch`, select the **`<works>` workspace**, click **Create**, and copy the token.
-     2. **GitHub `super-docs` Token** *(lets your Works Dashboard and Commissioner read and save project docs in `<gh-org>/super-docs` — scoped strictly to that single repo)*:
-        - Open https://github.com/settings/personal-access-tokens/new.
-        - Name it `<works>-super-docs`, choose an expiration (e.g. 1 year), and set **Resource owner** to **`<gh-org>`**.
-        - Under **Repository access**, select **Only select repositories** → pick **`super-docs`**.
-        - Under **Repository permissions**, set **Contents** to **Read and write** → click **Generate token** and copy it.
-   - **If first Works on a brand-new Cloudflare account:** Add one bullet above those two:
-     1. **Cloudflare tokens:** Create an API Token at https://dash.cloudflare.com/profile/api-tokens *(Account: `Cloudflare One Connectors: Write` + `Access: Apps and Policies: Edit`; Zone `<domain>`: `DNS: Edit`)* and a Service Token at `https://one.dash.cloudflare.com/<account_id>/access/service-auth/service-tokens`.
+3. **Give ONLY a Short Plain-English 1-2-3 Checklist (Zero `SCL_*` Variable Soup) + Exact 1-Line Command:**
+   Write in plain English — **do NOT list internal `SCL_*` env var names** unless the operator asks for them, and **always mint dedicated tokens for this Works** (never tell the operator to reuse another Works' Cloudflare token). Fill in their real `<account_id>`, `<domain>`, `<gh-org>`, and `<works>` in every link:
+
+   1. **Cloudflare Tokens** *(scoped strictly to `<domain>` so this Works can manage its own DNS, tunnels, and team Access without touching other domains)*:
+      - **API Token:** Open https://dash.cloudflare.com/profile/api-tokens → **Create Token** → **Create Custom Token** → name it `<works>-dispatch` → add these permissions:
+        - **Account** → **Cloudflare One Connectors: Write** *(or `Cloudflare Tunnel: Edit`)*
+        - **Account** → **Access: Apps and Policies: Edit** *(powers native `👥 Access` on your Dashboard)*
+        - **Account** → **Workers Scripts: Edit** and **D1: Edit** *(for deploying the Dashboard & Orderbook)*
+        - **Zone (`<domain>` only)** → **DNS: Edit**
+        - Click **Continue to summary → Create Token** and copy it.
+      - **Service Token:** Open `https://one.dash.cloudflare.com/<account_id>/access/service-auth/service-tokens` → **Create Service Token** → name it `<works>-service-token` → **Generate token** and copy both the **Client ID** (`.access`) and **Client Secret** (`cfast_...`).
+        *(Remind them: once created, tell you the Service Token name or let you attach it to `*.<domain>` via Cloudflare MCP if not already attached.)*
+   2. **Railway Workspace Token** *(scoped strictly to the `<works>` workspace so it can spin up Crews here without touching any other workspace)*:
+      - Open https://railway.com/dashboard.
+      - Click the **workspace switcher** in the top-left → create a new workspace named **`<works>`** (or select it if it already exists; if this is your first/only Works in Railway, your default workspace is fine).
+      - Open **Settings → Tokens** (or https://railway.com/account/tokens), click **New Token**, name it `<works>-dispatch`, select the **`<works>` workspace**, click **Create**, and copy the token.
+   3. **GitHub `super-docs` Token** *(lets your Works Dashboard and Commissioner read and save project docs in `<gh-org>/super-docs` — scoped strictly to that single repo)*:
+      - Open https://github.com/settings/personal-access-tokens/new.
+      - Name it `<works>-super-docs`, choose an expiration (e.g. 1 year), and set **Resource owner** to **`<gh-org>`**.
+      - Under **Repository access**, select **Only select repositories** → pick **`super-docs`**.
+      - Under **Repository permissions**, set **Contents** to **Read and write** → click **Generate token** and copy it.
 
    Then tell the operator clearly **how to run it** (do **not** mention `--advanced` or internal flags):
    - Open your computer's **Terminal** app (outside this chat), paste the 1-line command below, and press **Enter**.
@@ -90,7 +97,7 @@ echo "--- Existing Works profiles ---"
    ```bash
    <REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --gcp-project <gcp-project-id> --cf-domain <domain> --cf-zone-id <zone-id> --cf-account-id <account-id>
    ```
-   *(Always pass `--cf-domain`, `--cf-zone-id`, and `--cf-account-id` once the operator picked their domain so the script never asks for the domain again. Include `--copy-cf-from <existing-works>` when sharing a Cloudflare account — note that if the copied API token was scoped only to the old domain, the script automatically warns and prompts for a token that includes `<domain>`.)*
+   *(Always pass `--cf-domain`, `--cf-zone-id`, and `--cf-account-id` once the operator picked their domain so the script never asks for the domain again.)*
 
    End with a single short line: *"Run that in your local Terminal (it keeps secret input hidden and uploads straight to Secret Manager), and reply **done** once it finishes — or name any token above if you want step-by-step instructions."*
 
