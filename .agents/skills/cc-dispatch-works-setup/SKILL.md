@@ -72,21 +72,20 @@ echo "--- Existing Works profiles ---"
 3. **Give ONLY a Short Plain-English 1-2-3 Checklist (Zero `SCL_*` Variable Soup) + Exact 1-Line Command:**
    Write in plain English — **do NOT list internal `SCL_*` env var names** unless the operator asks for them, and **always mint dedicated tokens for this Works** (never tell the operator to reuse another Works' Cloudflare token). Fill in their real `<account_id>`, `<domain>`, `<gh-org>`, and `<works>` in every link:
 
-   1. **Cloudflare Tokens:**
-      - **API Token:** Open https://dash.cloudflare.com/profile/api-tokens → **Create Token** → **Create Custom Token** → name it `<works>-dispatch` → configure **two separate policies**:
+   1. **Cloudflare Tokens** *(matching Terminal prompts `1a`, `1b`, and `1c`)*:
+      - **1a. Cloudflare API Token:** Open https://dash.cloudflare.com/profile/api-tokens → **Create Token** → **Create Custom Token** → name it `<works>-dispatch` → configure **two separate policies**:
         - **Policy 1 (Account policy):** At the top of the policy, select **Account** and choose your account from the dropdown, then add:
           - **Cloudflare One / Zero Trust → Cloudflare One Connectors: Edit**
           - **Cloudflare One / Zero Trust → Access: Apps and Policies: Edit**
         - **Policy 2 (Zone policy):** Click **+ Add policy**, select **Zone / Specified Domains** at the top and choose **`<domain>`** from the domain dropdown, then add:
           - **DNS & Zones → DNS: Edit**
         - Click **Continue to summary → Create Token** and copy it.
-      - **Service Token:** Open https://one.dash.cloudflare.com/ → select your account → **Access controls → Service credentials → Service Tokens** → **Create Service Token** → name it `<works>-service-token` → **Generate token** and copy both the **Client ID** (`.access`) and **Client Secret** (`cfast_...`).
-        *(Once created, let me know the token name so I can attach it to `*.<domain>` automatically if needed.)*
-   2. **Railway Workspace Token** *(scoped strictly to the `<works>` workspace so it can spin up Crews here without touching any other workspace)*:
+      - **1b & 1c. Cloudflare Service Token (Client ID & Client Secret):** Open https://one.dash.cloudflare.com/ → select your account → **Access controls → Service credentials → Service Tokens** → **Create Service Token** → name it `<works>-service-token` → **Generate token** and copy both the **Client ID** (ends in `.access`) and **Client Secret** (starts with `cfast_`).
+   2. **Railway Workspace Token** *(matching Terminal prompt `2`)*:
       - Open https://railway.com/dashboard.
       - Click the **workspace switcher** in the top-left → create a new workspace named **`<works>`** (or select it if it already exists; if this is your first/only Works in Railway, your default workspace is fine).
       - Open **Settings → Tokens** (or https://railway.com/account/tokens), click **New Token**, name it `<works>-dispatch`, select the **`<works>` workspace**, click **Create**, and copy the token.
-   3. **GitHub `super-docs` Token** *(lets your Works Dashboard and Commissioner read and save project docs in `<gh-org>/super-docs` — scoped strictly to that single repo)*:
+   3. **GitHub `super-docs` Token** *(matching Terminal prompt `3`)*:
       - Open https://github.com/settings/personal-access-tokens/new.
       - Name it `<works>-super-docs`, choose an expiration (e.g. 1 year), and set **Resource owner** to **`<gh-org>`**.
       - Under **Repository access**, select **Only select repositories** → pick **`super-docs`**.
@@ -116,7 +115,9 @@ Once the user confirms the setup script completed:
    export SCL_ORG="<org-name>"
    "${REPO_ROOT}/scripts/org-profile.sh" show "${SCL_ORG}"
    ```
-2. Run the orchestrator pre-flight check (use `--mode operate` if the user skipped admin secrets):
+2. **Automatically attach the new Service Token to `*.<SCL_CF_DOMAIN>` (if `cloudflare_cloudflare` MCP is available):**
+   - Do **not** ask the user what they named the Service Token — read the non-secret `SCL_CF_ACCESS_CLIENT_ID` via `source "${REPO_ROOT}/scripts/load-env.sh" && echo "${SCL_CF_ACCESS_CLIENT_ID}"`, match its `client_id` in `GET /accounts/<account_id>/access/service_tokens`, and automatically ensure that `token_id` is included in the reusable `non_identity` Service Auth policy on `*.<SCL_CF_DOMAIN>`.
+3. Run the orchestrator pre-flight check:
    ```bash
    "${REPO_ROOT}/scripts/cc-init.sh" --org "${SCL_ORG}" --mode bootstrap --skip-validate
    ```

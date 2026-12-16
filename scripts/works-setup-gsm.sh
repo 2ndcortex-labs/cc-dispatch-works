@@ -464,180 +464,149 @@ NODE_EOF
   fi
 }
 
-echo ""
-echo "--- Step 2b: Optional Cloudflare Domain Auto-Discovery ---"
-if [ -n "${COPY_CF_FROM}" ]; then
-  load_cf_from_existing_works "${COPY_CF_FROM}"
-fi
-if [ -z "${PREFILL_CF_API_TOK}" ]; then
-  echo "  (Enter SCL_CF_API_TOKEN now to auto-populate your Cloudflare domains, Zone ID & Account ID — or press Enter to skip)"
-  PREFILL_CF_API_TOK="$(prompt_secret "SCL_CF_API_TOKEN (optional now — reused in Step 4)" "1")"
-fi
-if [ -n "${PREFILL_CF_API_TOK}" ]; then
-  pick_cf_domain_from_token "${PREFILL_CF_API_TOK}"
-fi
-
 SHARED_SECRET_NAME="${SCL_GSM_SHARED_SECRET:-cc-dispatch-shared}"
 ADMIN_SECRET_NAME="${SCL_GSM_ADMIN_SECRET:-cc-dispatch-admin}"
 
-echo ""
-echo "--- Step 3: Shared Operator Secret (${SHARED_SECRET_NAME}) ---"
-DO_SHARED="Y"
-if [ "${ADVANCED_MODE}" = "1" ]; then
-  DO_SHARED="$(prompt_plain "Create/update '${SHARED_SECRET_NAME}'? (Y/n)" "Y")"
+if [ -n "${COPY_CF_FROM}" ]; then
+  load_cf_from_existing_works "${COPY_CF_FROM}"
 fi
-case "${DO_SHARED}" in
-  n|N|no|NO)
-    echo "[SKIP] Skipping ${SHARED_SECRET_NAME}."
-    ;;
-  *)
-    if [ -n "${PREFILL_CF_DOMAIN}" ] && [ "${ADVANCED_MODE}" = "0" ]; then
-      CF_DOMAIN="${PREFILL_CF_DOMAIN}"
-    else
-      CF_DOMAIN="$(prompt_plain "Cloudflare domain (e.g. mytunnels.fyi)" "${PREFILL_CF_DOMAIN}")"
-    fi
-    CF_DOMAIN="$(printf '%s' "${CF_DOMAIN}" | tr -d '\r\n ' | sed -E 's#^https?://##; s#^\*\.##; s#/*$##')"
-    if [ -n "${PREFILL_CF_ACCESS_ID}" ] && [ -n "${PREFILL_CF_ACCESS_SECRET}" ] && [ "${ADVANCED_MODE}" = "0" ]; then
-      CF_ACCESS_ID="${PREFILL_CF_ACCESS_ID}"
-      CF_ACCESS_SECRET="${PREFILL_CF_ACCESS_SECRET}"
-      echo "  [OK] Using Cloudflare domain '${CF_DOMAIN}' + Service Token copied from '${COPY_CF_FROM}'."
-    else
-      CF_ACCESS_ID="$(prompt_plain "Cloudflare Service Token Client ID (ends in .access)" "${PREFILL_CF_ACCESS_ID}")"
-      if [ -n "${PREFILL_CF_ACCESS_SECRET}" ]; then
-        CF_ACCESS_SECRET="${PREFILL_CF_ACCESS_SECRET}"
-        echo "  [OK] Reusing Cloudflare Service Token Secret copied from '${COPY_CF_FROM}'."
-      else
-        CF_ACCESS_SECRET="$(prompt_secret "Cloudflare Service Token Secret (prefixed cfast_)")"
-      fi
-    fi
-    if [ "${ADVANCED_MODE}" = "1" ]; then
-      SUPER_DOCS_REPO="$(prompt_plain "SCL_SUPER_DOCS_REPO (Works Super docs repo, e.g. ${ORG}/super-docs — Enter to skip)" "${ORG}/super-docs")"
-    else
-      SUPER_DOCS_REPO="${ORG}/super-docs"
-      echo "  [OK] Using Super docs repo: ${SUPER_DOCS_REPO}"
-    fi
-    SUPER_DOCS_REPO="$(printf '%s' "${SUPER_DOCS_REPO}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
-
-    SHARED_PAYLOAD="$(printf 'SCL_CF_DOMAIN=%s\nSCL_CF_ACCESS_CLIENT_ID=%s\nSCL_CF_ACCESS_CLIENT_SECRET=%s' \
-      "${CF_DOMAIN}" "${CF_ACCESS_ID}" "${CF_ACCESS_SECRET}")"
-    if [ -n "${SUPER_DOCS_REPO}" ]; then
-      SHARED_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_REPO=%s' "${SHARED_PAYLOAD}" "${SUPER_DOCS_REPO}")"
-    fi
-    upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "${SHARED_SECRET_NAME}" "${SHARED_PAYLOAD}"
-    unset CF_DOMAIN CF_ACCESS_ID CF_ACCESS_SECRET SUPER_DOCS_REPO SHARED_PAYLOAD
-    ;;
-esac
 
 echo ""
-echo "--- Step 4: Admin Bootstrap Secret (${ADMIN_SECRET_NAME}) ---"
-DO_ADMIN="Y"
-if [ "${ADVANCED_MODE}" = "1" ]; then
-  DO_ADMIN="$(prompt_plain "Create/update '${ADMIN_SECRET_NAME}'? (Y/n)" "Y")"
+echo "--- Step 3: Enter Your Works Credentials (1 -> 2 -> 3) ---"
+
+# 1a. Cloudflare API Token (+ domain auto-match/picker)
+if [ -n "${PREFILL_CF_API_TOK}" ]; then
+  pick_cf_domain_from_token "${PREFILL_CF_API_TOK}"
 fi
-VERIFY_MODE="operate"
-case "${DO_ADMIN}" in
-  n|N|no|NO)
-    echo "[SKIP] Skipping ${ADMIN_SECRET_NAME}."
-    ;;
-  *)
-    VERIFY_MODE="bootstrap"
-    RAILWAY_TOK="$(prompt_secret "Railway API Token (Workspace or Account token)")"
-    pick_railway_workspace_from_token "${RAILWAY_TOK}"
-    RAILWAY_WS_ID="${PREFILL_RAILWAY_WS_ID}"
-    if [ -z "${RAILWAY_WS_ID}" ] && [ "${ADVANCED_MODE}" = "1" ]; then
-      RAILWAY_WS_ID="$(prompt_plain "SCL_RAILWAY_WORKSPACE_ID (optional Railway Workspace UUID — Enter to skip)" "" "1")"
-    fi
-    if [ -n "${PREFILL_CF_API_TOK}" ]; then
-      CF_API_TOK="${PREFILL_CF_API_TOK}"
-    else
-      CF_API_TOK="$(prompt_secret "Cloudflare API Token (Tunnel + DNS scoped)")"
-    fi
-    if [ -n "${PREFILL_CF_ACCT_ID}" ] && [ -n "${PREFILL_CF_ZONE_ID}" ] && [ "${ADVANCED_MODE}" = "0" ]; then
-      CF_ACCT_ID="${PREFILL_CF_ACCT_ID}"
-      CF_ZONE_ID="${PREFILL_CF_ZONE_ID}"
-    else
-      CF_ACCT_ID="$(prompt_plain "SCL_CF_ACCOUNT_ID (32-char Cloudflare Account ID)" "${PREFILL_CF_ACCT_ID}")"
-      CF_ZONE_ID="$(prompt_plain "SCL_CF_ZONE_ID (32-char Cloudflare Zone ID)" "${PREFILL_CF_ZONE_ID}")"
-    fi
+if [ -n "${PREFILL_CF_API_TOK}" ]; then
+  CF_API_TOK="${PREFILL_CF_API_TOK}"
+else
+  CF_API_TOK="$(prompt_secret "1a. Cloudflare API Token")"
+  pick_cf_domain_from_token "${CF_API_TOK}"
+fi
 
-    if [ "${ADVANCED_MODE}" = "1" ]; then
-      echo "  (Press Enter on SCL_MCP_BASE_SECRET to auto-generate a new 64-char hex secret)"
-      MCP_BASE="$(prompt_secret "SCL_MCP_BASE_SECRET" "1")"
-      echo "  (Press Enter on SCL_ORDERBOOK_INGEST_TOKEN to auto-generate)"
-      INGEST_TOK="$(prompt_secret "SCL_ORDERBOOK_INGEST_TOKEN" "1")"
-      echo "  (Press Enter on SCL_GUIDEBOOK_TEMPLATES_TOKEN to auto-generate)"
-      GB_TEMPLATES_TOK="$(prompt_secret "SCL_GUIDEBOOK_TEMPLATES_TOKEN" "1")"
-    else
-      MCP_BASE=""
-      INGEST_TOK=""
-      GB_TEMPLATES_TOK=""
-    fi
-    [ -z "${MCP_BASE}" ] && MCP_BASE="$(openssl rand -hex 32)"
-    [ -z "${INGEST_TOK}" ] && INGEST_TOK="ccw_$(openssl rand -hex 32)"
-    [ -z "${GB_TEMPLATES_TOK}" ] && GB_TEMPLATES_TOK="gbt_$(openssl rand -hex 32)"
-    echo "  [OK] Auto-generated internal auth & webhook tokens."
+if [ -n "${PREFILL_CF_DOMAIN}" ] && [ "${ADVANCED_MODE}" = "0" ]; then
+  CF_DOMAIN="${PREFILL_CF_DOMAIN}"
+else
+  CF_DOMAIN="$(prompt_plain "    Cloudflare domain (e.g. example.com)" "${PREFILL_CF_DOMAIN}")"
+fi
+CF_DOMAIN="$(printf '%s' "${CF_DOMAIN}" | tr -d '\r\n ' | sed -E 's#^https?://##; s#^\*\.##; s#/*$##')"
 
-    HIPPO_URL=""
-    HIPPO_TOK=""
-    CLAUDE_TOK=""
-    ANTHROPIC_KEY=""
-    OPENROUTER_KEY=""
-    GITHUB_ADMIN_TOK=""
-    SUPER_DOCS_RO_TOK=""
-    if [ "${ADVANCED_MODE}" = "1" ]; then
-      echo "  (Optional — connect a standalone Hippocampus hub for Work Orders, Ideas, Context & News; press Enter to skip and use local D1)"
-      HIPPO_URL="$(prompt_plain "SCL_HIPPOCAMPUS_URL (optional, e.g. https://hippocampus.example.com — Enter to skip)" "" "1")"
-      HIPPO_URL="$(printf '%s' "${HIPPO_URL}" | tr -d '\r\n ' | sed -E 's#/*$##')"
-      if [ -n "${HIPPO_URL}" ]; then
-        HIPPO_TOK="$(prompt_secret "SCL_HIPPOCAMPUS_TOKEN (Hippocampus admin Bearer token)")"
-      fi
-      echo "  (Optional — press Enter to skip! Default is persistent interactive 'claude auth login' per crew, which enables Remote Control.)"
-      CLAUDE_TOK="$(prompt_secret "SCL_CLAUDE_CODE_OAUTH_TOKEN (optional headless fallback from 'claude setup-token')" "1")"
-      ANTHROPIC_KEY="$(prompt_secret "SCL_ANTHROPIC_API_KEY (optional direct Anthropic API key for pay-as-you-go crews)" "1")"
-      OPENROUTER_KEY="$(prompt_secret "SCL_OPENROUTER_API_KEY (optional OpenRouter key for pay-as-you-go / multi-model crews)" "1")"
-    fi
+if [ -n "${PREFILL_CF_ACCT_ID}" ] && [ -n "${PREFILL_CF_ZONE_ID}" ] && [ "${ADVANCED_MODE}" = "0" ]; then
+  CF_ACCT_ID="${PREFILL_CF_ACCT_ID}"
+  CF_ZONE_ID="${PREFILL_CF_ZONE_ID}"
+else
+  CF_ACCT_ID="$(prompt_plain "    Cloudflare Account ID (32-char)" "${PREFILL_CF_ACCT_ID}")"
+  CF_ZONE_ID="$(prompt_plain "    Cloudflare Zone ID (32-char)" "${PREFILL_CF_ZONE_ID}")"
+fi
 
-    SUPER_DOCS_RW_TOK="$(prompt_secret "GitHub super-docs Token (Fine-Grained PAT for ${ORG}/super-docs, Contents: Read and write)" "1")"
-    if [ "${ADVANCED_MODE}" = "1" ]; then
-      if [ -z "${SUPER_DOCS_RW_TOK}" ]; then
-        SUPER_DOCS_RO_TOK="$(prompt_secret "SCL_SUPER_DOCS_RO_TOKEN (optional read-only GitHub PAT for super-docs)" "1")"
-      fi
-      GITHUB_ADMIN_TOK="$(prompt_secret "SCL_GITHUB_ADMIN_TOKEN (optional org-scoped GitHub PAT for auto-creating nexus-<crew> repos)" "1")"
-    fi
+# 1b & 1c. Cloudflare Service Token (Client ID & Client Secret)
+if [ -n "${PREFILL_CF_ACCESS_ID}" ] && [ -n "${PREFILL_CF_ACCESS_SECRET}" ] && [ "${ADVANCED_MODE}" = "0" ]; then
+  CF_ACCESS_ID="${PREFILL_CF_ACCESS_ID}"
+  CF_ACCESS_SECRET="${PREFILL_CF_ACCESS_SECRET}"
+  echo "  [OK] Using Cloudflare domain '${CF_DOMAIN}' + Service Token copied from '${COPY_CF_FROM}'."
+else
+  CF_ACCESS_ID="$(prompt_plain "1b. Cloudflare Service Token — Client ID (ends in .access)" "${PREFILL_CF_ACCESS_ID}")"
+  if [ -n "${PREFILL_CF_ACCESS_SECRET}" ]; then
+    CF_ACCESS_SECRET="${PREFILL_CF_ACCESS_SECRET}"
+  else
+    CF_ACCESS_SECRET="$(prompt_secret "1c. Cloudflare Service Token — Client Secret (starts with cfast_)")"
+  fi
+fi
 
-    ADMIN_PAYLOAD="$(printf 'SCL_RAILWAY_API_TOKEN=%s\nSCL_CF_API_TOKEN=%s\nSCL_CF_ACCOUNT_ID=%s\nSCL_CF_ZONE_ID=%s\nSCL_MCP_BASE_SECRET=%s\nSCL_ORDERBOOK_INGEST_TOKEN=%s\nSCL_GUIDEBOOK_TEMPLATES_TOKEN=%s' \
-      "${RAILWAY_TOK}" "${CF_API_TOK}" "${CF_ACCT_ID}" "${CF_ZONE_ID}" "${MCP_BASE}" "${INGEST_TOK}" "${GB_TEMPLATES_TOK}")"
-    if [ -n "${RAILWAY_WS_ID}" ]; then
-      ADMIN_PAYLOAD="$(printf '%s\nSCL_RAILWAY_WORKSPACE_ID=%s' "${ADMIN_PAYLOAD}" "${RAILWAY_WS_ID}")"
-    fi
-    if [ -n "${CLAUDE_TOK}" ]; then
-      ADMIN_PAYLOAD="$(printf '%s\nSCL_CLAUDE_CODE_OAUTH_TOKEN=%s' "${ADMIN_PAYLOAD}" "${CLAUDE_TOK}")"
-    fi
-    if [ -n "${ANTHROPIC_KEY}" ]; then
-      ADMIN_PAYLOAD="$(printf '%s\nSCL_ANTHROPIC_API_KEY=%s' "${ADMIN_PAYLOAD}" "${ANTHROPIC_KEY}")"
-    fi
-    if [ -n "${OPENROUTER_KEY}" ]; then
-      ADMIN_PAYLOAD="$(printf '%s\nSCL_OPENROUTER_API_KEY=%s' "${ADMIN_PAYLOAD}" "${OPENROUTER_KEY}")"
-    fi
-    if [ -n "${SUPER_DOCS_RW_TOK}" ]; then
-      ADMIN_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_RW_TOKEN=%s' "${ADMIN_PAYLOAD}" "${SUPER_DOCS_RW_TOK}")"
-    fi
-    if [ -n "${SUPER_DOCS_RO_TOK}" ]; then
-      ADMIN_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_RO_TOKEN=%s' "${ADMIN_PAYLOAD}" "${SUPER_DOCS_RO_TOK}")"
-    fi
-    if [ -n "${GITHUB_ADMIN_TOK}" ]; then
-      ADMIN_PAYLOAD="$(printf '%s\nSCL_GITHUB_ADMIN_TOKEN=%s' "${ADMIN_PAYLOAD}" "${GITHUB_ADMIN_TOK}")"
-    fi
-    if [ -n "${HIPPO_URL}" ]; then
-      ADMIN_PAYLOAD="$(printf '%s\nSCL_HIPPOCAMPUS_URL=%s' "${ADMIN_PAYLOAD}" "${HIPPO_URL}")"
-    fi
-    if [ -n "${HIPPO_TOK}" ]; then
-      ADMIN_PAYLOAD="$(printf '%s\nSCL_HIPPOCAMPUS_TOKEN=%s' "${ADMIN_PAYLOAD}" "${HIPPO_TOK}")"
-    fi
-    upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "${ADMIN_SECRET_NAME}" "${ADMIN_PAYLOAD}"
-    unset RAILWAY_TOK RAILWAY_WS_ID CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE INGEST_TOK GB_TEMPLATES_TOK HIPPO_URL HIPPO_TOK CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RW_TOK SUPER_DOCS_RO_TOK GITHUB_ADMIN_TOK ADMIN_PAYLOAD
-    ;;
-esac
+# 2. Railway Workspace Token (+ workspace auto-picker)
+RAILWAY_TOK="$(prompt_secret "2.  Railway Workspace Token")"
+pick_railway_workspace_from_token "${RAILWAY_TOK}"
+RAILWAY_WS_ID="${PREFILL_RAILWAY_WS_ID}"
+if [ -z "${RAILWAY_WS_ID}" ] && [ "${ADVANCED_MODE}" = "1" ]; then
+  RAILWAY_WS_ID="$(prompt_plain "    Railway Workspace ID" "" "1")"
+fi
+
+# 3. GitHub super-docs Token
+SUPER_DOCS_RW_TOK="$(prompt_secret "3.  GitHub super-docs Token")"
+
+if [ "${ADVANCED_MODE}" = "1" ]; then
+  SUPER_DOCS_REPO="$(prompt_plain "SCL_SUPER_DOCS_REPO" "${ORG}/super-docs")"
+else
+  SUPER_DOCS_REPO="${ORG}/super-docs"
+fi
+SUPER_DOCS_REPO="$(printf '%s' "${SUPER_DOCS_REPO}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
+
+MCP_BASE=""
+INGEST_TOK=""
+GB_TEMPLATES_TOK=""
+HIPPO_URL=""
+HIPPO_TOK=""
+CLAUDE_TOK=""
+ANTHROPIC_KEY=""
+OPENROUTER_KEY=""
+GITHUB_ADMIN_TOK=""
+SUPER_DOCS_RO_TOK=""
+
+if [ "${ADVANCED_MODE}" = "1" ]; then
+  MCP_BASE="$(prompt_secret "SCL_MCP_BASE_SECRET (Enter to auto-generate)" "1")"
+  INGEST_TOK="$(prompt_secret "SCL_ORDERBOOK_INGEST_TOKEN (Enter to auto-generate)" "1")"
+  GB_TEMPLATES_TOK="$(prompt_secret "SCL_GUIDEBOOK_TEMPLATES_TOKEN (Enter to auto-generate)" "1")"
+  HIPPO_URL="$(prompt_plain "SCL_HIPPOCAMPUS_URL (Enter to skip)" "" "1")"
+  HIPPO_URL="$(printf '%s' "${HIPPO_URL}" | tr -d '\r\n ' | sed -E 's#/*$##')"
+  if [ -n "${HIPPO_URL}" ]; then
+    HIPPO_TOK="$(prompt_secret "SCL_HIPPOCAMPUS_TOKEN")"
+  fi
+  CLAUDE_TOK="$(prompt_secret "SCL_CLAUDE_CODE_OAUTH_TOKEN (Enter to skip)" "1")"
+  ANTHROPIC_KEY="$(prompt_secret "SCL_ANTHROPIC_API_KEY (Enter to skip)" "1")"
+  OPENROUTER_KEY="$(prompt_secret "SCL_OPENROUTER_API_KEY (Enter to skip)" "1")"
+  if [ -z "${SUPER_DOCS_RW_TOK}" ]; then
+    SUPER_DOCS_RO_TOK="$(prompt_secret "SCL_SUPER_DOCS_RO_TOKEN (Enter to skip)" "1")"
+  fi
+  GITHUB_ADMIN_TOK="$(prompt_secret "SCL_GITHUB_ADMIN_TOKEN (Enter to skip)" "1")"
+fi
+
+[ -z "${MCP_BASE}" ] && MCP_BASE="$(openssl rand -hex 32)"
+[ -z "${INGEST_TOK}" ] && INGEST_TOK="ccw_$(openssl rand -hex 32)"
+[ -z "${GB_TEMPLATES_TOK}" ] && GB_TEMPLATES_TOK="gbt_$(openssl rand -hex 32)"
+
+echo ""
+echo "--- Step 4: Uploading Secrets to Google Secret Manager (${GCP_PROJECT}) ---"
+SHARED_PAYLOAD="$(printf 'SCL_CF_DOMAIN=%s\nSCL_CF_ACCESS_CLIENT_ID=%s\nSCL_CF_ACCESS_CLIENT_SECRET=%s' \
+  "${CF_DOMAIN}" "${CF_ACCESS_ID}" "${CF_ACCESS_SECRET}")"
+if [ -n "${SUPER_DOCS_REPO}" ]; then
+  SHARED_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_REPO=%s' "${SHARED_PAYLOAD}" "${SUPER_DOCS_REPO}")"
+fi
+upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "${SHARED_SECRET_NAME}" "${SHARED_PAYLOAD}"
+unset CF_DOMAIN CF_ACCESS_ID CF_ACCESS_SECRET SUPER_DOCS_REPO SHARED_PAYLOAD
+
+VERIFY_MODE="bootstrap"
+ADMIN_PAYLOAD="$(printf 'SCL_RAILWAY_API_TOKEN=%s\nSCL_CF_API_TOKEN=%s\nSCL_CF_ACCOUNT_ID=%s\nSCL_CF_ZONE_ID=%s\nSCL_MCP_BASE_SECRET=%s\nSCL_ORDERBOOK_INGEST_TOKEN=%s\nSCL_GUIDEBOOK_TEMPLATES_TOKEN=%s' \
+  "${RAILWAY_TOK}" "${CF_API_TOK}" "${CF_ACCT_ID}" "${CF_ZONE_ID}" "${MCP_BASE}" "${INGEST_TOK}" "${GB_TEMPLATES_TOK}")"
+if [ -n "${RAILWAY_WS_ID}" ]; then
+  ADMIN_PAYLOAD="$(printf '%s\nSCL_RAILWAY_WORKSPACE_ID=%s' "${ADMIN_PAYLOAD}" "${RAILWAY_WS_ID}")"
+fi
+if [ -n "${CLAUDE_TOK}" ]; then
+  ADMIN_PAYLOAD="$(printf '%s\nSCL_CLAUDE_CODE_OAUTH_TOKEN=%s' "${ADMIN_PAYLOAD}" "${CLAUDE_TOK}")"
+fi
+if [ -n "${ANTHROPIC_KEY}" ]; then
+  ADMIN_PAYLOAD="$(printf '%s\nSCL_ANTHROPIC_API_KEY=%s' "${ADMIN_PAYLOAD}" "${ANTHROPIC_KEY}")"
+fi
+if [ -n "${OPENROUTER_KEY}" ]; then
+  ADMIN_PAYLOAD="$(printf '%s\nSCL_OPENROUTER_API_KEY=%s' "${ADMIN_PAYLOAD}" "${OPENROUTER_KEY}")"
+fi
+if [ -n "${SUPER_DOCS_RW_TOK}" ]; then
+  ADMIN_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_RW_TOKEN=%s' "${ADMIN_PAYLOAD}" "${SUPER_DOCS_RW_TOK}")"
+fi
+if [ -n "${SUPER_DOCS_RO_TOK}" ]; then
+  ADMIN_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_RO_TOKEN=%s' "${ADMIN_PAYLOAD}" "${SUPER_DOCS_RO_TOK}")"
+fi
+if [ -n "${GITHUB_ADMIN_TOK}" ]; then
+  ADMIN_PAYLOAD="$(printf '%s\nSCL_GITHUB_ADMIN_TOKEN=%s' "${ADMIN_PAYLOAD}" "${GITHUB_ADMIN_TOK}")"
+fi
+if [ -n "${HIPPO_URL}" ]; then
+  ADMIN_PAYLOAD="$(printf '%s\nSCL_HIPPOCAMPUS_URL=%s' "${ADMIN_PAYLOAD}" "${HIPPO_URL}")"
+fi
+if [ -n "${HIPPO_TOK}" ]; then
+  ADMIN_PAYLOAD="$(printf '%s\nSCL_HIPPOCAMPUS_TOKEN=%s' "${ADMIN_PAYLOAD}" "${HIPPO_TOK}")"
+fi
+upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "${ADMIN_SECRET_NAME}" "${ADMIN_PAYLOAD}"
+unset RAILWAY_TOK RAILWAY_WS_ID CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE INGEST_TOK GB_TEMPLATES_TOK HIPPO_URL HIPPO_TOK CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RW_TOK SUPER_DOCS_RO_TOK GITHUB_ADMIN_TOK ADMIN_PAYLOAD
 
 echo ""
 echo "--- Step 5: Save Non-Secret Org Profile & Verify ---"
