@@ -558,7 +558,7 @@ case "${DO_ADMIN}" in
       OPENROUTER_KEY="$(prompt_secret "SCL_OPENROUTER_API_KEY (optional OpenRouter key for pay-as-you-go / multi-model crews)" "1")"
     fi
 
-    SUPER_DOCS_RW_TOK="$(prompt_secret "GitHub super-docs Token (Fine-Grained PAT for ${ORG}/super-docs, Contents R/W — Enter to skip)" "1")"
+    SUPER_DOCS_RW_TOK="$(prompt_secret "GitHub super-docs Token (Fine-Grained PAT for ${ORG}/super-docs, Contents: Read and write)" "1")"
     if [ "${ADVANCED_MODE}" = "1" ]; then
       if [ -z "${SUPER_DOCS_RW_TOK}" ]; then
         SUPER_DOCS_RO_TOK="$(prompt_secret "SCL_SUPER_DOCS_RO_TOKEN (optional read-only GitHub PAT for super-docs)" "1")"
