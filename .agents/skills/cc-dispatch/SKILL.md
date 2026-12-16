@@ -20,10 +20,13 @@ This skill is strictly for **Works backend administration**.
 
        ./scripts/session-role.sh lock-admin
 
-2. **Check configured Works profiles** (`./scripts/org-profile.sh list`):
-   - If **no Works profiles** exist and `SCL_*` variables are not already set in the environment (or if the user asks to stand up a brand-new Works), read and follow **`.agents/skills/new-works/SKILL.md`** (which orchestrates GCP project setup → `cc-dispatch-works-setup` → `deploy-dispatch.sh`).
+2. **Check configured Works profiles** (`./scripts/org-profile.sh list`) against the workspace folder name (`cc-dispatch-<works>` → `<works>`):
+   - If the workspace slug `<works>` does **not** match any configured Works profile (or no Works profiles exist yet) and the user hasn't already stated their intent, **do NOT dump the 3-item menu yet** — ask one simple question first:
+     > *"Will I be mastering a **new Works** (assuming slug `<works>`), or taking over an **existing Works**?"*
+     - If **new Works** → read and follow **`.agents/skills/new-works/SKILL.md`** (confirming `<works>` as the Works slug).
+     - If **existing Works** → list the existing profiles (or help link the existing Works profile) and proceed to Step 3.
    - If **multiple Works profiles** exist and `SCL_ORG` is not already set (or named in the user's message), ask the user **which Works** they are administering alongside the 3 workflows below (and `export SCL_ORG="<works>"` once chosen).
-   - If **1 Works profile** exists, `scripts/load-env.sh` auto-selects it automatically.
+   - If **1 Works profile** exists and matches this workspace, `scripts/load-env.sh` auto-selects it automatically.
 
 3. When invoked without an explicit workflow choice, **immediately present the 3 Works Admin workflows**:
 

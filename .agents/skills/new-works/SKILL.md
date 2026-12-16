@@ -12,8 +12,8 @@ End-to-end interactive router for provisioning a brand-new **CC Dispatch Works**
 - Never print raw secret values or commit secret files to any repository.
 
 ## Step 0 — Quick Discovery
-Ask the operator 3 short questions (or confirm if already provided):
-1. **Works slug** (lowercase — under the preferred `1 : 1 : 1` SOP, use the **same slug as your GitHub Org**, e.g. `acme-labs`; only add a suffix like `acme-labs-test` if intentionally sharing a GitHub Org across multiple Works). Also used as the default Ops GitHub Org (`<works>/super-docs` & `nexus-*`).
+Infer the default **Works slug** from the user's kickoff prompt or the workspace folder name (e.g. `cc-dispatch-<works>` → `<works>`), and ask the operator to confirm 3 short items:
+1. **Works slug (assume & confirm):** Assume `<works>` matches the workspace folder / GitHub Org slug (under the preferred `1 : 1 : 1` SOP — e.g. `acme-labs`; only add a suffix like `acme-labs-test` if intentionally sharing a GitHub Org across multiple Works) and ask *"Confirming we're standing up `<works>` (matching GitHub Org `<works>`)?"*
 2. **Do you already have a dedicated GCP Project ID with Billing enabled for this Works?**
    - **No / unsure** → run **Stage 1 (`cc-dispatch-gcp-setup`)** first.
    - **Yes** → skip straight to **Stage 2 (`cc-dispatch-works-setup`)**.

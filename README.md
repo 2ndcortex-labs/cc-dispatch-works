@@ -63,9 +63,10 @@ Every provisioned Crew gets its own isolated Railway container, persistent `/wor
 3. **Paste this kickoff prompt** into the chat (replacing `<works>` with your Works slug):
 
 ```text
-Set up this workspace as Works Admin for the "<works>" Works: clone https://github.com/2ndcortex-labs/cc-dispatch-works.git into this workspace folder (if not already cloned; walk me through GitHub sign-in first if needed) and ensure .agents is linked at the workspace root so skills load automatically. Once ready:
-- If I am standing up a brand-new Works, read .agents/skills/new-works/SKILL.md and guide me step by step.
-- If this Works is already deployed, read .agents/skills/cc-dispatch/SKILL.md and show me the Works Admin options.
+Set up this workspace as Works Admin for the "<works>" Works: clone https://github.com/2ndcortex-labs/cc-dispatch-works.git into this workspace folder (if not already cloned; walk me through GitHub sign-in first if needed) and ensure .agents is linked at the workspace root so skills load automatically. Once ready, ask me one simple question before showing any menus:
+"Will I be mastering a new Works (assuming slug '<works>') or taking over an existing Works?"
+- If I say new Works, read .agents/skills/new-works/SKILL.md and guide me step by step (assuming '<works>' as the Works slug and confirming it with me).
+- If I say existing Works, read .agents/skills/cc-dispatch/SKILL.md and show me the Works Admin options.
 Never run a Superintendent shift in this session — if asked to lead a Project or Crew, refuse and tell me to open a separate Superintendent session in this workspace (or on a Supervision-Only machine) following https://github.com/2ndcortex-labs/cc-super/blob/main/README.md.
 ```
 
