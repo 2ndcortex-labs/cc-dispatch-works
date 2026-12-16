@@ -5,7 +5,7 @@
 # nothing is printed or written to disk.
 #
 # Usage:
-#   ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id] [--copy-cf-from <existing-works>] [--advanced]
+#   ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id] [--cf-domain <domain>] [--cf-zone-id <id>] [--cf-account-id <id>] [--copy-cf-from <existing-works>] [--advanced]
 #   ./scripts/works-setup-gsm.sh --works <works-slug> --set-admin-key <KEY_NAME>
 set -euo pipefail
 
@@ -111,6 +111,9 @@ ORG=""
 GCP_PROJECT=""
 SET_ADMIN_KEY=""
 COPY_CF_FROM=""
+ARG_CF_DOMAIN=""
+ARG_CF_ZONE_ID=""
+ARG_CF_ACCT_ID=""
 ADVANCED_MODE=0
 
 while [ $# -gt 0 ]; do
@@ -131,13 +134,25 @@ while [ $# -gt 0 ]; do
       COPY_CF_FROM="${2:?Missing value for --copy-cf-from}"
       shift 2
       ;;
+    --cf-domain)
+      ARG_CF_DOMAIN="${2:?Missing value for --cf-domain}"
+      shift 2
+      ;;
+    --cf-zone-id)
+      ARG_CF_ZONE_ID="${2:?Missing value for --cf-zone-id}"
+      shift 2
+      ;;
+    --cf-account-id)
+      ARG_CF_ACCT_ID="${2:?Missing value for --cf-account-id}"
+      shift 2
+      ;;
     --advanced)
       ADVANCED_MODE=1
       shift
       ;;
     -h|--help)
       echo "Usage:"
-      echo "  ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id] [--copy-cf-from <existing-works>] [--advanced]"
+      echo "  ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id] [--cf-domain <domain>] [--cf-zone-id <id>] [--cf-account-id <id>] [--copy-cf-from <existing-works>] [--advanced]"
       echo "  ./scripts/works-setup-gsm.sh --works <works-slug> --set-admin-key <KEY_NAME>"
       exit 0
       ;;
@@ -258,9 +273,9 @@ echo "[OK] Secret Manager API enabled on '${GCP_PROJECT}'."
 PREFILL_CF_API_TOK=""
 PREFILL_CF_ACCESS_ID=""
 PREFILL_CF_ACCESS_SECRET=""
-PREFILL_CF_DOMAIN=""
-PREFILL_CF_ZONE_ID=""
-PREFILL_CF_ACCT_ID=""
+PREFILL_CF_DOMAIN="${ARG_CF_DOMAIN}"
+PREFILL_CF_ZONE_ID="${ARG_CF_ZONE_ID}"
+PREFILL_CF_ACCT_ID="${ARG_CF_ACCT_ID}"
 PREFILL_RAILWAY_WS_ID=""
 
 load_cf_from_existing_works() {
@@ -406,6 +421,30 @@ NODE_EOF
   done <<< "${parsed}"
 
   [ "${#z_names[@]}" -gt 0 ] || return 0
+
+  # If --cf-domain was explicitly provided, auto-match it without re-asking!
+  if [ -n "${ARG_CF_DOMAIN}" ]; then
+    local target_dom=""
+    target_dom="$(printf '%s' "${ARG_CF_DOMAIN}" | tr '[:upper:]' '[:lower:]' | sed -E 's#^https?://##; s#^\*\.##; s#/*$##')"
+    local m=0
+    while [ "${m}" -lt "${#z_names[@]}" ]; do
+      if [ "$(printf '%s' "${z_names[$m]}" | tr '[:upper:]' '[:lower:]')" = "${target_dom}" ]; then
+        PREFILL_CF_DOMAIN="${z_names[$m]}"
+        PREFILL_CF_ZONE_ID="${z_ids[$m]}"
+        PREFILL_CF_ACCT_ID="${z_accts[$m]}"
+        echo "  [OK] Verified token access to '${PREFILL_CF_DOMAIN}' (Zone ID & Account ID auto-filled)."
+        return 0
+      fi
+      m=$((m + 1))
+    done
+    echo "  [WARN] This Cloudflare API token does NOT have access to '${target_dom}' (it only sees: ${z_names[*]})." >&2
+    if [ -n "${COPY_CF_FROM}" ]; then
+      echo "  [INFO] Clearing copied API token — enter a Cloudflare API token with DNS: Edit access to '${target_dom}' (or add '${target_dom}' to your token in Cloudflare)." >&2
+      PREFILL_CF_API_TOK=""
+    fi
+    return 0
+  fi
+
   echo ""
   echo "  Active Cloudflare domains found for this token:"
   local i=0

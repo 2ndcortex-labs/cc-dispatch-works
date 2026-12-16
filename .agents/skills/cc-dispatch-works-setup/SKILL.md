@@ -88,9 +88,9 @@ echo "--- Existing Works profiles ---"
    - Open your computer's **Terminal** app (outside this chat), paste the 1-line command below, and press **Enter**.
    - *(When the script asks for a token, nothing will appear on screen as you paste — that's intentional so secrets stay hidden. Just paste and press **Enter**.)*
    ```bash
-   <REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --gcp-project <gcp-project-id>
+   <REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --gcp-project <gcp-project-id> --cf-domain <domain> --cf-zone-id <zone-id> --cf-account-id <account-id>
    ```
-   *(Include `--copy-cf-from <existing-works>` whenever sharing a CF account with an existing local Works profile.)*
+   *(Always pass `--cf-domain`, `--cf-zone-id`, and `--cf-account-id` once the operator picked their domain so the script never asks for the domain again. Include `--copy-cf-from <existing-works>` when sharing a Cloudflare account — note that if the copied API token was scoped only to the old domain, the script automatically warns and prompts for a token that includes `<domain>`.)*
 
    End with a single short line: *"Run that in your local Terminal (it keeps secret input hidden and uploads straight to Secret Manager), and reply **done** once it finishes — or name any token above if you want step-by-step instructions."*
 
