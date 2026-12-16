@@ -13,7 +13,7 @@ End-to-end interactive router for provisioning a brand-new **CC Dispatch Works**
 
 ## Step 0 — Quick Discovery
 Ask the operator 3 short questions (or confirm if already provided):
-1. **Works slug** (lowercase, e.g. `acme-works`, `client-alpha`) — also used as the default Ops GitHub Org (`<works>/super-docs` & `nexus-*`).
+1. **Works slug** (lowercase — under the preferred `1 : 1 : 1` SOP, use the **same slug as your GitHub Org**, e.g. `acme-labs`; only add a suffix like `acme-labs-test` if intentionally sharing a GitHub Org across multiple Works). Also used as the default Ops GitHub Org (`<works>/super-docs` & `nexus-*`).
 2. **Do you already have a dedicated GCP Project ID with Billing enabled for this Works?**
    - **No / unsure** → run **Stage 1 (`cc-dispatch-gcp-setup`)** first.
    - **Yes** → skip straight to **Stage 2 (`cc-dispatch-works-setup`)**.
