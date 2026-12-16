@@ -84,11 +84,13 @@ echo "--- Existing Works profiles ---"
    - **If first Works on a brand-new Cloudflare account:** Add one bullet above those two:
      1. **Cloudflare tokens:** Create an API Token at https://dash.cloudflare.com/profile/api-tokens *(Account: `Cloudflare One Connectors: Write` + `Access: Apps and Policies: Edit`; Zone `<domain>`: `DNS: Edit`)* and a Service Token at `https://one.dash.cloudflare.com/<account_id>/access/service-auth/service-tokens`.
 
-   Then give the **exact 1-line command** to run in their local Terminal (with `--copy-cf-from <existing-works>` whenever sharing a CF account):
+   Then tell the operator clearly **how to run it** (do **not** mention `--advanced` or internal flags):
+   - Open your computer's **Terminal** app (outside this chat), paste the 1-line command below, and press **Enter**.
+   - *(When the script asks for a token, nothing will appear on screen as you paste — that's intentional so secrets stay hidden. Just paste and press **Enter**.)*
    ```bash
    <REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --gcp-project <gcp-project-id>
    ```
-   *(The script handles domain selection, Railway workspace auto-selection, and internal token generation automatically — add `--advanced` only if you want optional/override prompts.)*
+   *(Include `--copy-cf-from <existing-works>` whenever sharing a CF account with an existing local Works profile.)*
 
    End with a single short line: *"Run that in your local Terminal (it keeps secret input hidden and uploads straight to Secret Manager), and reply **done** once it finishes — or name any token above if you want step-by-step instructions."*
 

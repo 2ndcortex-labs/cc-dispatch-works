@@ -283,12 +283,12 @@ load_cf_from_existing_works() {
   local shared_blob="" admin_blob=""
   for sname in "${src_shared}" "cc-dispatch-shared" "cce-orchestrator-shared"; do
     [ -n "${sname}" ] || continue
-    shared_blob="$(gcloud secrets versions access latest --secret="${sname}" --project="${src_proj}" "${cfg_args[@]}" 2>/dev/null || true)"
+    shared_blob="$(gcloud secrets versions access latest --secret="${sname}" --project="${src_proj}" ${cfg_args[@]+"${cfg_args[@]}"} 2>/dev/null || true)"
     [ -n "${shared_blob}" ] && break
   done
   for aname in "${src_admin}" "cc-dispatch-admin" "cce-orchestrator-admin"; do
     [ -n "${aname}" ] || continue
-    admin_blob="$(gcloud secrets versions access latest --secret="${aname}" --project="${src_proj}" "${cfg_args[@]}" 2>/dev/null || true)"
+    admin_blob="$(gcloud secrets versions access latest --secret="${aname}" --project="${src_proj}" ${cfg_args[@]+"${cfg_args[@]}"} 2>/dev/null || true)"
     [ -n "${admin_blob}" ] && break
   done
   if [ -n "${shared_blob}" ]; then
