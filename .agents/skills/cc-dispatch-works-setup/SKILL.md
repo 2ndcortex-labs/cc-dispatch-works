@@ -37,87 +37,52 @@ fi
 echo "REPO_ROOT=${REPO_ROOT}"
 for bin in gcloud node railway jq; do
   printf "%-10s " "${bin}:"
-  command -v "${bin}" 2>/dev/null || echo "MISSING"
+  if command -v "${bin}" 2>/dev/null; then
+    :
+  elif [ "${bin}" = "node" ] && [ -e "${HOME}/.local/node/bin/node" ]; then
+    echo "${HOME}/.local/node/bin/node (present; sandbox-hidden)"
+  else
+    echo "MISSING"
+  fi
 done
-echo "--- Existing org profiles ---"
+echo "--- Existing Works profiles ---"
 "${REPO_ROOT}/scripts/org-profile.sh" list || true
 ```
 
-- If `gcloud`, `node` (`>=22`), `railway`, or `jq` is `MISSING`, report which tool is missing and offer to install it before proceeding.
-- Note any already-configured Works names so the user avoids accidental overwrites (or knows they can re-run the setup script on an existing Works name to rotate secrets).
+- Only mention a missing tool if it is **genuinely missing** (do **not** flag `node` as missing if `${HOME}/.local/node/bin/node` exists on disk — the sandbox simply hides `~/.local/node/bin` until Stage 3 runs outside the sandbox).
+- Note any already-configured Works names silently so the user avoids accidental overwrites.
 
 ---
 
-## Step 2: Set the Stage & Direct the User to the Local Setup Script
+## Step 2: Proactively Automate Everything Possible (Ask As Few Questions As Possible)
 
-Present the following clearly to the user (substituting the real `<REPO_ROOT>` path from Step 1, and `<org-name>` if the user already gave one):
+**Operating principle:** Assume the operator wants you to do **as much as absolutely possible** automatically, with **minimal prose and zero walls of text**. Do **not** dump a 12-row reference table of every env var or ask *"would you like me to run X?"* when you can just check/do it right now.
 
-1. **Context, Mental Model & Security Boundary (Plain Language — No Jargon):**
-   Tell the user clearly and simply how the pieces fit together (so the word "project" is never confusing):
-   - **How the system is organized (one org, two kinds of chat threads):**
-     - **Organization Works:** The one-time foundation we are setting up right now for this organization (its isolated Google Cloud Secret Manager vault, Google login, Railway account, Cloudflare domain, and Claude subscription).
-     - **Works Admin Session *(what you're doing now)*:** The session that manages the **Organization Works**—onboarding the org, setting up or rotating secrets, checking environment health, provisioning Crews, and managing Dispatch.
-     - **Superintendent (Super) Sessions *(separate sessions)*:** Once the Works is set up, you open a **separate Super session** for each Project and its isolated Claude Code Crews on Railway (`<crew-slug>`).
-     - **Google Cloud Vault (GCP Project):** Google Cloud calls its billing/Secret Manager container a "Project." You only need **one** GCP Project for this entire organization's Works—it serves both Works Admin and all of this org's Super sessions (not one per app).
-   - **Complete isolation:** No secrets, workspaces, containers, or project data are ever shared between organizations—and every Managed Worker runs in its own isolated container with its own private disk.
-   - **Secret safety:** To keep your keys out of chat history and off your hard drive, you'll enter them directly in your local Terminal with hidden input; the script sends them straight to this organization's Google Secret Manager.
-   *(Do not dump internal implementation jargon like `corhub`, `namespaced sessions/MCP entries`, or `CLOUDSDK_ACTIVE_CONFIG_NAME` in this intro.)*
+1. **Proactively inspect Cloudflare via MCP (if `cloudflare_cloudflare` MCP is available):**
+   - Do **not** passively offer `cloudflare-private-tunnels-env` — **just query Cloudflare right now** (`GET /zones?status=active` + inspect existing Access apps & Service Tokens on the account).
+   - If the operator hasn't picked a domain yet, ask **ONE short question** listing their actual active Cloudflare zones (e.g., *"Which Cloudflare domain should `<works>` use? (1) `domain-a.com`, (2) `domain-b.app`"*).
+   - As soon as they pick a domain, **automatically** verify (or create via Cloudflare MCP) the `*.<domain>` wildcard Access app + Service Auth policy + path-scoped Bypass app (`/mcp/project`, `/mcp/standup`, `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates*`, `/api/llm/*`, `/api/sub-ticket/*`), and report what's already ready vs. what still needs a browser token.
+   - *(If Cloudflare MCP is not connected, silently fall back to letting `works-setup-gsm.sh`'s built-in zone auto-picker handle it.)*
 
-2. **Explain Every Setting Needed & Offer Interactive Help:**
-   Present a clean, plain-English table so a first-time user understands *what* each value does before running the setup script:
+2. **Proactively check GitHub `super-docs` (if `gh` is authenticated):**
+   - Silently check whether `<gh-org>/super-docs` (or `<gh-org>/super-docs-<works>` if sharing a GH Org) already exists; if missing, offer a 1-click command (or create it from `2ndcortex-labs/super-docs-skeleton` once approved).
 
-   - **Prerequisite — Google Cloud Vault:**
-     - **Google account + GCP Project ID** *(billing enabled)* — Holds this Works' Secret Manager vault (one per Works).
-     - Always explicitly include this callout: *"Don't have a Google Cloud vault (GCP Project with billing) set up yet? Start a separate session (or ask right here) to run **`cc-dispatch-gcp-setup`** (`.agents/skills/cc-dispatch-gcp-setup/SKILL.md`) for a step-by-step walkthrough before running the terminal command below."*
-     - If the user asks for help setting up their Google account or GCP project right here, immediately read and follow **`.agents/skills/cc-dispatch-gcp-setup/SKILL.md`**, then return to this skill.
+3. **Give ONLY the Minimal Browser Checklist + Exact Terminal Command (Zero Wall of Text):**
+   Keep your message crisp — list **only** the tokens the operator actually needs to paste into `works-setup-gsm.sh` (everything else — `SCL_CF_DOMAIN`, `SCL_CF_ZONE_ID`, `SCL_CF_ACCOUNT_ID`, `SCL_MCP_BASE_SECRET`, and ingest tokens — is **auto-filled or auto-generated** by the script):
+   - **Cloudflare:** `SCL_CF_API_TOKEN` + `SCL_CF_ACCESS_CLIENT_ID` / `SCL_CF_ACCESS_CLIENT_SECRET` *(note if you already verified/created the Access app via MCP)*.
+   - **Railway (`1 Railway Workspace = 1 Works`):** Dedicated Railway Workspace named `<works>` at https://railway.com/dashboard *(or default workspace if first/only Works)* → Workspace ID (`SCL_RAILWAY_WORKSPACE_ID`) + Workspace API Token (`SCL_RAILWAY_API_TOKEN`).
+   - **GitHub `super-docs` *(recommended)*:** Fine-grained PAT scoped to `<gh-org>/super-docs` (`Contents: Read & Write` → `SCL_SUPER_DOCS_RW_TOKEN`).
+   - *(Press **Enter** to skip/auto-generate `SCL_CLAUDE_CODE_OAUTH_TOKEN`, `SCL_MCP_BASE_SECRET`, and optional keys. Only pull detailed step-by-step instructions from `.agents/skills/cc-dispatch-works-setup/references/credential-guide.md` if the operator asks how to get a specific key.)*
 
-   - **Helper Skill — Cloudflare Setup (`cloudflare-private-tunnels-env`):**
-     - Always explicitly include this callout: *"Need to set up, audit, or retrieve the 6 Cloudflare values (`SCL_CF_*`)? Run the **`cloudflare-private-tunnels-env`** skill (in this session or a separate one)—it uses the Cloudflare MCP plugin to inspect your account, create/attach your Zero Trust Service Token automatically, and guide you through `SCL_CF_API_TOKEN`."*
-     - If the user asks for help with the Cloudflare values right here, activate the **`cloudflare-private-tunnels-env`** skill if it is available in your skills list; otherwise fall back to `.agents/skills/cc-dispatch-works-setup/references/credential-guide.md`.
-
-   - **Shared Operator Settings** *(used by anyone operating Crews in this Works)*:
-     | Setting | Description |
-     | :--- | :--- |
-     | `SCL_CF_DOMAIN` | Bare Cloudflare domain (e.g. `mytunnels.fyi`) under which private Crew/tunnel subdomains are routed (`<crew>.mytunnels.fyi`). Must be an active zone protected by a wildcard Cloudflare Access self-hosted app (`*.<domain>`). |
-     | `SCL_CF_ACCESS_CLIENT_ID` | Client ID (ends in `.access`) of a Cloudflare Zero Trust Service Token (`Zero Trust → Access → Service Auth → Service Tokens`). Must be included in a **Service Auth (`non_identity`)** policy on the `*.<SCL_CF_DOMAIN>` Access app — an `Allow` policy is not sufficient. Sent via `CF-Access-Client-Id`. |
-     | `SCL_CF_ACCESS_CLIENT_SECRET` | Matching Client Secret (prefixed `cfast_`) for `SCL_CF_ACCESS_CLIENT_ID`, sent via `CF-Access-Client-Secret`. Shown only once at creation/rotation; distinct from a Cloudflare API token. |
-     | `SCL_SUPER_DOCS_REPO` | *(Recommended)* Private GitHub repo holding this Works' Super-side docs (e.g. `<gh-org>/super-docs`, or `<gh-org>/super-docs-<works>` when multiple Works share one GitHub org; created from `2ndcortex-labs/super-docs-skeleton`). |
-     | `SCL_GITHUB_ORG` | *(Optional — Multi-Works per GH Org)* Set when multiple Works share the same GitHub org so `SCL_ORG` stays a unique Works name while `SCL_GITHUB_ORG` names the shared GitHub org. Automatically scopes `super-docs-<works>` and `nexus-<works>-<crew>` to prevent repo name collisions. |
-     | `SCL_NEXUS_REPO_PREFIX` | *(Optional)* Override prefix for auto-created private nexus repos (must start with `nexus-`; defaults to `nexus-`, or `nexus-<works>-` when `SCL_GITHUB_ORG` differs from `SCL_ORG`). |
-     | `SCL_RAILWAY_WORKSPACE_ID` | *(Recommended — 1 Railway Workspace = 1 Works)* Pins this Works to its own dedicated Railway Workspace ID so Crew provisioning and spend never bleed into another Works' workspace (required whenever your `SCL_RAILWAY_API_TOKEN` has access to multiple Railway workspaces). |
-
-   - **Admin Dispatch Settings** *(needed to deploy Dispatch & spin up new Crews; operate-only teammates can skip)*:
-     | Setting | Description |
-     | :--- | :--- |
-     | `SCL_RAILWAY_API_TOKEN` | Railway Account/Workspace API token so Dispatch can create & deploy isolated Crew containers. |
-     | `SCL_CF_API_TOKEN` | Scoped Cloudflare API Token (User or Account-owned) with two policy blocks: (1) **Account** → **Cloudflare One Connectors: Write** (or **Cloudflare One Connector: cloudflared: Write** / **Cloudflare Tunnel: Edit** — *not* `Argo Tunnel (Legacy)`); (2) **Specified Domains (`SCL_CF_DOMAIN`)** → **DNS & Zones → DNS: Edit** (*not* `Zone DNS Settings` or `Account DNS Settings`). Shown only once at creation. |
-     | `SCL_CF_ACCOUNT_ID` | 32-character Cloudflare Account ID owning the tunnels and Zero Trust Access config (visible in `dash.cloudflare.com/<account_id>` or on the domain's Overview page). |
-     | `SCL_CF_ZONE_ID` | 32-character Cloudflare Zone ID for `SCL_CF_DOMAIN`, used to manage its DNS records (found on the domain's Overview page under **API**). |
-     | `SCL_SUPER_DOCS_RW_TOKEN` | *(Recommended — optional)* Fine-grained GitHub PAT scoped **strictly to `<works>/super-docs`** with **`Contents: Read and write`**. Powers **both** Dispatch `.md` doc previews AND 1-tap direct GitHub commits from the phone stand-up importer (`https://cc-dispatch-works.<domain>/import`). |
-     | `SCL_SUPER_DOCS_RO_TOKEN` | *(Optional fallback if you skip `RW`)* Fine-grained GitHub PAT scoped strictly to `<works>/super-docs` with **`Contents: Read-only`**. Powers Dispatch `.md` doc previews; phone `/import` falls back to D1 staging (`super-docs.sh pull-staged`). |
-     | `SCL_CLAUDE_CODE_OAUTH_TOKEN` | *(Optional — press Enter to skip)* Headless Claude Code token (`claude setup-token`). Crews default to persistent interactive `claude auth login` in `CLAUDE_CONFIG_DIR=/workspace/.config/claude` (which enables Remote Control); only needed if you explicitly want headless-only Crews. |
-     | `SCL_MCP_BASE_SECRET` | Master secret used to derive unique per-Crew auth tokens — **press Enter in the setup script to auto-generate**. |
-
-   - **Interactive Help Offer (Always Include):**
-     Tell the user clearly:
-     > *"Need help finding or creating any of these values? Just tell me which one(s) (for example, 'walk me through Cloudflare Access', 'how do I scope the super-docs GitHub token?', or 'walk me through all of them one by one') and I'll guide you step-by-step right here—keeping the actual secret values in your password manager until you run the terminal command."*
-   - Whenever the user asks where or how to get any setting(s), read **`.agents/skills/cc-dispatch-works-setup/references/credential-guide.md`** and guide them interactively one item (or group) at a time!
-   - *(Tip for existing Works: to add or rotate a single key like `SCL_SUPER_DOCS_RW_TOKEN` without re-running the whole setup script, run `<REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN` in your local terminal, then re-run `deploy-dispatch.sh`.)*
-
-3. **Exact Command to Run in Local Terminal (Outside Chat):**
+   Then give the **exact 1-line command** to run in their local Terminal (never paste secrets in chat):
    ```bash
-   <REPO_ROOT>/scripts/works-setup-gsm.sh
+   <REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --gcp-project <gcp-project-id>
    ```
-   *(If the user already named an org, include it: `<REPO_ROOT>/scripts/works-setup-gsm.sh <org-name>`.)*
+   *(Omit `--works` / `--gcp-project` only if not yet known.)*
 
-4. **Print "What it walks you through":**
-   1. Sets up a separate Google Cloud login for this organization and opens your browser to sign in.
-   2. Lists your Google Cloud vaults (GCP Projects), lets you pick the one for this organization's orchestrator, and turns on Secret Manager for it.
-   3. Prompts for your Cloudflare, Railway, and Claude tokens with **hidden input** (auto-generating `SCL_MCP_BASE_SECRET` if you hit Enter) and uploads them straight to Google Secret Manager without saving them to disk (re-running later safely rotates/updates them).
-   4. Saves a small non-secret routing config for this org and runs a quick check confirming Secret Manager and Railway connect cleanly.
+   End with a single short line: *"Run that in your local Terminal (it keeps secret input hidden and uploads straight to Secret Manager), and reply **done** once it finishes — or name any token above if you want step-by-step instructions."*
 
-5. **Wait for Handoff:**
-   Tell the user: *"Once your terminal prints `Done! Org '<name>' is configured and verified.`, come back here and say **done** (with the org name) so I can verify everything from this session and get you rolling."*
+   *(Tip for existing Works: to add or rotate a single key like `SCL_SUPER_DOCS_RW_TOKEN` without re-running the whole setup script, run `<REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN`, then re-run `deploy-dispatch.sh`.)*
 
 ---
 
