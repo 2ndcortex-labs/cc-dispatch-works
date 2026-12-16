@@ -40,9 +40,12 @@ Use this reference whenever an operator asks **"what is `<setting>`?"** or **"wh
   1. Open https://dash.cloudflare.com/profile/api-tokens (or **Manage Account → Account API Tokens** for an account-owned token).
   2. Click **Create Token** → **Create Custom Token** → **Get started**.
   3. Give it a clear name like `orchestrator-tunnels-dns`.
-  4. Configure **two policy blocks** in the token builder:
-     - **Policy 1 (Account):** Target this organization's account → **Cloudflare One Connectors: Write** *(or **Cloudflare One Connector: cloudflared: Write** / **Cloudflare Tunnel: Edit** — **NOT** `Argo Tunnel (Legacy)`)*
-     - **Policy 2 (Specified Domains — `SCL_CF_DOMAIN`):** **DNS & Zones** → **DNS: Edit** *(**NOT** `Zone DNS Settings` or `Account DNS Settings`)*
+  4. Configure **two separate policies** in the token builder:
+     - **Policy 1 (Account policy):** At the top of the policy, select **Account** and choose your account from the dropdown, then add:
+       - **Cloudflare One / Zero Trust → Cloudflare One Connectors: Edit**
+       - **Cloudflare One / Zero Trust → Access: Apps and Policies: Edit**
+     - **Policy 2 (Zone policy):** Click **+ Add policy**, select **Zone / Specified Domains** at the top and choose **`SCL_CF_DOMAIN`** from the domain dropdown, then add:
+       - **DNS & Zones → DNS: Edit**
   5. Click **Continue to summary** → **Create Token**, then copy the token (displayed only once at creation) into your password manager.
 
 ---

@@ -72,15 +72,16 @@ echo "--- Existing Works profiles ---"
 3. **Give ONLY a Short Plain-English 1-2-3 Checklist (Zero `SCL_*` Variable Soup) + Exact 1-Line Command:**
    Write in plain English — **do NOT list internal `SCL_*` env var names** unless the operator asks for them, and **always mint dedicated tokens for this Works** (never tell the operator to reuse another Works' Cloudflare token). Fill in their real `<account_id>`, `<domain>`, `<gh-org>`, and `<works>` in every link:
 
-   1. **Cloudflare Tokens** *(scoped strictly to `<domain>` so this Works can manage its own DNS, tunnels, and team Access without touching other domains)*:
-      - **API Token:** Open https://dash.cloudflare.com/profile/api-tokens → **Create Token** → **Create Custom Token** → name it `<works>-dispatch` → add these permissions:
-        - **Account** → **Cloudflare One Connectors: Write** *(or `Cloudflare Tunnel: Edit`)*
-        - **Account** → **Access: Apps and Policies: Edit** *(powers native `👥 Access` on your Dashboard)*
-        - **Account** → **Workers Scripts: Edit** and **D1: Edit** *(for deploying the Dashboard & Orderbook)*
-        - **Zone (`<domain>` only)** → **DNS: Edit**
+   1. **Cloudflare Tokens:**
+      - **API Token:** Open https://dash.cloudflare.com/profile/api-tokens → **Create Token** → **Create Custom Token** → name it `<works>-dispatch` → configure **two separate policies**:
+        - **Policy 1 (Account policy):** At the top of the policy, select **Account** and choose your account from the dropdown, then add:
+          - **Cloudflare One / Zero Trust → Cloudflare One Connectors: Edit**
+          - **Cloudflare One / Zero Trust → Access: Apps and Policies: Edit**
+        - **Policy 2 (Zone policy):** Click **+ Add policy**, select **Zone / Specified Domains** at the top and choose **`<domain>`** from the domain dropdown, then add:
+          - **DNS & Zones → DNS: Edit**
         - Click **Continue to summary → Create Token** and copy it.
       - **Service Token:** Open `https://one.dash.cloudflare.com/<account_id>/access/service-auth/service-tokens` → **Create Service Token** → name it `<works>-service-token` → **Generate token** and copy both the **Client ID** (`.access`) and **Client Secret** (`cfast_...`).
-        *(Remind them: once created, tell you the Service Token name or let you attach it to `*.<domain>` via Cloudflare MCP if not already attached.)*
+        *(Once created, let me know the token name so I can attach it to `*.<domain>` automatically if needed.)*
    2. **Railway Workspace Token** *(scoped strictly to the `<works>` workspace so it can spin up Crews here without touching any other workspace)*:
       - Open https://railway.com/dashboard.
       - Click the **workspace switcher** in the top-left → create a new workspace named **`<works>`** (or select it if it already exists; if this is your first/only Works in Railway, your default workspace is fine).
