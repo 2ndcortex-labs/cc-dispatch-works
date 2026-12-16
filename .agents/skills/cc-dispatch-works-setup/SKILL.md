@@ -71,7 +71,7 @@ echo "--- Existing Works profiles ---"
 
 3. **Give ONLY a Short Plain-English Checklist (Zero `SCL_*` Variable Soup) + Exact 1-Line Command:**
    Write in plain English — **do NOT list internal `SCL_*` env var names** unless the operator asks for them. Only list the exact 2–3 browser tokens they need to grab right now (filling in their real `<account_id>`, `<gh-org>`, and `<works>`):
-   - **If sharing a Cloudflare account with an existing local Works (e.g. `2ndcortex-test`):** Tell the operator in plain English: *"You don't need to touch Cloudflare — the terminal command below automatically reuses your Cloudflare login from `<existing-works>` and will just ask you to pick `<domain>` from a list."* Then walk them through grabbing the **2 tokens** below in friendly step-by-step form:
+   - **If sharing a Cloudflare account with an existing local Works (e.g. `2ndcortex-test`):** Tell the operator in plain English: *"You don't need to create new Cloudflare tokens — the terminal command below reuses your Cloudflare credentials from `<existing-works>` (just make sure your existing Cloudflare API token includes `<domain>` at https://dash.cloudflare.com/profile/api-tokens; if not, the script will let you paste a fresh one)."* Then walk them through grabbing the **2 tokens** below in friendly step-by-step form:
      1. **Railway Workspace Token** *(scoped strictly to the `<works>` workspace so it can spin up Crews here without touching any other workspace)*:
         - Open https://railway.com/dashboard.
         - Click the **workspace switcher** in the top-left → create a new workspace named **`<works>`** (or select it if it already exists; if this is your first/only Works in Railway, your default workspace is fine).

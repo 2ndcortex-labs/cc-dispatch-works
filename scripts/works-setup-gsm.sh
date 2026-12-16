@@ -439,7 +439,7 @@ NODE_EOF
     done
     echo "  [WARN] This Cloudflare API token does NOT have access to '${target_dom}' (it only sees: ${z_names[*]})." >&2
     if [ -n "${COPY_CF_FROM}" ]; then
-      echo "  [INFO] Clearing copied API token — enter a Cloudflare API token with DNS: Edit access to '${target_dom}' (or add '${target_dom}' to your token in Cloudflare)." >&2
+      echo "  [INFO] Either add '${target_dom}' to that token at https://dash.cloudflare.com/profile/api-tokens and re-run, OR paste a token with DNS: Edit on '${target_dom}' when prompted below." >&2
       PREFILL_CF_API_TOK=""
     fi
     return 0
