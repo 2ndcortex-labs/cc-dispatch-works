@@ -10,6 +10,7 @@
 #   --d1-name   cc-orchestrations-db (auto-discovered or created, schema.sql applied)
 #   Daily Cron Trigger (03:00 UTC) prunes progress updates & terminal orders > 60 days old.
 set -euo pipefail
+export PATH="/workspace/.onboarding/bin:${HOME}/.local/node/bin:${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
 
 SUBDOMAIN="${SCL_DISPATCH_SUBDOMAIN:-cc-dispatch-works}"
 D1_NAME="${SCL_D1_NAME:-cc-orchestrations-db}"

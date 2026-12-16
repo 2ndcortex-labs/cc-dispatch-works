@@ -64,12 +64,19 @@ Use this reference whenever an operator asks **"what is `<setting>`?"** or **"wh
 
 ---
 
-## 6. Railway API Token (`SCL_RAILWAY_API_TOKEN`) — *Admin only*
-- **What it is:** Lets the orchestrator provision isolated Railway projects (`rw-<worker-slug>`), attach `/workspace` volumes, set container variables, and deploy worker images.
-- **How to create it:**
-  1. Open https://railway.com/account/tokens (signed into this organization's Railway account).
-  2. Click **New Token**, give it a name like `orchestrator-admin`, and select the organization's Railway workspace (or **No team / Account** if using a personal workspace—note: **Account** or **Workspace** token with project creation permissions, not a single-project token!).
-  3. Click **Create** and copy the token (shown once) into your password manager.
+## 6. Dedicated Railway Workspace & API Token (`SCL_RAILWAY_WORKSPACE_ID`, `SCL_RAILWAY_API_TOKEN`) — *Admin only*
+- **What they are:** Enforces the **`1 Railway Workspace = 1 Works`** boundary so isolated Crew containers (`rw-<crew-slug>`), `/workspace` volumes, and billing stay cleanly separated per Works.
+- **Step 1 — Choose or Create the Railway Workspace (~1 min):**
+  - **If this is the first / only Works in your Railway account:** You can use your **default (account-level) workspace** — it is already 1:1 with this Works.
+  - **If you already have another Works in your Railway account (recommended SOP):** Create a **dedicated Railway Workspace** matching your Works slug (`<works>`):
+    1. Open https://railway.com/dashboard.
+    2. Click the **Workspace switcher** in the top-left corner → click **`+ New Workspace`**.
+    3. Name it **`<works>`** (matching your Works slug) and create it.
+  - **Copy the Workspace ID** (for `SCL_RAILWAY_WORKSPACE_ID`): Open **Workspace Settings → General** and copy the Workspace ID (UUID).
+- **Step 2 — Create the Workspace API Token (`SCL_RAILWAY_API_TOKEN`):**
+  1. Open **Workspace Settings → Tokens** (or https://railway.com/account/tokens while switched into that workspace).
+  2. Click **New Token**, name it `<works>-dispatch-admin`, and select **this Works' Railway Workspace** (note: must be a **Workspace** or **Account** token with project-creation permissions — **not** a single-project token!).
+  3. Click **Create** and copy the token (shown once) into your password manager until prompted in `works-setup-gsm.sh`.
 
 ---
 

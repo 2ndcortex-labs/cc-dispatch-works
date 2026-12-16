@@ -7,8 +7,13 @@ description: Top-level interactive walkthrough to stand up a brand-new CC Dispat
 
 End-to-end interactive router for provisioning a brand-new **CC Dispatch Works** (isolated GCP Secret Manager store, Cloudflare domain/Access, GitHub Ops Org, and Cloudflare Worker + D1 Dashboard).
 
-> **Expectation Setting for the Operator (~5 minutes of manual setup, then automated):**
-> The **only** manual steps are creating the dedicated GCP Project + Billing in your browser (~2 min, Stage 1) and entering your API tokens into our local terminal script `works-setup-gsm.sh` (~2–3 min, Stage 2) — kept manual strictly so passwords, billing info, and raw secrets **never** touch chat. Once Secret Manager is populated, the Works Admin agent automates everything else (Dashboard deploy, D1 database, encrypted secret sync, tunnels, DNS, and Crew provisioning).
+> **Expectation Setting for the Operator (~5–6 minutes of manual setup, then automated):**
+> The **only** manual steps are:
+> 1. Creating the dedicated **GCP Project + Billing** in your browser (~2 min, Stage 1),
+> 2. Creating a dedicated **Railway Workspace** named `<works>` in https://railway.com/dashboard (~1 min — or using your default account-level workspace if this is the first/only Works in your Railway account), and
+> 3. Entering your API tokens into our local terminal script `works-setup-gsm.sh` (~2–3 min, Stage 2).
+>
+> These stay manual strictly so passwords, billing info, and raw secrets **never** touch chat. Once Secret Manager is populated, the Works Admin agent automates everything else (Dashboard deploy, D1 database, encrypted secret sync, tunnels, DNS, and Crew provisioning).
 
 ## Session Boundary (Works Admin Only)
 - This skill is strictly a **Works Admin** operation — run it from the `labs-cc-dispatch` Works Admin workspace, never from a Superintendent (`cc-super`) session.

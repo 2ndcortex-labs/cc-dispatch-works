@@ -24,7 +24,7 @@ Use this skill in a new or existing session to set the stage for onboarding a Wo
 Locate the repository root (`REPO_ROOT`) and check local tool readiness and any already-configured organizations:
 
 ```bash
-export PATH="/workspace/.onboarding/bin:${HOME}/.local/bin:${PATH}"
+export PATH="/workspace/.onboarding/bin:${HOME}/.local/node/bin:${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
 if [ -x "./scripts/works-setup-gsm.sh" ]; then
   REPO_ROOT="$(pwd)"
 elif [ -x "./cc-dispatch-works/scripts/works-setup-gsm.sh" ]; then
@@ -127,7 +127,7 @@ Once the user confirms the setup script completed:
 
 1. Verify the non-secret org profile exists (never print or read secret values directly):
    ```bash
-   export PATH="/workspace/.onboarding/bin:${HOME}/.local/bin:${PATH}"
+   export PATH="/workspace/.onboarding/bin:${HOME}/.local/node/bin:${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
    export SCL_ORG="<org-name>"
    "${REPO_ROOT}/scripts/org-profile.sh" show "${SCL_ORG}"
    ```
