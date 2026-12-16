@@ -62,7 +62,7 @@ Guide the user to https://console.cloud.google.com/billing/linkedaccount (confir
 ## Step 4: Verify Secret Manager Can Be Enabled (Optional Browser Check)
 
 Let the user know:
-- The `cc-dispatch-works-setup` wizard will enable the Secret Manager API automatically, **or** they can test right now that billing is active by opening https://console.cloud.google.com/apis/library/secretmanager.googleapis.com (with the new project selected in the top-left) and clicking **Enable** (then view secrets anytime at https://console.cloud.google.com/security/secret-manager).
+- Our next step (**Stage 2**, running `works-setup-gsm.sh` in your local terminal) will enable the Secret Manager API automatically, **or** they can test right now that billing is active by opening https://console.cloud.google.com/apis/library/secretmanager.googleapis.com (with the new project selected in the top-left) and clicking **Enable** (then view secrets anytime at https://console.cloud.google.com/security/secret-manager).
 - **If an IT admin created the project instead of the user**, they only need these IAM roles on the project:
   - For initial setup: **Secret Manager Admin** (`roles/secretmanager.admin`) — plus **Service Usage Admin** (`roles/serviceusage.serviceUsageAdmin`) if the Secret Manager API isn't enabled yet.
   - For day-to-day operators later: **Secret Manager Secret Accessor** (`roles/secretmanager.secretAccessor`) on the secret(s) they should access.
@@ -77,4 +77,4 @@ Ask the user to confirm they have these three items ready (none of these are sec
 3. **Billing enabled** on that project
 
 Once confirmed, summarize their ready-to-use values cleanly and tell them:
-> **Your Google Cloud project is ready!** You can now continue into **Stage 2 (`cc-dispatch-works-setup`)** and pass `<gcp-project-id>` when the wizard prompts you.
+> **Your Google Cloud project is ready!** You can now continue into **Stage 2 (`cc-dispatch-works-setup`)** and pass `<gcp-project-id>` when our local setup script prompts you.

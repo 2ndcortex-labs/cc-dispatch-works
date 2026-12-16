@@ -9,7 +9,7 @@ description: >-
 
 # Skill: Works Setup & Secret Manager Onboarding (`cc-dispatch-works-setup`)
 
-Use this skill in a new or existing session to set the stage for onboarding an organization onto its own isolated Google Cloud Secret Manager, direct the user to run the secret-safe interactive terminal wizard outside chat, and verify readiness once they return.
+Use this skill in a new or existing session to set the stage for onboarding a Works onto its own isolated Google Cloud Secret Manager, direct the user to run our secret-safe interactive terminal setup script (`works-setup-gsm.sh`) outside chat, and verify readiness once they return.
 
 ---
 
@@ -44,11 +44,11 @@ echo "--- Existing org profiles ---"
 ```
 
 - If `gcloud`, `node` (`>=22`), `railway`, or `jq` is `MISSING`, report which tool is missing and offer to install it before proceeding.
-- Note any already-configured org names so the user avoids accidental overwrites (or knows they can re-run the wizard on an existing org name to rotate secrets).
+- Note any already-configured Works names so the user avoids accidental overwrites (or knows they can re-run the setup script on an existing Works name to rotate secrets).
 
 ---
 
-## Step 2: Set the Stage & Direct the User to the Local Terminal Wizard
+## Step 2: Set the Stage & Direct the User to the Local Setup Script
 
 Present the following clearly to the user (substituting the real `<REPO_ROOT>` path from Step 1, and `<org-name>` if the user already gave one):
 
@@ -64,7 +64,7 @@ Present the following clearly to the user (substituting the real `<REPO_ROOT>` p
    *(Do not dump internal implementation jargon like `corhub`, `namespaced sessions/MCP entries`, or `CLOUDSDK_ACTIVE_CONFIG_NAME` in this intro.)*
 
 2. **Explain Every Setting Needed & Offer Interactive Help:**
-   Present a clean, plain-English table so a first-time user understands *what* each value does before running the wizard:
+   Present a clean, plain-English table so a first-time user understands *what* each value does before running the setup script:
 
    - **Prerequisite — Google Cloud Vault:**
      - **Google account + GCP Project ID** *(billing enabled)* — Holds this Works' Secret Manager vault (one per Works).
@@ -96,13 +96,13 @@ Present the following clearly to the user (substituting the real `<REPO_ROOT>` p
      | `SCL_SUPER_DOCS_RW_TOKEN` | *(Recommended — optional)* Fine-grained GitHub PAT scoped **strictly to `<works>/super-docs`** with **`Contents: Read and write`**. Powers **both** Dispatch `.md` doc previews AND 1-tap direct GitHub commits from the phone stand-up importer (`https://cc-dispatch-works.<domain>/import`). |
      | `SCL_SUPER_DOCS_RO_TOKEN` | *(Optional fallback if you skip `RW`)* Fine-grained GitHub PAT scoped strictly to `<works>/super-docs` with **`Contents: Read-only`**. Powers Dispatch `.md` doc previews; phone `/import` falls back to D1 staging (`super-docs.sh pull-staged`). |
      | `SCL_CLAUDE_CODE_OAUTH_TOKEN` | *(Optional — press Enter to skip)* Headless Claude Code token (`claude setup-token`). Crews default to persistent interactive `claude auth login` in `CLAUDE_CONFIG_DIR=/workspace/.config/claude` (which enables Remote Control); only needed if you explicitly want headless-only Crews. |
-     | `SCL_MCP_BASE_SECRET` | Master secret used to derive unique per-Crew auth tokens — **press Enter in the wizard to auto-generate**. |
+     | `SCL_MCP_BASE_SECRET` | Master secret used to derive unique per-Crew auth tokens — **press Enter in the setup script to auto-generate**. |
 
    - **Interactive Help Offer (Always Include):**
      Tell the user clearly:
      > *"Need help finding or creating any of these values? Just tell me which one(s) (for example, 'walk me through Cloudflare Access', 'how do I scope the super-docs GitHub token?', or 'walk me through all of them one by one') and I'll guide you step-by-step right here—keeping the actual secret values in your password manager until you run the terminal command."*
    - Whenever the user asks where or how to get any setting(s), read **`.agents/skills/cc-dispatch-works-setup/references/credential-guide.md`** and guide them interactively one item (or group) at a time!
-   - *(Tip for existing Works: to add or rotate a single key like `SCL_SUPER_DOCS_RW_TOKEN` without re-running the whole wizard, run `<REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN` in your local terminal, then re-run `deploy-dispatch.sh`.)*
+   - *(Tip for existing Works: to add or rotate a single key like `SCL_SUPER_DOCS_RW_TOKEN` without re-running the whole setup script, run `<REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN` in your local terminal, then re-run `deploy-dispatch.sh`.)*
 
 3. **Exact Command to Run in Local Terminal (Outside Chat):**
    ```bash
@@ -123,7 +123,7 @@ Present the following clearly to the user (substituting the real `<REPO_ROOT>` p
 
 ## Step 3: Verify After the User Returns ("done")
 
-Once the user confirms the wizard completed:
+Once the user confirms the setup script completed:
 
 1. Verify the non-secret org profile exists (never print or read secret values directly):
    ```bash

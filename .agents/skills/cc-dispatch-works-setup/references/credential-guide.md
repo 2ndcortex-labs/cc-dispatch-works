@@ -1,6 +1,6 @@
 # Credential Lookup Guide (For Interactive `cc-orchestrator-org-setup` Help)
 
-Use this reference whenever an operator asks **"what is `<setting>`?"** or **"where/how do I get `<setting>`?"** during `cc-orchestrator-org-setup`. Walk through only the setting(s) they asked about, one at a time, and remind them **never to paste secret values into chat**—keep them in a password manager or scratchpad until they run the local terminal wizard.
+Use this reference whenever an operator asks **"what is `<setting>`?"** or **"where/how do I get `<setting>`?"** during `cc-dispatch-works-setup`. Walk through only the setting(s) they asked about, one at a time, and remind them **never to paste secret values into chat**—keep them in a password manager or scratchpad until they run our local terminal setup script (`works-setup-gsm.sh`).
 
 ---
 
@@ -74,7 +74,7 @@ Use this reference whenever an operator asks **"what is `<setting>`?"** or **"wh
 ---
 
 ## 7. Claude Code OAuth Token (`SCL_CLAUDE_CODE_OAUTH_TOKEN`) — *Optional (Admin only, Headless Fallback)*
-- **Default behavior (Recommended):** You can **skip this** by pressing **Enter** in the setup wizard! Workers default to **persistent interactive OAuth login** (`CLAUDE_CONFIG_DIR=/workspace/.config/claude`), where you sign in once per worker via `claude auth login` in `/terminal`. That login survives redeploys and **enables Claude Code Remote Control (`/remote-control`)** from your phone or `claude.ai/code`.
+- **Default behavior (Recommended):** You can **skip this** by pressing **Enter** in the setup script! Workers default to **persistent interactive OAuth login** (`CLAUDE_CONFIG_DIR=/workspace/.config/claude`), where you sign in once per worker via `claude auth login` in `/terminal`. That login survives redeploys and **enables Claude Code Remote Control (`/remote-control`)** from your phone or `claude.ai/code`.
 - **When you'd want this optional token:** Only if you explicitly want zero-touch headless-only workers and do **not** need Remote Control (note: `CLAUDE_CODE_OAUTH_TOKEN` disables Remote Control whenever set on a worker).
 - **How to generate it (in your local Terminal, outside chat):**
   - If Claude Code CLI is already installed on your machine:
@@ -91,7 +91,7 @@ Use this reference whenever an operator asks **"what is `<setting>`?"** or **"wh
 
 ## 8. Master Worker Secret (`SCL_MCP_BASE_SECRET`) — *Admin only (Auto-generated!)*
 - **What it is:** A 64-character random hex secret used by the orchestrator to mathematically derive a unique bearer token for every worker (`HMAC-SHA256(secret, worker-slug)`), so you never need a token database.
-- **How to get it:** **You don't need to create this ahead of time!** Just press **Enter** when the terminal wizard asks for `SCL_MCP_BASE_SECRET`, and it will automatically generate a cryptographically secure 64-character hex value (`openssl rand -hex 32`) and save it straight to Google Secret Manager.
+- **How to get it:** **You don't need to create this ahead of time!** Just press **Enter** when the setup script asks for `SCL_MCP_BASE_SECRET`, and it will automatically generate a cryptographically secure 64-character hex value (`openssl rand -hex 32`) and save it straight to Google Secret Manager.
   - *(Only enter an existing value if you are migrating an already-running orchestrator and want to preserve existing worker tokens.)*
 
 ---

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Interactive setup wizard for onboarding an organization onto Google Cloud Secret Manager.
+# Interactive setup script for onboarding a Works onto Google Cloud Secret Manager.
 # Run directly in your local terminal (never inside an AI chat session).
 # Secret values are read with echo disabled and piped straight to Secret Manager —
 # nothing is printed or written to disk.
@@ -104,7 +104,7 @@ upsert_secret() {
 }
 
 echo "========================================================================"
-echo " CC Dispatch Works — Works Google Secret Manager Setup Wizard"
+echo " CC Dispatch Works — Works Google Secret Manager Setup"
 echo "========================================================================"
 
 ORG=""
