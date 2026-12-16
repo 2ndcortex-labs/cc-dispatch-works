@@ -80,7 +80,7 @@ echo "--- Existing Works profiles ---"
         - **Policy 2 (Zone policy):** Click **+ Add policy**, select **Zone / Specified Domains** at the top and choose **`<domain>`** from the domain dropdown, then add:
           - **DNS & Zones → DNS: Edit**
         - Click **Continue to summary → Create Token** and copy it.
-      - **Service Token:** Open `https://one.dash.cloudflare.com/<account_id>/access/service-auth/service-tokens` → **Create Service Token** → name it `<works>-service-token` → **Generate token** and copy both the **Client ID** (`.access`) and **Client Secret** (`cfast_...`).
+      - **Service Token:** Open https://one.dash.cloudflare.com/ → select your account → **Access controls → Service credentials → Service Tokens** → **Create Service Token** → name it `<works>-service-token` → **Generate token** and copy both the **Client ID** (`.access`) and **Client Secret** (`cfast_...`).
         *(Once created, let me know the token name so I can attach it to `*.<domain>` automatically if needed.)*
    2. **Railway Workspace Token** *(scoped strictly to the `<works>` workspace so it can spin up Crews here without touching any other workspace)*:
       - Open https://railway.com/dashboard.

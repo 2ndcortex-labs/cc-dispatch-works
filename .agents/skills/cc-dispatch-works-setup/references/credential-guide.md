@@ -53,8 +53,8 @@ Use this reference whenever an operator asks **"what is `<setting>`?"** or **"wh
 ## 5. Cloudflare Zero Trust Service Token (`SCL_CF_ACCESS_CLIENT_ID`, `SCL_CF_ACCESS_CLIENT_SECRET`)
 - **What they are:** A machine-to-machine keypair sent via `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers so the orchestrator can pass through Cloudflare Zero Trust Access to reach private worker URLs (`https://<worker>.<SCL_CF_DOMAIN>`). Distinct from a Cloudflare API token.
 - **How to create it:**
-  1. Open Cloudflare Zero Trust at https://one.dash.cloudflare.com (select this organization's account).
-  2. Go to **Access** → **Service Auth** → **Service Tokens** → click **Create Service Token**.
+  1. Open Cloudflare One / Zero Trust at https://one.dash.cloudflare.com/ (select this account).
+  2. Go to **Access controls → Service credentials → Service Tokens** → click **Create Service Token**.
   3. Name it something like `orchestrator-workers` and pick a duration (e.g., 1 year).
   4. Click **Generate token** and save both:
      - **Client ID** (ends in `.access`) → `SCL_CF_ACCESS_CLIENT_ID`
