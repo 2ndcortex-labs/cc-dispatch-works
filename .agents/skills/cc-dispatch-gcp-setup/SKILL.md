@@ -32,18 +32,18 @@ Ask the operator:
 
 ---
 
-## Step 1: Google Account Selection
-- **Best choice for teams:** Use a **Google Workspace** account belonging to that organization (makes sharing secret access with teammates easy later).
-- **Solo or no Workspace yet:** Use an existing Google account or create a dedicated one at https://accounts.google.com/signup.
-- Remind the user: when opening Google Cloud Console links below, glance at the **profile icon in the top-right corner** to make sure they're signed into **this** organization's Google account (not a personal account by mistake).
+## Step 1: Sign In to Google Cloud Console
+- **Best choice for teams:** Use a **Google Workspace** account belonging to that organization (makes sharing Secret Manager access with teammates easy later).
+- **Solo or no Workspace yet:** Use any dedicated or existing Google account.
+- **Sign in to Google Cloud Console:** Open https://console.cloud.google.com/ (Secret Manager lives at https://console.cloud.google.com/security/secret-manager) and glance at the **profile icon in the top-right corner** to make sure you're signed into **this** Works' Google account (not a personal account by mistake).
 
 ---
 
 ## Step 2: Create a Dedicated GCP Project (and Copy Its Project ID)
 
 Guide the user to https://console.cloud.google.com/projectcreate:
-1. **Project name:** Pick something clear like `<org>-orchestrator` (for example, `acme-orchestrator`).
-2. **Project ID:** Look directly underneath the Project name field—Google auto-generates a globally unique **Project ID** (lowercase letters, numbers, and hyphens, e.g. `acme-orchestrator-4821`). They can click **Edit** to customize it now, because **Project ID cannot be changed after creation**.
+1. **Project name:** Pick something clear like `<works>-cc-dispatch` (for example, `acme-cc-dispatch`).
+2. **Project ID:** Look directly underneath the Project name field—Google auto-generates a globally unique **Project ID** (lowercase letters, numbers, and hyphens, e.g. `acme-cc-dispatch-4821`). They can click **Edit** to customize it now, because **Project ID cannot be changed after creation**.
 3. **Organization / Location (if shown):** Select the organization's domain if using Google Workspace, or leave as *No organization* for a standalone Google account.
 4. Click **Create** and wait ~15 seconds for the project to appear, then click **Select Project** in the notification banner.
 5. Have the user note down the exact **Project ID** (not the display name—the lowercase ID with hyphens).
@@ -62,19 +62,19 @@ Guide the user to https://console.cloud.google.com/billing/linkedaccount (confir
 ## Step 4: Verify Secret Manager Can Be Enabled (Optional Browser Check)
 
 Let the user know:
-- The `cc-orchestrator-org-setup` wizard will enable the Secret Manager API automatically, **or** they can test right now that billing is active by opening https://console.cloud.google.com/apis/library/secretmanager.googleapis.com (with the new project selected in the top-left) and clicking **Enable**.
+- The `cc-dispatch-works-setup` wizard will enable the Secret Manager API automatically, **or** they can test right now that billing is active by opening https://console.cloud.google.com/apis/library/secretmanager.googleapis.com (with the new project selected in the top-left) and clicking **Enable** (then view secrets anytime at https://console.cloud.google.com/security/secret-manager).
 - **If an IT admin created the project instead of the user**, they only need these IAM roles on the project:
   - For initial setup: **Secret Manager Admin** (`roles/secretmanager.admin`) — plus **Service Usage Admin** (`roles/serviceusage.serviceUsageAdmin`) if the Secret Manager API isn't enabled yet.
   - For day-to-day operators later: **Secret Manager Secret Accessor** (`roles/secretmanager.secretAccessor`) on the secret(s) they should access.
 
 ---
 
-## Step 5: Confirm Readiness & Hand Off to `cc-orchestrator-org-setup`
+## Step 5: Confirm Readiness & Hand Off to `cc-dispatch-works-setup`
 
 Ask the user to confirm they have these three items ready (none of these are secret):
-1. **Google account email** for this organization
-2. **GCP Project ID** (lowercase, e.g. `acme-orchestrator-4821`)
+1. **Google account email** for this Works
+2. **GCP Project ID** (lowercase, e.g. `acme-cc-dispatch-4821`)
 3. **Billing enabled** on that project
 
 Once confirmed, summarize their ready-to-use values cleanly and tell them:
-> **Your Google Cloud project is ready!** You can now run **`cc-orchestrator-org-setup`** (either right here by saying `run cc-orchestrator-org-setup`, or back in your `cc-orchestrator-org-setup` session) and pick `<gcp-project-id>` when the wizard prompts you.
+> **Your Google Cloud project is ready!** You can now continue into **Stage 2 (`cc-dispatch-works-setup`)** and pass `<gcp-project-id>` when the wizard prompts you.
