@@ -58,7 +58,7 @@ Every provisioned Crew gets its own isolated Railway container, persistent `/wor
 > - **Claude Desktop (Code tab) / Codex:** a **Project** or **Local Folder**
 > - **Claude Code CLI / Gemini CLI:** your **Working Directory**
 
-1. **Create / open a dedicated workspace named for your Works:** Choose a short lowercase slug for your Works (e.g. `acme`, `2cl`, `client-alpha`) and create/open a new empty workspace folder named **`cc-dispatch-<works>`** (for example, `cc-dispatch-acme`). Naming the workspace after your Works keeps multiple Works cleanly separated.
+1. **Create / open a dedicated workspace named for your Works:** Choose a short lowercase slug for your Works (e.g. `acme`, `2cl`, `client-alpha`) and create/open a new empty workspace folder named **`cc-dispatch-<works>`** inside a permanent parent directory (for example, `~/antiG-projects/cc-dispatch-acme` or `~/Projects/cc-dispatch-acme` — **double-check the folder picker so it doesn't default to `~/Downloads` or `~/Desktop`**). Naming the workspace after your Works keeps multiple Works cleanly separated.
 2. **Start a new chat session** in that `cc-dispatch-<works>` workspace (rename it **`Works Admin — <works>`** if your tool supports renaming).
 3. **Paste this kickoff prompt** into the chat (replacing `<works>` with your Works slug):
 
