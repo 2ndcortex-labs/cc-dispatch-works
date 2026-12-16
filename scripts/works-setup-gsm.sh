@@ -5,11 +5,11 @@
 # nothing is printed or written to disk.
 #
 # Usage:
-#   ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id]
+#   ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id] [--copy-cf-from <existing-works>]
 #   ./scripts/works-setup-gsm.sh --works <works-slug> --set-admin-key <KEY_NAME>
 set -euo pipefail
 
-export PATH="/workspace/.onboarding/bin:${HOME}/.local/bin:${PATH}"
+export PATH="/workspace/.onboarding/bin:${HOME}/.local/node/bin:${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [ ! -t 0 ]; then
@@ -110,6 +110,7 @@ echo "========================================================================"
 ORG=""
 GCP_PROJECT=""
 SET_ADMIN_KEY=""
+COPY_CF_FROM=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -125,9 +126,13 @@ while [ $# -gt 0 ]; do
       SET_ADMIN_KEY="${2:?Missing value for --set-admin-key}"
       shift 2
       ;;
+    --copy-cf-from)
+      COPY_CF_FROM="${2:?Missing value for --copy-cf-from}"
+      shift 2
+      ;;
     -h|--help)
       echo "Usage:"
-      echo "  ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id]"
+      echo "  ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id] [--copy-cf-from <existing-works>]"
       echo "  ./scripts/works-setup-gsm.sh --works <works-slug> --set-admin-key <KEY_NAME>"
       exit 0
       ;;
@@ -246,9 +251,119 @@ gcloud services enable secretmanager.googleapis.com --project="${GCP_PROJECT}" -
 echo "[OK] Secret Manager API enabled on '${GCP_PROJECT}'."
 
 PREFILL_CF_API_TOK=""
+PREFILL_CF_ACCESS_ID=""
+PREFILL_CF_ACCESS_SECRET=""
 PREFILL_CF_DOMAIN=""
 PREFILL_CF_ZONE_ID=""
 PREFILL_CF_ACCT_ID=""
+PREFILL_RAILWAY_WS_ID=""
+
+load_cf_from_existing_works() {
+  local src_works="${1:-}"
+  [ -n "${src_works}" ] || return 0
+  local prof_path=""
+  prof_path="$("${SCRIPT_DIR}/org-profile.sh" path "${src_works}" 2>/dev/null || true)"
+  if [ -z "${prof_path}" ] || [ ! -f "${prof_path}" ]; then
+    echo "WARNING: Existing Works profile '${src_works}' not found; skipping --copy-cf-from." >&2
+    return 0
+  fi
+  local src_proj="" src_cfg="" src_shared="" src_admin=""
+  src_proj="$(grep -E '^SCL_GCP_PROJECT=' "${prof_path}" | tail -n 1 | cut -d= -f2- | tr -d "\"'\r\n " || true)"
+  src_cfg="$(grep -E '^SCL_GCLOUD_CONFIG=' "${prof_path}" | tail -n 1 | cut -d= -f2- | tr -d "\"'\r\n " || true)"
+  src_shared="$(grep -E '^SCL_GSM_SHARED_SECRET=' "${prof_path}" | tail -n 1 | cut -d= -f2- | tr -d "\"'\r\n " || true)"
+  src_admin="$(grep -E '^SCL_GSM_ADMIN_SECRET=' "${prof_path}" | tail -n 1 | cut -d= -f2- | tr -d "\"'\r\n " || true)"
+  [ -n "${src_proj}" ] || return 0
+  local -a cfg_args=()
+  [ -n "${src_cfg}" ] && cfg_args=(--configuration="${src_cfg}")
+  local shared_blob="" admin_blob=""
+  for sname in "${src_shared}" "cc-dispatch-shared" "cce-orchestrator-shared"; do
+    [ -n "${sname}" ] || continue
+    shared_blob="$(gcloud secrets versions access latest --secret="${sname}" --project="${src_proj}" "${cfg_args[@]}" 2>/dev/null || true)"
+    [ -n "${shared_blob}" ] && break
+  done
+  for aname in "${src_admin}" "cc-dispatch-admin" "cce-orchestrator-admin"; do
+    [ -n "${aname}" ] || continue
+    admin_blob="$(gcloud secrets versions access latest --secret="${aname}" --project="${src_proj}" "${cfg_args[@]}" 2>/dev/null || true)"
+    [ -n "${admin_blob}" ] && break
+  done
+  if [ -n "${shared_blob}" ]; then
+    PREFILL_CF_ACCESS_ID="$(printf '%s\n' "${shared_blob}" | grep -E '^SCL_CF_ACCESS_CLIENT_ID=' | tail -n 1 | cut -d= -f2- | tr -d '\r\n ' || true)"
+    PREFILL_CF_ACCESS_SECRET="$(printf '%s\n' "${shared_blob}" | grep -E '^SCL_CF_ACCESS_CLIENT_SECRET=' | tail -n 1 | cut -d= -f2- | tr -d '\r\n ' || true)"
+  fi
+  if [ -n "${admin_blob}" ]; then
+    PREFILL_CF_API_TOK="$(printf '%s\n' "${admin_blob}" | grep -E '^SCL_CF_API_TOKEN=' | tail -n 1 | cut -d= -f2- | tr -d '\r\n ' || true)"
+  fi
+  unset shared_blob admin_blob
+  if [ -n "${PREFILL_CF_API_TOK}" ] || [ -n "${PREFILL_CF_ACCESS_ID}" ]; then
+    echo "  [OK] Copied Cloudflare API & Service Token credentials in memory from '${src_works}' (zero secrets written to disk)."
+  fi
+}
+
+pick_railway_workspace_from_token() {
+  local tok="${1:-}"
+  [ -n "${tok}" ] || return 0
+  command -v curl >/dev/null 2>&1 || return 0
+  command -v node >/dev/null 2>&1 || return 0
+
+  local raw=""
+  raw="$(curl -fsSL --max-time 8 -X POST "https://backboard.railway.com/graphql/v2" \
+    -H "Authorization: Bearer ${tok}" \
+    -H "Content-Type: application/json" \
+    -d '{"query":"query { me { workspaces { id name } } }"}' 2>/dev/null || true)"
+  [ -n "${raw}" ] || return 0
+
+  local parsed=""
+  parsed="$(RW_WS_JSON="${raw}" node - << 'NODE_EOF'
+try {
+  const data = JSON.parse(process.env.RW_WS_JSON || '{}');
+  const list = data?.data?.me?.workspaces;
+  if (!Array.isArray(list)) process.exit(0);
+  for (const w of list) {
+    if (!w || !w.id) continue;
+    process.stdout.write(`${w.id}\t${w.name || 'default'}\n`);
+  }
+} catch {}
+NODE_EOF
+  )"
+  [ -n "${parsed}" ] || return 0
+
+  local -a w_ids=() w_names=()
+  while IFS=$'\t' read -r wid wname; do
+    [ -n "${wid}" ] || continue
+    w_ids+=("${wid}")
+    w_names+=("${wname}")
+  done <<< "${parsed}"
+
+  local count="${#w_ids[@]}"
+  [ "${count}" -gt 0 ] || return 0
+  if [ "${count}" -eq 1 ]; then
+    PREFILL_RAILWAY_WS_ID="${w_ids[0]}"
+    echo "  [OK] Auto-selected Railway workspace '${w_names[0]}' (${PREFILL_RAILWAY_WS_ID})."
+    return 0
+  fi
+
+  local default_idx="1"
+  local i=0
+  echo ""
+  echo "  Railway workspaces found for this token (1 Railway Workspace = 1 Works):"
+  while [ "${i}" -lt "${count}" ]; do
+    local lower_w=""
+    lower_w="$(printf '%s' "${w_names[$i]}" | tr '[:upper:]' '[:lower:]')"
+    if [ "${lower_w}" = "${ORG}" ]; then
+      default_idx="$((i + 1))"
+    fi
+    printf '    %d) %s  (%s)\n' "$((i + 1))" "${w_names[$i]}" "${w_ids[$i]}"
+    i=$((i + 1))
+  done
+  echo "    0) Skip / enter manually"
+  local pick=""
+  pick="$(prompt_plain "Select Railway workspace for '${ORG}' [1-${count} or 0]" "${default_idx}")"
+  if [[ "${pick}" =~ ^[0-9]+$ ]] && [ "${pick}" -ge 1 ] && [ "${pick}" -le "${count}" ]; then
+    local idx=$((pick - 1))
+    PREFILL_RAILWAY_WS_ID="${w_ids[$idx]}"
+    echo "  [OK] Selected Railway workspace '${w_names[$idx]}' (${PREFILL_RAILWAY_WS_ID})."
+  fi
+}
 
 pick_cf_domain_from_token() {
   local tok="${1:-}"
@@ -307,8 +422,13 @@ NODE_EOF
 
 echo ""
 echo "--- Step 2b: Optional Cloudflare Domain Auto-Discovery ---"
-echo "  (Enter SCL_CF_API_TOKEN now to auto-populate your Cloudflare domains, Zone ID & Account ID — or press Enter to skip)"
-PREFILL_CF_API_TOK="$(prompt_secret "SCL_CF_API_TOKEN (optional now — reused in Step 4)" "1")"
+if [ -n "${COPY_CF_FROM}" ]; then
+  load_cf_from_existing_works "${COPY_CF_FROM}"
+fi
+if [ -z "${PREFILL_CF_API_TOK}" ]; then
+  echo "  (Enter SCL_CF_API_TOKEN now to auto-populate your Cloudflare domains, Zone ID & Account ID — or press Enter to skip)"
+  PREFILL_CF_API_TOK="$(prompt_secret "SCL_CF_API_TOKEN (optional now — reused in Step 4)" "1")"
+fi
 if [ -n "${PREFILL_CF_API_TOK}" ]; then
   pick_cf_domain_from_token "${PREFILL_CF_API_TOK}"
 fi
@@ -326,8 +446,13 @@ case "${DO_SHARED}" in
   *)
     CF_DOMAIN="$(prompt_plain "SCL_CF_DOMAIN (bare Cloudflare domain, e.g. mytunnels.fyi)" "${PREFILL_CF_DOMAIN}")"
     CF_DOMAIN="$(printf '%s' "${CF_DOMAIN}" | tr -d '\r\n ' | sed -E 's#^https?://##; s#^\*\.##; s#/*$##')"
-    CF_ACCESS_ID="$(prompt_plain "SCL_CF_ACCESS_CLIENT_ID (Service Token Client ID, ends in .access)")"
-    CF_ACCESS_SECRET="$(prompt_secret "SCL_CF_ACCESS_CLIENT_SECRET (Service Token Secret, prefixed cfast_)")"
+    CF_ACCESS_ID="$(prompt_plain "SCL_CF_ACCESS_CLIENT_ID (Service Token Client ID, ends in .access)" "${PREFILL_CF_ACCESS_ID}")"
+    if [ -n "${PREFILL_CF_ACCESS_SECRET}" ]; then
+      CF_ACCESS_SECRET="${PREFILL_CF_ACCESS_SECRET}"
+      echo "  [OK] Reusing SCL_CF_ACCESS_CLIENT_SECRET copied from '${COPY_CF_FROM}'."
+    else
+      CF_ACCESS_SECRET="$(prompt_secret "SCL_CF_ACCESS_CLIENT_SECRET (Service Token Secret, prefixed cfast_)")"
+    fi
     SUPER_DOCS_REPO="$(prompt_plain "SCL_SUPER_DOCS_REPO (Works Super docs repo, e.g. ${ORG}/super-docs — Enter to skip)" "${ORG}/super-docs")"
     SUPER_DOCS_REPO="$(printf '%s' "${SUPER_DOCS_REPO}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
 
@@ -352,6 +477,11 @@ case "${DO_ADMIN}" in
   *)
     VERIFY_MODE="bootstrap"
     RAILWAY_TOK="$(prompt_secret "SCL_RAILWAY_API_TOKEN (Account/Workspace token)")"
+    pick_railway_workspace_from_token "${RAILWAY_TOK}"
+    RAILWAY_WS_ID="${PREFILL_RAILWAY_WS_ID}"
+    if [ -z "${RAILWAY_WS_ID}" ]; then
+      RAILWAY_WS_ID="$(prompt_plain "SCL_RAILWAY_WORKSPACE_ID (optional Railway Workspace UUID — Enter to skip)" "" "1")"
+    fi
     if [ -n "${PREFILL_CF_API_TOK}" ]; then
       CF_API_TOK="${PREFILL_CF_API_TOK}"
       echo "  [OK] Reusing SCL_CF_API_TOKEN from Step 2b."
@@ -401,6 +531,9 @@ case "${DO_ADMIN}" in
 
     ADMIN_PAYLOAD="$(printf 'SCL_RAILWAY_API_TOKEN=%s\nSCL_CF_API_TOKEN=%s\nSCL_CF_ACCOUNT_ID=%s\nSCL_CF_ZONE_ID=%s\nSCL_MCP_BASE_SECRET=%s\nSCL_ORDERBOOK_INGEST_TOKEN=%s\nSCL_GUIDEBOOK_TEMPLATES_TOKEN=%s' \
       "${RAILWAY_TOK}" "${CF_API_TOK}" "${CF_ACCT_ID}" "${CF_ZONE_ID}" "${MCP_BASE}" "${INGEST_TOK}" "${GB_TEMPLATES_TOK}")"
+    if [ -n "${RAILWAY_WS_ID}" ]; then
+      ADMIN_PAYLOAD="$(printf '%s\nSCL_RAILWAY_WORKSPACE_ID=%s' "${ADMIN_PAYLOAD}" "${RAILWAY_WS_ID}")"
+    fi
     if [ -n "${CLAUDE_TOK}" ]; then
       ADMIN_PAYLOAD="$(printf '%s\nSCL_CLAUDE_CODE_OAUTH_TOKEN=%s' "${ADMIN_PAYLOAD}" "${CLAUDE_TOK}")"
     fi
@@ -426,7 +559,7 @@ case "${DO_ADMIN}" in
       ADMIN_PAYLOAD="$(printf '%s\nSCL_HIPPOCAMPUS_TOKEN=%s' "${ADMIN_PAYLOAD}" "${HIPPO_TOK}")"
     fi
     upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "${ADMIN_SECRET_NAME}" "${ADMIN_PAYLOAD}"
-    unset RAILWAY_TOK CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE INGEST_TOK GB_TEMPLATES_TOK HIPPO_URL HIPPO_TOK CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RW_TOK SUPER_DOCS_RO_TOK GITHUB_ADMIN_TOK ADMIN_PAYLOAD
+    unset RAILWAY_TOK RAILWAY_WS_ID CF_API_TOK CF_ACCT_ID CF_ZONE_ID MCP_BASE INGEST_TOK GB_TEMPLATES_TOK HIPPO_URL HIPPO_TOK CLAUDE_TOK ANTHROPIC_KEY OPENROUTER_KEY SUPER_DOCS_RW_TOK SUPER_DOCS_RO_TOK GITHUB_ADMIN_TOK ADMIN_PAYLOAD
     ;;
 esac
 

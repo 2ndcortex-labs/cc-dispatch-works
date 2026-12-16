@@ -59,26 +59,29 @@ echo "--- Existing Works profiles ---"
 **Operating principle:** Assume the operator wants you to do **as much as absolutely possible** automatically, with **minimal prose and zero walls of text**. Do **not** dump a 12-row reference table of every env var or ask *"would you like me to run X?"* when you can just check/do it right now.
 
 1. **Proactively inspect Cloudflare via MCP (if `cloudflare_cloudflare` MCP is available):**
-   - Do **not** passively offer `cloudflare-private-tunnels-env` — **just query Cloudflare right now** (`GET /zones?status=active` + inspect existing Access apps & Service Tokens on the account).
-   - If the operator hasn't picked a domain yet, ask **ONE short question** listing their actual active Cloudflare zones (e.g., *"Which Cloudflare domain should `<works>` use? (1) `domain-a.com`, (2) `domain-b.app`"*).
-   - As soon as they pick a domain, **automatically** verify (or create via Cloudflare MCP) the `*.<domain>` wildcard Access app + Service Auth policy + path-scoped Bypass app (`/mcp/project`, `/mcp/standup`, `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates*`, `/api/llm/*`, `/api/sub-ticket/*`), and report what's already ready vs. what still needs a browser token.
+   - Do **not** passively offer `cloudflare-private-tunnels-env` — **just query Cloudflare right now** (`GET /zones?status=active&per_page=50` + inspect existing Access apps & Service Tokens on the account).
+   - If the operator hasn't picked a domain yet, ask **ONE short question** printing **all** active zones in a single plain-text numbered list (never split them across a 4-option picker and an "also active" parenthetical!).
+   - As soon as they pick a domain, **automatically** verify (or create via Cloudflare MCP) the `*.<domain>` wildcard Access app + Service Auth policy + path-scoped Bypass app (`/mcp/project`, `/mcp/standup`, `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates*`, `/api/llm/*`, `/api/sub-ticket/*`), and report what's already ready.
    - *(If Cloudflare MCP is not connected, silently fall back to letting `works-setup-gsm.sh`'s built-in zone auto-picker handle it.)*
 
-2. **Proactively check GitHub `super-docs` (if `gh` is authenticated):**
-   - Silently check whether `<gh-org>/super-docs` (or `<gh-org>/super-docs-<works>` if sharing a GH Org) already exists; if missing, offer a 1-click command (or create it from `2ndcortex-labs/super-docs-skeleton` once approved).
+2. **Proactively check/create GitHub `super-docs` (if `gh` is authenticated):**
+   - Silently check whether `<gh-org>/super-docs` (or `<gh-org>/super-docs-<works>` if sharing a GH Org) already exists; if missing, offer to create it immediately from `2ndcortex-labs/super-docs-skeleton` via `gh repo create`.
 
-3. **Give ONLY the Minimal Browser Checklist + Exact Terminal Command (Zero Wall of Text):**
-   Keep your message crisp — list **only** the tokens the operator actually needs to paste into `works-setup-gsm.sh` (everything else — `SCL_CF_DOMAIN`, `SCL_CF_ZONE_ID`, `SCL_CF_ACCOUNT_ID`, `SCL_MCP_BASE_SECRET`, and ingest tokens — is **auto-filled or auto-generated** by the script):
-   - **Cloudflare:** `SCL_CF_API_TOKEN` + `SCL_CF_ACCESS_CLIENT_ID` / `SCL_CF_ACCESS_CLIENT_SECRET` *(note if you already verified/created the Access app via MCP)*.
-   - **Railway (`1 Railway Workspace = 1 Works`):** Dedicated Railway Workspace named `<works>` at https://railway.com/dashboard *(or default workspace if first/only Works)* → Workspace ID (`SCL_RAILWAY_WORKSPACE_ID`) + Workspace API Token (`SCL_RAILWAY_API_TOKEN`).
-   - **GitHub `super-docs` *(recommended)*:** Fine-grained PAT scoped to `<gh-org>/super-docs` (`Contents: Read & Write` → `SCL_SUPER_DOCS_RW_TOKEN`).
-   - *(Press **Enter** to skip/auto-generate `SCL_CLAUDE_CODE_OAUTH_TOKEN`, `SCL_MCP_BASE_SECRET`, and optional keys. Only pull detailed step-by-step instructions from `.agents/skills/cc-dispatch-works-setup/references/credential-guide.md` if the operator asks how to get a specific key.)*
+3. **Give ONLY the Minimal 1-Click Deep-Linked Checklist + Exact Terminal Command (Zero Wall of Text):**
+   Keep your message crisp and fill in the operator's real `<account_id>` and `<gh-org>` in every link:
+   - **Cloudflare (Shared CF Account Shortcut):** If another Works profile already exists on this Mac on the same Cloudflare account (e.g. `2ndcortex-test`), pass **`--copy-cf-from <existing-works>`** in the terminal command below — `works-setup-gsm.sh` copies `SCL_CF_API_TOKEN`, `SCL_CF_ACCESS_CLIENT_ID`, and `SCL_CF_ACCESS_CLIENT_SECRET` directly in memory from the existing GSM vault (zero browser clicks, zero secrets in chat) and still lets you pick the new domain (`<domain>`).
+     - Otherwise (first Works on this CF account), link directly to:
+       - API Token: `https://dash.cloudflare.com/profile/api-tokens` *(Account → `Cloudflare One Connectors: Write` + `Access: Apps and Policies: Edit`, Zone `<domain>` → `DNS: Edit`)*
+       - Service Token: `https://one.dash.cloudflare.com/<account_id>/access/service-auth/service-tokens`
+   - **Railway (`1 Railway Workspace = 1 Works`):** Open https://railway.com/dashboard → create workspace `<works>` (or use default if first/only Works) → **Workspace Settings → Tokens** (https://railway.com/account/tokens) → mint `SCL_RAILWAY_API_TOKEN`. *(`works-setup-gsm.sh` auto-lists and selects `SCL_RAILWAY_WORKSPACE_ID` from the token — no need to copy the UUID!)*
+   - **GitHub `super-docs` *(recommended)*:** Open https://github.com/settings/personal-access-tokens/new → Resource owner `<gh-org>` → repo `super-docs` → `Contents: Read and write` → `SCL_SUPER_DOCS_RW_TOKEN`.
+   - *(Everything else — `SCL_CF_DOMAIN`, `SCL_CF_ZONE_ID`, `SCL_CF_ACCOUNT_ID`, `SCL_RAILWAY_WORKSPACE_ID`, `SCL_MCP_BASE_SECRET`, and ingest tokens — is auto-filled or auto-generated. Press **Enter** on optional keys.)*
 
-   Then give the **exact 1-line command** to run in their local Terminal (never paste secrets in chat):
+   Then give the **exact 1-line command** to run in their local Terminal (including `--copy-cf-from <existing-works>` whenever sharing a CF account with an existing local Works profile):
    ```bash
    <REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --gcp-project <gcp-project-id>
    ```
-   *(Omit `--works` / `--gcp-project` only if not yet known.)*
+   *(Example when sharing a CF account with `2ndcortex-test`: add `--copy-cf-from 2ndcortex-test`.)*
 
    End with a single short line: *"Run that in your local Terminal (it keeps secret input hidden and uploads straight to Secret Manager), and reply **done** once it finishes — or name any token above if you want step-by-step instructions."*
 
