@@ -96,34 +96,14 @@ case "${CMD}" in
       esac
     done
 
-    export RAILWAY_API_TOKEN="${SCL_RAILWAY_API_TOKEN:?SCL_RAILWAY_API_TOKEN required to update Railway variables}"
-    if ! command -v railway >/dev/null 2>&1; then
-      echo "ERROR: railway CLI not found on PATH." >&2
-      exit 1
-    fi
-
-    TMP_LINK="$(mktemp -d)"
-    trap 'rm -rf "${TMP_LINK}"' EXIT
-    RAILWAY_PROJ="cc-${SLUG}"
-    if ! (cd "${TMP_LINK}" && railway link --project "${RAILWAY_PROJ}" --service worker >/dev/null 2>&1); then
-      RAILWAY_PROJ="rw-${SLUG}"
-      (cd "${TMP_LINK}" && railway link --project "${RAILWAY_PROJ}" --service worker >/dev/null)
-    fi
-
-    delete_var_quiet() {
-      (cd "${TMP_LINK}" && railway variable delete "$1" --service worker >/dev/null 2>&1 || true)
-    }
+    RAILWAY_TOK="${SCL_RAILWAY_API_TOKEN:?SCL_RAILWAY_API_TOKEN required to update Railway variables}"
+    UPSERT_JSON="{}"
+    DELETE_KEYS=""
 
     case "${MODE}" in
       interactive)
-        echo "[crew-billing] Switching '${RAILWAY_PROJ}' -> interactive (claude.ai OAuth, Remote Control enabled)..."
-        delete_var_quiet "ANTHROPIC_API_KEY"
-        delete_var_quiet "ANTHROPIC_BASE_URL"
-        delete_var_quiet "ANTHROPIC_AUTH_TOKEN"
-        delete_var_quiet "ANTHROPIC_DEFAULT_SONNET_MODEL"
-        delete_var_quiet "ANTHROPIC_DEFAULT_OPUS_MODEL"
-        delete_var_quiet "ANTHROPIC_DEFAULT_HAIKU_MODEL"
-        delete_var_quiet "CLAUDE_CODE_OAUTH_TOKEN"
+        echo "[crew-billing] Switching 'cc-${SLUG}' -> interactive (claude.ai OAuth, Remote Control enabled)..."
+        DELETE_KEYS="ANTHROPIC_API_KEY,ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,ANTHROPIC_DEFAULT_SONNET_MODEL,ANTHROPIC_DEFAULT_OPUS_MODEL,ANTHROPIC_DEFAULT_HAIKU_MODEL,CLAUDE_CODE_OAUTH_TOKEN"
         ;;
 
       anthropic-api)
@@ -132,15 +112,13 @@ case "${CMD}" in
           echo "ERROR: SCL_ANTHROPIC_API_KEY is not set (add to GSM 'cc-dispatch-admin' or export it in your shell)." >&2
           exit 1
         fi
-        echo "[crew-billing] Switching '${RAILWAY_PROJ}' -> anthropic-api (pay-as-you-go; Remote Control disabled; consumer OAuth parked)..."
-        delete_var_quiet "ANTHROPIC_BASE_URL"
-        delete_var_quiet "ANTHROPIC_AUTH_TOKEN"
-        delete_var_quiet "CLAUDE_CODE_OAUTH_TOKEN"
+        echo "[crew-billing] Switching 'cc-${SLUG}' -> anthropic-api (pay-as-you-go; Remote Control disabled; consumer OAuth parked)..."
+        DELETE_KEYS="ANTHROPIC_BASE_URL,ANTHROPIC_AUTH_TOKEN,CLAUDE_CODE_OAUTH_TOKEN"
         if [ -n "${MODEL}" ]; then
-          (cd "${TMP_LINK}" && railway variable set "ANTHROPIC_API_KEY=${API_KEY}" "ANTHROPIC_DEFAULT_SONNET_MODEL=${MODEL}" --service worker >/dev/null)
+          UPSERT_JSON="$(API_KEY_ENV="${API_KEY}" MODEL_ENV="${MODEL}" node -e 'console.log(JSON.stringify({ ANTHROPIC_API_KEY: process.env.API_KEY_ENV, ANTHROPIC_DEFAULT_SONNET_MODEL: process.env.MODEL_ENV }))')"
         else
-          delete_var_quiet "ANTHROPIC_DEFAULT_SONNET_MODEL"
-          (cd "${TMP_LINK}" && railway variable set "ANTHROPIC_API_KEY=${API_KEY}" --service worker >/dev/null)
+          DELETE_KEYS="${DELETE_KEYS},ANTHROPIC_DEFAULT_SONNET_MODEL"
+          UPSERT_JSON="$(API_KEY_ENV="${API_KEY}" node -e 'console.log(JSON.stringify({ ANTHROPIC_API_KEY: process.env.API_KEY_ENV }))')"
         fi
         unset API_KEY
         ;;
@@ -151,22 +129,13 @@ case "${CMD}" in
           echo "ERROR: SCL_OPENROUTER_API_KEY is not set (add to GSM 'cc-dispatch-admin' or export it in your shell)." >&2
           exit 1
         fi
-        echo "[crew-billing] Switching '${RAILWAY_PROJ}' -> openrouter (${BASE_URL}; Remote Control disabled; consumer OAuth parked)..."
-        delete_var_quiet "CLAUDE_CODE_OAUTH_TOKEN"
+        echo "[crew-billing] Switching 'cc-${SLUG}' -> openrouter (${BASE_URL}; Remote Control disabled; consumer OAuth parked)..."
+        DELETE_KEYS="CLAUDE_CODE_OAUTH_TOKEN"
         if [ -n "${MODEL}" ]; then
-          (cd "${TMP_LINK}" && railway variable set \
-            "ANTHROPIC_BASE_URL=${BASE_URL}" \
-            "ANTHROPIC_AUTH_TOKEN=${OR_KEY}" \
-            "ANTHROPIC_API_KEY=" \
-            "ANTHROPIC_DEFAULT_SONNET_MODEL=${MODEL}" \
-            --service worker >/dev/null)
+          UPSERT_JSON="$(BASE_URL_ENV="${BASE_URL}" OR_KEY_ENV="${OR_KEY}" MODEL_ENV="${MODEL}" node -e 'console.log(JSON.stringify({ ANTHROPIC_BASE_URL: process.env.BASE_URL_ENV, ANTHROPIC_AUTH_TOKEN: process.env.OR_KEY_ENV, ANTHROPIC_API_KEY: "", ANTHROPIC_DEFAULT_SONNET_MODEL: process.env.MODEL_ENV }))')"
         else
-          delete_var_quiet "ANTHROPIC_DEFAULT_SONNET_MODEL"
-          (cd "${TMP_LINK}" && railway variable set \
-            "ANTHROPIC_BASE_URL=${BASE_URL}" \
-            "ANTHROPIC_AUTH_TOKEN=${OR_KEY}" \
-            "ANTHROPIC_API_KEY=" \
-            --service worker >/dev/null)
+          DELETE_KEYS="${DELETE_KEYS},ANTHROPIC_DEFAULT_SONNET_MODEL"
+          UPSERT_JSON="$(BASE_URL_ENV="${BASE_URL}" OR_KEY_ENV="${OR_KEY}" node -e 'console.log(JSON.stringify({ ANTHROPIC_BASE_URL: process.env.BASE_URL_ENV, ANTHROPIC_AUTH_TOKEN: process.env.OR_KEY_ENV, ANTHROPIC_API_KEY: "" }))')"
         fi
         unset OR_KEY
         ;;
@@ -176,6 +145,79 @@ case "${CMD}" in
         exit 2
         ;;
     esac
+
+    RAILWAY_PROJ="$(RW_TOK="${RAILWAY_TOK}" RW_WS="${SCL_RAILWAY_WORKSPACE_ID:-}" RW_SLUG="${SLUG}" RW_UPSERT="${UPSERT_JSON}" RW_DELETE="${DELETE_KEYS}" node - << 'NODE_EOF'
+const token = String(process.env.RW_TOK || '').trim().replace(/^Bearer\s+/i, '');
+const expectedWs = String(process.env.RW_WS || '').trim();
+const slug = String(process.env.RW_SLUG || '').trim();
+const upsert = JSON.parse(process.env.RW_UPSERT || '{}');
+const deleteKeys = String(process.env.RW_DELETE || '').split(',').map((s) => s.trim()).filter(Boolean);
+const url = (process.env.SCL_RAILWAY_GRAPHQL_URL || 'https://backboard.railway.com/graphql/v2').trim();
+
+async function gql(query, variables = {}) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, variables }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || (Array.isArray(data.errors) && data.errors.length)) {
+    throw new Error(data?.errors?.[0]?.message || `Railway GraphQL HTTP ${res.status}`);
+  }
+  return data.data || {};
+}
+
+(async () => {
+  let workspaces = [];
+  try {
+    const d = await gql('query { apiToken { workspaces { id name } } }');
+    if (Array.isArray(d?.apiToken?.workspaces)) workspaces = d.apiToken.workspaces;
+  } catch {}
+  if (!workspaces.length) {
+    const d = await gql('query { me { workspaces { id name } } }');
+    if (Array.isArray(d?.me?.workspaces)) workspaces = d.me.workspaces;
+  }
+  const ws = expectedWs ? workspaces.find((w) => w.id === expectedWs) : workspaces[0];
+  if (!ws?.id) throw new Error('No accessible Railway workspace found for SCL_RAILWAY_API_TOKEN.');
+
+  const wsData = await gql(
+    `query($workspaceId: String!) {
+      workspace(workspaceId: $workspaceId) {
+        projects { edges { node { id name environments { edges { node { id name } } } services { edges { node { id name } } } } } }
+      }
+    }`,
+    { workspaceId: ws.id }
+  );
+  const nodes = (wsData?.workspace?.projects?.edges || []).map((e) => e?.node).filter(Boolean);
+  const proj = nodes.find((p) => p.name === `cc-${slug}`) || nodes.find((p) => p.name === `rw-${slug}`);
+  if (!proj) throw new Error(`Railway project cc-${slug} / rw-${slug} not found in workspace ${ws.name} (${ws.id}).`);
+
+  const envNode = (proj.environments?.edges || []).map((e) => e?.node).find((e) => e?.name === 'production')
+    || (proj.environments?.edges || [])[0]?.node;
+  const svcNode = (proj.services?.edges || []).map((e) => e?.node).find((s) => s?.name === 'worker')
+    || (proj.services?.edges || [])[0]?.node;
+  if (!envNode || !svcNode) throw new Error(`Missing environment/service on ${proj.name}.`);
+
+  for (const key of deleteKeys) {
+    try {
+      await gql(
+        `mutation($input: VariableDeleteInput!) { variableDelete(input: $input) }`,
+        { input: { projectId: proj.id, environmentId: envNode.id, serviceId: svcNode.id, name: key } }
+      );
+    } catch {}
+  }
+  if (Object.keys(upsert).length > 0) {
+    await gql(
+      `mutation($input: VariableCollectionUpsertInput!) { variableCollectionUpsert(input: $input) }`,
+      { input: { projectId: proj.id, environmentId: envNode.id, serviceId: svcNode.id, variables: upsert } }
+    );
+  }
+  process.stdout.write(proj.name);
+})();
+NODE_EOF
+    )"
+    unset RAILWAY_TOK UPSERT_JSON DELETE_KEYS
 
     echo "[crew-billing] Railway variables updated for '${RAILWAY_PROJ}' (container will redeploy automatically)."
     if [ "${WAIT_HEALTH}" = "1" ]; then

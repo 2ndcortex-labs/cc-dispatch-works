@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export PATH="/workspace/.onboarding/bin:${HOME}/.local/node/bin:${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -213,5 +214,79 @@ if [ "${MODE}" = "bootstrap" ]; then
     exit 1
   fi
 
-  railway whoami
+  # Verify Railway API token (supports both Workspace-scoped tokens via apiToken.workspaces
+  # and Account-scoped tokens via me.workspaces / railway whoami).
+  RW_CHECK_OUT="$(SCL_RW_TOK="${SCL_RAILWAY_API_TOKEN:-}" SCL_RW_WS="${SCL_RAILWAY_WORKSPACE_ID:-}" node - << 'NODE_EOF' 2>&1
+const tok = String(process.env.SCL_RW_TOK || '').trim().replace(/^Bearer\s+/i, '');
+const expectedWs = String(process.env.SCL_RW_WS || '').trim();
+const url = (process.env.SCL_RAILWAY_GRAPHQL_URL || 'https://backboard.railway.com/graphql/v2').trim();
+
+async function gql(query) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || (Array.isArray(data.errors) && data.errors.length)) {
+    const msg = data?.errors?.[0]?.message || `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return data.data || {};
+}
+
+(async () => {
+  if (!tok) {
+    console.error('ERROR: SCL_RAILWAY_API_TOKEN is empty.');
+    process.exit(1);
+  }
+  let workspaces = [];
+  let email = '';
+  let lastErr = '';
+  try {
+    const d = await gql('query { apiToken { workspaces { id name } } }');
+    if (Array.isArray(d?.apiToken?.workspaces) && d.apiToken.workspaces.length) {
+      workspaces = d.apiToken.workspaces;
+    }
+  } catch (e) {
+    lastErr = e.message;
+  }
+  if (!workspaces.length) {
+    try {
+      const d = await gql('query { me { email workspaces { id name } } }');
+      email = d?.me?.email || '';
+      if (Array.isArray(d?.me?.workspaces) && d.me.workspaces.length) {
+        workspaces = d.me.workspaces;
+      }
+    } catch (e) {
+      lastErr = lastErr || e.message;
+    }
+  }
+  if (!workspaces.length) {
+    console.error(`ERROR: Railway API token check failed (${lastErr || 'no workspaces returned'}).`);
+    process.exit(1);
+  }
+  if (expectedWs) {
+    const match = workspaces.find((w) => w.id === expectedWs);
+    if (!match) {
+      console.error(`ERROR: Configured SCL_RAILWAY_WORKSPACE_ID (${expectedWs}) not found on token (available: ${workspaces.map((w) => `${w.name}:${w.id}`).join(', ')}).`);
+      process.exit(1);
+    }
+    console.log(`[OK] Railway Workspace Auth: ${match.name} (${match.id})${email ? ` [${email}]` : ''}`);
+  } else {
+    const summary = workspaces.map((w) => `${w.name} (${w.id})`).join(', ');
+    console.log(`[OK] Railway Workspace Auth: ${summary}${email ? ` [${email}]` : ''}`);
+  }
+})();
+NODE_EOF
+  )" || {
+    echo "${RW_CHECK_OUT}" >&2
+    if command -v railway >/dev/null 2>&1; then
+      railway whoami
+    else
+      exit 1
+    fi
+  }
+  echo "${RW_CHECK_OUT}"
 fi

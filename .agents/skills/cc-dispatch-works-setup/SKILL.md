@@ -125,7 +125,7 @@ Once the user confirms the setup script completed:
    - `Organization: <org-name>`
    - `Secret Source: org:<org-name>/gcp-secret-manager:<gcp-project>`
    - `Shared Operator Environment Variables: READY` and `Admin Bootstrap Secrets: READY`
-   - `railway whoami` succeeded
+   - `[OK] Railway Workspace Auth` succeeded
 4. **Deploy CC Dispatch Works, Configure Path-Scoped Access Bypass, & Set Up Voice Stand-Up (Required Final Step):**
    - Deploy (or refresh) the Works' CC Dispatch Works Worker + D1 database + encrypted secrets (including `SUPER_DOCS_RW_TOKEN` / `SUPER_DOCS_RO_TOKEN`):
      ```bash

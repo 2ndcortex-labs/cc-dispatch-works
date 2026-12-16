@@ -2597,20 +2597,31 @@ globalThis.fetch = async (url, init = {}) => {
 
   if (u.startsWith('https://backboard.railway.com/graphql/v2')) {
     const q = String(body?.query || '');
-    if (q.includes('ListWorkspacesAndProjects')) {
+    if (q.includes('ListApiTokenWorkspaces')) {
       return new Response(JSON.stringify({
         data: {
-          me: {
+          apiToken: {
             workspaces: [{
               id: 'ws-1',
               name: '2ndcortex-labs Projects',
-              projects: {
-                edges: [
-                  { node: { id: 'proj-test', name: 'rw-test-worker', environments: { edges: [{ node: { id: 'env-1', name: 'production' } }] }, services: { edges: [{ node: { id: 'svc-1', name: 'worker' } }] } } },
-                  { node: { id: 'proj-other', name: 'Externalities Endpoints', environments: { edges: [] }, services: { edges: [] } } },
-                ],
-              },
             }],
+          },
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (q.includes('WorkspaceProjects')) {
+      assert.equal(body.variables.workspaceId, 'ws-1');
+      return new Response(JSON.stringify({
+        data: {
+          workspace: {
+            id: 'ws-1',
+            name: '2ndcortex-labs Projects',
+            projects: {
+              edges: [
+                { node: { id: 'proj-test', name: 'rw-test-worker', environments: { edges: [{ node: { id: 'env-1', name: 'production' } }] }, services: { edges: [{ node: { id: 'svc-1', name: 'worker' } }] } } },
+                { node: { id: 'proj-other', name: 'Externalities Endpoints', environments: { edges: [] }, services: { edges: [] } } },
+              ],
+            },
           },
         },
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });

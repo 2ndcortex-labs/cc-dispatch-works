@@ -109,31 +109,51 @@ export async function railwayGraphQL(apiToken, query, variables = {}, timeoutMs 
   return data?.data || {};
 }
 
-const WORKSPACES_QUERY = `
-  query ListWorkspacesAndProjects {
+const API_TOKEN_WORKSPACES_QUERY = `
+  query ListApiTokenWorkspaces {
+    apiToken {
+      workspaces {
+        id
+        name
+      }
+    }
+  }
+`;
+
+const ME_WORKSPACES_QUERY = `
+  query ListMeWorkspaces {
     me {
       workspaces {
         id
         name
-        projects {
-          edges {
-            node {
-              id
-              name
-              environments {
-                edges {
-                  node {
-                    id
-                    name
-                  }
+      }
+    }
+  }
+`;
+
+const WORKSPACE_PROJECTS_QUERY = `
+  query WorkspaceProjects($workspaceId: String!) {
+    workspace(workspaceId: $workspaceId) {
+      id
+      name
+      projects {
+        edges {
+          node {
+            id
+            name
+            environments {
+              edges {
+                node {
+                  id
+                  name
                 }
               }
-              services {
-                edges {
-                  node {
-                    id
-                    name
-                  }
+            }
+            services {
+              edges {
+                node {
+                  id
+                  name
                 }
               }
             }
@@ -143,6 +163,63 @@ const WORKSPACES_QUERY = `
     }
   }
 `;
+
+/**
+ * Discover accessible Railway workspaces (supporting both Workspace-scoped tokens via
+ * `apiToken { workspaces }` and Account-scoped tokens via `me { workspaces }`), resolve
+ * the target workspace via `resolveRailwayWorkspace`, and hydrate its projects via
+ * `workspace(workspaceId)`.
+ */
+export async function fetchResolvedRailwayWorkspace(token, env = {}, timeoutMs = 10000) {
+  let workspaces = [];
+  let firstErr = null;
+  try {
+    const d = await railwayGraphQL(token, API_TOKEN_WORKSPACES_QUERY, {}, timeoutMs);
+    if (Array.isArray(d?.apiToken?.workspaces) && d.apiToken.workspaces.length) {
+      workspaces = d.apiToken.workspaces;
+    } else if (Array.isArray(d?.me?.workspaces) && d.me.workspaces.length) {
+      workspaces = d.me.workspaces;
+    }
+  } catch (err) {
+    firstErr = err;
+  }
+
+  if (!workspaces.length) {
+    try {
+      const d = await railwayGraphQL(token, ME_WORKSPACES_QUERY, {}, timeoutMs);
+      if (Array.isArray(d?.me?.workspaces) && d.me.workspaces.length) {
+        workspaces = d.me.workspaces;
+      }
+    } catch (err) {
+      if (!firstErr) firstErr = err;
+    }
+  }
+
+  if (!workspaces.length && firstErr) {
+    throw firstErr;
+  }
+
+  const { workspace: ws, error: wsErr } = resolveRailwayWorkspace(workspaces, env);
+  if (!ws) {
+    return { workspace: null, error: wsErr };
+  }
+
+  // If caller/mock already attached projects (e.g. legacy Account query), reuse directly
+  if (ws.projects && Array.isArray(ws.projects.edges)) {
+    return { workspace: ws, error: '' };
+  }
+
+  const projData = await railwayGraphQL(token, WORKSPACE_PROJECTS_QUERY, { workspaceId: ws.id }, timeoutMs);
+  const fullWs = projData?.workspace || { ...ws, projects: { edges: [] } };
+  return {
+    workspace: {
+      id: fullWs.id || ws.id,
+      name: fullWs.name || ws.name,
+      projects: fullWs.projects || { edges: [] },
+    },
+    error: '',
+  };
+}
 
 const PROJECT_USAGE_QUERY = `
   query ProjectUsage($projectId: String!, $measurements: [MetricMeasurement!]!) {
@@ -211,8 +288,7 @@ export async function getFleetRailwayUsage(env = {}, { forceFresh = false, nowMs
     return usageCache.data;
   }
 
-  const wsData = await railwayGraphQL(token, WORKSPACES_QUERY, {}, 8000);
-  const { workspace: ws, error: wsErr } = resolveRailwayWorkspace(wsData?.me?.workspaces, env);
+  const { workspace: ws, error: wsErr } = await fetchResolvedRailwayWorkspace(token, env, 8000);
   if (!ws) {
     return { enabled: true, workspaceId: '', workspaceName: '', error: wsErr || '', fetchedAt: new Date(nowMs).toISOString(), currentUsd: 0, estimatedUsd: 0, bySlug: {} };
   }
@@ -537,9 +613,8 @@ export async function provisionRailwayWorker(env, {
   const legacyTargetName = `rw-${slug}`;
   const containerImage = String(image || '').trim() || defaultWorkerImage(env);
 
-  // 1. Discover workspace & check whether cc-<slug> (or legacy rw-<slug>) already exists
-  const wsData = await railwayGraphQL(railwayToken, WORKSPACES_QUERY, {}, 10000);
-  const { workspace: ws, error: wsErr } = resolveRailwayWorkspace(wsData?.me?.workspaces, env);
+  // 1. Discover workspace (supports both Workspace-scoped & Account tokens) & check existing projects
+  const { workspace: ws, error: wsErr } = await fetchResolvedRailwayWorkspace(railwayToken, env, 10000);
   if (!ws?.id) {
     throw new Error(wsErr || 'No Railway workspace found for the configured RAILWAY_API_TOKEN.');
   }

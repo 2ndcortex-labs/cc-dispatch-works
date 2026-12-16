@@ -326,25 +326,29 @@ pick_railway_workspace_from_token() {
   command -v node >/dev/null 2>&1 || return 0
 
   local raw=""
-  raw="$(curl -fsSL --max-time 8 -X POST "https://backboard.railway.com/graphql/v2" \
-    -H "Authorization: Bearer ${tok}" \
-    -H "Content-Type: application/json" \
-    -d '{"query":"query { me { workspaces { id name } } }"}' 2>/dev/null || true)"
-  [ -n "${raw}" ] || return 0
-
   local parsed=""
-  parsed="$(RW_WS_JSON="${raw}" node - << 'NODE_EOF'
+  for gql in \
+    '{"query":"query { apiToken { workspaces { id name } } }"}' \
+    '{"query":"query { me { workspaces { id name } } }"}'; do
+    raw="$(curl -fsSL --max-time 8 -X POST "https://backboard.railway.com/graphql/v2" \
+      -H "Authorization: Bearer ${tok}" \
+      -H "Content-Type: application/json" \
+      -d "${gql}" 2>/dev/null || true)"
+    [ -n "${raw}" ] || continue
+    parsed="$(RW_WS_JSON="${raw}" node - << 'NODE_EOF'
 try {
   const data = JSON.parse(process.env.RW_WS_JSON || '{}');
-  const list = data?.data?.me?.workspaces;
-  if (!Array.isArray(list)) process.exit(0);
+  const list = data?.data?.apiToken?.workspaces || data?.data?.me?.workspaces;
+  if (!Array.isArray(list) || list.length === 0) process.exit(0);
   for (const w of list) {
     if (!w || !w.id) continue;
     process.stdout.write(`${w.id}\t${w.name || 'default'}\n`);
   }
 } catch {}
 NODE_EOF
-  )"
+    )"
+    [ -n "${parsed}" ] && break
+  done
   [ -n "${parsed}" ] || return 0
 
   local -a w_ids=() w_names=()
