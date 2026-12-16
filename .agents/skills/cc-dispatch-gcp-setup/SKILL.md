@@ -22,6 +22,7 @@ Use this skill to walk an operator step-by-step through preparing the **Google a
 ## Opening Context (Plain Language)
 
 Start by setting clear, reassuring expectations (and clearing up the word "project" right away):
+- **The only manual setup (~5 minutes total):** Creating your GCP Project + Billing here (~2 min in your browser) and entering your Cloudflare/Railway/GitHub tokens into our local terminal setup script (`works-setup-gsm.sh`, ~2–3 min) are the **only** manual steps in standing up a Works. They stay manual on purpose so passwords, billing details, and raw API keys **never** pass through an AI chat. Once your Secret Manager vault is populated, your Works Admin agent automates everything else (Dashboard deploy, D1 database, encrypted secret sync, tunnels, DNS, and Crew provisioning).
 - **One vault for this organization's entire Works:** Even though Google Cloud calls its container a **"Project"**, you are only creating **one** Google Cloud Project for this organization—not one per app or repository.
 - **How sessions use it:** Your **Works Admin** session manages this organization's Works (secrets, org setup, fleet status, provisioning), and you'll open a **separate Superintendent (Super) session** for each Project and its isolated Claude Code Crews on Railway. All of them read credentials safely from this single org vault.
 - **Complete isolation:** This Google Cloud vault belongs exclusively to this organization—no secrets, accounts, containers, or project data are ever shared with any other organization.
