@@ -24,6 +24,24 @@ CC Dispatch Works separates **Works administration**, **live project supervision
   - **`Works Project Commissioner Specs MCP`** (`https://commissioner.cc-dispatch.app/mcp`) — added **once per Gemini / Claude / ChatGPT account (NOT per Works, NOT per Project)** alongside the `/works-project-commissioner` Skill.
   - **`Works Project MCP (<works>)`** (`https://<works-host>/mcp/project`) — optional, added **once per deployed Works** for live read/write Project context, doc commits, and Work Orders (secured per call by that Project's dedicated 1-year, revocable `su_...` session prompt minted from **`🏛️ + Commissioner`** / **`🏛️ Commissioner`** on the Dashboard).
 
+## What Gets Created (Dashboard & Crew Terminals)
+
+Standing up a Works provisions two Cloudflare Access–protected web surfaces (accessible from desktop or phone):
+
+### 1. Works Dashboard (`https://<works-host>`)
+Your central control plane for the entire Works (Cloudflare Worker + D1 SQLite database):
+- **Live Fleet & Mission Control:** Monitor every Project and Crew in real time — active turns, context window usage, billing mode (`Subscription` vs. `Metered API`), Plan/API utilization, and 1-click **Pause / Resume** controls.
+- **Work Orders, Progress Feed & Suggestion Box:** Queue prioritized Work Orders, track shipped milestones and open blockers/external waits, and capture ideas in the Suggestion Box to route directly into Work Orders or new Projects.
+- **Commissioner Session Launcher (`🏛️ + Commissioner` / `🏛️ Commissioner`):** Mint long-lived (1-year, revocable anytime) project-scoped `su_...` prompts to connect a Project's Gemini/Claude/ChatGPT Commissioner to live state, and manage active links in **`🔗 Active Links`**.
+- **Zero-Secret Vaults & Repo Topology:** Enter Project-wide LLM API provider keys (`🔑 API Keys` — proxied via the LLM Broker so raw keys never enter Crew containers) and attach **Target (R/W)** and **Reference (RO)** GitHub repos via the encrypted FGT Vault.
+- **Native Team Access (`👥 Access`):** Grant other people scoped Cloudflare Zero Trust access to your Works as **Operator** (full Dashboard + Terminals + Previews) or **Preview Only** (live preview URLs only), without sharing your Cloudflare account.
+
+### 2. Per-Crew Browser Terminals & Live Previews (`https://<crew>.<domain>/terminal`)
+Every provisioned Crew gets its own isolated Railway container, persistent `/workspace` volume, and Cloudflare Tunnel endpoints:
+- **Interactive Browser Terminal (`/terminal`):** Watch the Crew's Claude Code session live from any browser and jump in directly whenever you want — typing in the terminal automatically pauses the Superintendent so you never collide, with 1-click resume, `/exit`, and Remote Control controls.
+- **Target Repo & Masked Secrets Bar (`📦 Target`, `🔑 Secrets`):** See attached Target repos at a glance and enter per-Crew dev/preview tooling keys through the masked `/tooling-secrets` form (zero secrets in chat, git, or logs).
+- **Live App & Docs Previews (`🌐 Preview ▾`):** Open the Crew's live dev server (`https://<crew>-preview.<domain>`) or its Roadwork planning docs (`/__roadwork/`) in one click — shareable with **Preview Only** stakeholders via `👥 Access`.
+
 ## Getting Started (Master Works Admin)
 
 > **What is a "workspace" called in your desktop tool?**
