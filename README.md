@@ -63,7 +63,7 @@ Every provisioned Crew gets its own isolated Railway container, persistent `/wor
 3. **Paste this kickoff prompt** into the chat (replacing `<works>` with your Works slug):
 
 ```text
-Set up this workspace as Works Admin for the "<works>" Works: clone https://github.com/2ndcortex-labs/cc-dispatch-works.git into this workspace folder (if not already cloned; walk me through GitHub sign-in first if needed) and ensure .agents is linked at the workspace root so skills load automatically. Once ready, ask me one simple question before showing any menus:
+Set up this workspace as Works Admin for the "<works>" Works: clone https://github.com/2ndcortex-labs/cc-dispatch-works.git into this workspace folder (or run git pull if already cloned; walk me through GitHub sign-in first if needed) and ensure .agents is linked at the workspace root so skills load automatically. Once ready, ask me one simple question before showing any menus:
 "Will I be mastering a new Works (assuming slug '<works>') or taking over an existing Works?"
 - If I say new Works, read .agents/skills/new-works/SKILL.md and guide me step by step (assuming '<works>' as the Works slug and confirming it with me).
 - If I say existing Works, read .agents/skills/cc-dispatch/SKILL.md and show me the Works Admin options.
