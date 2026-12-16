@@ -69,7 +69,7 @@ echo "--- Existing Works profiles ---"
 
 3. **Give ONLY a Short Plain-English Checklist (Zero `SCL_*` Variable Soup) + Exact 1-Line Command:**
    Write in plain English — **do NOT list internal `SCL_*` env var names** unless the operator asks for them. Only list the exact 2–3 browser tokens they need to grab right now (filling in their real `<account_id>`, `<gh-org>`, and `<works>`):
-   - **If sharing a Cloudflare account with an existing local Works (e.g. `2ndcortex-test`):** Pass `--copy-cf-from <existing-works>` — **zero** Cloudflare browser clicks needed! Only show:
+   - **If sharing a Cloudflare account with an existing local Works (e.g. `2ndcortex-test`):** Tell the operator in plain English: *"You don't need to touch Cloudflare — the terminal command below automatically reuses your Cloudflare login from `<existing-works>` and will just ask you to pick `<domain>` from a list."* Then list only the 2 tokens to grab:
      1. **Railway token:** Open https://railway.com/dashboard → create/open workspace **`<works>`** (or use default if first/only Works) → **Workspace Settings → Tokens** (https://railway.com/account/tokens) → **New Token**.
      2. **GitHub `super-docs` token *(optional, recommended)*:** Open https://github.com/settings/personal-access-tokens/new → Resource owner **`<gh-org>`** → repo **`super-docs`** → **Contents: Read and write** → **Generate token**.
    - **If first Works on a brand-new Cloudflare account:** Add one bullet above those two:
