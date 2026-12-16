@@ -18,8 +18,8 @@ Infer the default **Works slug** from the user's kickoff prompt or the workspace
    - **Create a brand-new one / No / unsure** → run **Stage 1 (`cc-dispatch-gcp-setup`)** first.
    - **Already pre-created a dedicated empty GCP Project for `<works>`** → skip straight to **Stage 2 (`cc-dispatch-works-setup`)**.
 3. **Will this Works share an existing Cloudflare account with another Works?**
-   - **Yes** → remember to pick a **distinct domain (zone)** in Stage 2 and pass `--multi-works` to `deploy-dispatch.sh` in Stage 3 so Worker & D1 names (`cc-dispatch-<works>`, `cc-orders-<works>-db`) stay isolated (tunnel discovery is automatically zone-filtered).
-   - **No (dedicated Cloudflare account)** → standard `deploy-dispatch.sh` defaults work out of the box.
+   - **Yes** → tell the operator explicitly: *"Got it — we'll pass `--multi-works` in Stage 3 so Worker & D1 names stay isolated, and you'll pick which Cloudflare domain (zone) to use from a live numbered list automatically in Stage 2 right after entering your Cloudflare API token (no need to enter the domain now)."*
+   - **No (dedicated Cloudflare account)** → tell the operator standard `deploy-dispatch.sh` defaults will work out of the box and they'll pick their domain automatically in Stage 2.
 
 ## Stage 1 — Dedicated GCP Project & Billing (`cc-dispatch-gcp-setup`)
 If the operator does not yet have a GCP Project ID with Billing enabled:
