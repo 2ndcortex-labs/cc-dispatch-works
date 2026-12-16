@@ -67,21 +67,19 @@ echo "--- Existing Works profiles ---"
 2. **Proactively check/create GitHub `super-docs` (if `gh` is authenticated):**
    - Silently check whether `<gh-org>/super-docs` (or `<gh-org>/super-docs-<works>` if sharing a GH Org) already exists; if missing, offer to create it immediately from `2ndcortex-labs/super-docs-skeleton` via `gh repo create`.
 
-3. **Give ONLY the Minimal 1-Click Deep-Linked Checklist + Exact Terminal Command (Zero Wall of Text):**
-   Keep your message crisp and fill in the operator's real `<account_id>` and `<gh-org>` in every link:
-   - **Cloudflare (Shared CF Account Shortcut):** If another Works profile already exists on this Mac on the same Cloudflare account (e.g. `2ndcortex-test`), pass **`--copy-cf-from <existing-works>`** in the terminal command below — `works-setup-gsm.sh` copies `SCL_CF_API_TOKEN`, `SCL_CF_ACCESS_CLIENT_ID`, and `SCL_CF_ACCESS_CLIENT_SECRET` directly in memory from the existing GSM vault (zero browser clicks, zero secrets in chat) and still lets you pick the new domain (`<domain>`).
-     - Otherwise (first Works on this CF account), link directly to:
-       - API Token: `https://dash.cloudflare.com/profile/api-tokens` *(Account → `Cloudflare One Connectors: Write` + `Access: Apps and Policies: Edit`, Zone `<domain>` → `DNS: Edit`)*
-       - Service Token: `https://one.dash.cloudflare.com/<account_id>/access/service-auth/service-tokens`
-   - **Railway (`1 Railway Workspace = 1 Works`):** Open https://railway.com/dashboard → create workspace `<works>` (or use default if first/only Works) → **Workspace Settings → Tokens** (https://railway.com/account/tokens) → mint `SCL_RAILWAY_API_TOKEN`. *(`works-setup-gsm.sh` auto-lists and selects `SCL_RAILWAY_WORKSPACE_ID` from the token — no need to copy the UUID!)*
-   - **GitHub `super-docs` *(recommended)*:** Open https://github.com/settings/personal-access-tokens/new → Resource owner `<gh-org>` → repo `super-docs` → `Contents: Read and write` → `SCL_SUPER_DOCS_RW_TOKEN`.
-   - *(Everything else — `SCL_CF_DOMAIN`, `SCL_CF_ZONE_ID`, `SCL_CF_ACCOUNT_ID`, `SCL_RAILWAY_WORKSPACE_ID`, `SCL_MCP_BASE_SECRET`, and ingest tokens — is auto-filled or auto-generated. Press **Enter** on optional keys.)*
+3. **Give ONLY a Short Plain-English Checklist (Zero `SCL_*` Variable Soup) + Exact 1-Line Command:**
+   Write in plain English — **do NOT list internal `SCL_*` env var names** unless the operator asks for them. Only list the exact 2–3 browser tokens they need to grab right now (filling in their real `<account_id>`, `<gh-org>`, and `<works>`):
+   - **If sharing a Cloudflare account with an existing local Works (e.g. `2ndcortex-test`):** Pass `--copy-cf-from <existing-works>` — **zero** Cloudflare browser clicks needed! Only show:
+     1. **Railway token:** Open https://railway.com/dashboard → create/open workspace **`<works>`** (or use default if first/only Works) → **Workspace Settings → Tokens** (https://railway.com/account/tokens) → **New Token**.
+     2. **GitHub `super-docs` token *(optional, recommended)*:** Open https://github.com/settings/personal-access-tokens/new → Resource owner **`<gh-org>`** → repo **`super-docs`** → **Contents: Read and write** → **Generate token**.
+   - **If first Works on a brand-new Cloudflare account:** Add one bullet above those two:
+     1. **Cloudflare tokens:** Create an API Token at https://dash.cloudflare.com/profile/api-tokens *(Account: `Cloudflare One Connectors: Write` + `Access: Apps and Policies: Edit`; Zone `<domain>`: `DNS: Edit`)* and a Service Token at `https://one.dash.cloudflare.com/<account_id>/access/service-auth/service-tokens`.
 
-   Then give the **exact 1-line command** to run in their local Terminal (including `--copy-cf-from <existing-works>` whenever sharing a CF account with an existing local Works profile):
+   Then give the **exact 1-line command** to run in their local Terminal (with `--copy-cf-from <existing-works>` whenever sharing a CF account):
    ```bash
    <REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --gcp-project <gcp-project-id>
    ```
-   *(Example when sharing a CF account with `2ndcortex-test`: add `--copy-cf-from 2ndcortex-test`.)*
+   *(The script handles domain selection, Railway workspace auto-selection, and internal token generation automatically — add `--advanced` only if you want optional/override prompts.)*
 
    End with a single short line: *"Run that in your local Terminal (it keeps secret input hidden and uploads straight to Secret Manager), and reply **done** once it finishes — or name any token above if you want step-by-step instructions."*
 
