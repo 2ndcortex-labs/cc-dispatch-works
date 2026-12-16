@@ -64,8 +64,10 @@ echo "--- Existing Works profiles ---"
    - As soon as they pick a domain, **automatically** verify (or create via Cloudflare MCP) the `*.<domain>` wildcard Access app + Service Auth policy + path-scoped Bypass app (`/mcp/project`, `/mcp/standup`, `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates*`, `/api/llm/*`, `/api/sub-ticket/*`), and report what's already ready.
    - *(If Cloudflare MCP is not connected, silently fall back to letting `works-setup-gsm.sh`'s built-in zone auto-picker handle it.)*
 
-2. **Proactively check/create GitHub `super-docs` (if `gh` is authenticated):**
-   - Silently check whether `<gh-org>/super-docs` (or `<gh-org>/super-docs-<works>` if sharing a GH Org) already exists; if missing, offer to create it immediately from `2ndcortex-labs/super-docs-skeleton` via `gh repo create`.
+2. **Ensure `<gh-org>/super-docs` exists BEFORE showing the GitHub token step:**
+   - If `gh` is authenticated, check `gh repo view <gh-org>/super-docs` silently.
+   - If `<gh-org>/super-docs` does **not** exist yet, **do NOT tell the user to pick `super-docs` in the GitHub PAT dropdown yet** (it won't exist in the dropdown!) — create it first via `gh repo create <gh-org>/super-docs --private --template 2ndcortex-labs/super-docs-skeleton` (falling back to `--add-readme` if the template isn't accessible).
+   - If `gh` is not authenticated (so you couldn't check), include a 1-line pre-step right before the GitHub token instructions: *"First, if `<gh-org>/super-docs` doesn't exist yet, create a private repo named `super-docs` (with a README) at `https://github.com/organizations/<gh-org>/repositories/new` so it appears in the dropdown below."*
 
 3. **Give ONLY a Short Plain-English Checklist (Zero `SCL_*` Variable Soup) + Exact 1-Line Command:**
    Write in plain English — **do NOT list internal `SCL_*` env var names** unless the operator asks for them. Only list the exact 2–3 browser tokens they need to grab right now (filling in their real `<account_id>`, `<gh-org>`, and `<works>`):
