@@ -68,15 +68,11 @@ echo "--- Existing Works profiles ---"
      plus the per-hostname path-scoped Bypass app (`CC Dispatch Works (<hostname>) — Token-Gated Public Endpoints`), and report what's already ready.
    - *(If Cloudflare MCP is not connected, silently fall back to letting `works-setup-gsm.sh`'s built-in zone auto-picker handle it.)*
 
-2. **Auto-create BOTH Works GitHub repos (`cc-dispatch-super-docs` & `cc-dispatch-guidebooks`) BEFORE showing the GitHub token step:**
-   - If `gh` is authenticated, check and create both private repos on `<gh-org>` (skip any that already exist):
-     1. **`<gh-org>/cc-dispatch-super-docs`** *(Works Super docs store)*:
-        - Check `gh repo view <gh-org>/cc-dispatch-super-docs`.
-        - If missing, create it via `gh repo create <gh-org>/cc-dispatch-super-docs --private --template 2ndcortex-labs/super-docs-skeleton` (falling back to `--add-readme` if the template isn't accessible).
-     2. **`<gh-org>/cc-dispatch-guidebooks`** *(Works reusable Guidebook template store — auto-discovered by every Crew's `ROADWORK_CONFIG` and the Works Project Commissioner)*:
-        - Check `gh repo view <gh-org>/cc-dispatch-guidebooks`.
-        - If missing, create it via `gh repo create <gh-org>/cc-dispatch-guidebooks --private --add-readme --description "Reusable Guidebook Templates (<slug>.md) for CC Dispatch Works"`.
-   - If `gh` is not authenticated (so you couldn't check/create them), include a 1-line pre-step right before the GitHub token instructions: *"First, create two private repos (with a README) at `https://github.com/organizations/<gh-org>/repositories/new`: **`cc-dispatch-super-docs`** and **`cc-dispatch-guidebooks`** so they appear in the dropdown below."*
+2. **Auto-create & seed BOTH Works GitHub repos (`cc-dispatch-super-docs` & `cc-dispatch-guidebooks`) BEFORE showing the GitHub token step:**
+   - Run `${REPO_ROOT}/scripts/init-works-repos.sh --github-org <gh-org> --works <works>` (when `gh` is authenticated):
+     - Creates private `<gh-org>/cc-dispatch-super-docs` (if missing) and **seeds it directly from `${REPO_ROOT}/templates/super-docs-skeleton/`** (`shared/PLAYBOOK.md`, `shared/templates/*`, `guidebooks/`, `.gitignore`, `README.md`) — never relies on external GitHub `--template` access, and idempotently seeds missing skeleton files if the repo was created empty.
+     - Creates private `<gh-org>/cc-dispatch-guidebooks` (if missing) initialized with a `README.md` (auto-discovered by every Crew's `ROADWORK_CONFIG` and the Works Project Commissioner).
+   - If `gh` is not authenticated (so you couldn't run `init-works-repos.sh`), ask the operator to run `gh auth login` (or create both private repos at `https://github.com/organizations/<gh-org>/repositories/new` and seed `cc-dispatch-super-docs` from `templates/super-docs-skeleton/`).
 
 3. **Give ONLY a Short Plain-English 1-2-3 Checklist (Zero `SCL_*` Variable Soup) + Exact 1-Line Command:**
    Write in plain English — **do NOT list internal `SCL_*` env var names** unless the operator asks for them, and **always mint dedicated tokens for this Works** (never tell the operator to reuse another Works' Cloudflare token). Fill in their real `<account_id>`, `<domain>`, `<gh-org>`, and `<works>` in every link:

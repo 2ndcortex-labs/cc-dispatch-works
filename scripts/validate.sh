@@ -15,6 +15,7 @@ for script in \
   scripts/load-env.sh \
   scripts/org-profile.sh \
   scripts/works-setup-gsm.sh \
+  scripts/init-works-repos.sh \
   scripts/install-railway-cli.sh \
   scripts/derive-token.sh \
   scripts/provision-cf-tunnel.sh \
@@ -53,6 +54,7 @@ bash -n \
   scripts/load-env.sh \
   scripts/org-profile.sh \
   scripts/works-setup-gsm.sh \
+  scripts/init-works-repos.sh \
   scripts/install-railway-cli.sh \
   scripts/derive-token.sh \
   scripts/provision-cf-tunnel.sh \
@@ -7708,6 +7710,8 @@ const gbFound = await discoverWorksGuidebookTemplatesRepo(
   }
 );
 assert.equal(gbFound, 'https://github.com/acme-org/cc-dispatch-guidebooks');
+const initReposSh = fs.readFileSync('./scripts/init-works-repos.sh', 'utf8');
+assert.ok(initReposSh.includes('templates/super-docs-skeleton') && initReposSh.includes('cc-dispatch-super-docs') && initReposSh.includes('cc-dispatch-guidebooks'), 'init-works-repos.sh must seed cc-dispatch-super-docs from local templates/super-docs-skeleton and create cc-dispatch-guidebooks');
 NODE_EOF
 echo "Shared CF Access Bypass isolation, fail-closed GSM single-key update, & Service Token format tests passed!"
 
