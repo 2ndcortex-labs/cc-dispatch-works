@@ -60,12 +60,14 @@ Every provisioned Crew gets its own isolated Railway container, persistent `/wor
 
 1. **Create AND select a dedicated workspace named for your Works:** Choose a short lowercase slug for your Works — under the preferred `1 : 1 : 1` SOP, **use the same slug as your GitHub Organization** (e.g. if your GitHub org is `acme-labs`, use `acme-labs`; if your Works slug differs from your GitHub org — e.g. Works `einsteinian` on GitHub org `einsteinian-dev` — you'll confirm the GitHub org separately in setup). Create a new empty folder named **`cc-dispatch-<works>`** inside a permanent parent directory (e.g., `~/antiG-projects/cc-dispatch-acme-labs` — **don't leave it in `~/Downloads` or `~/Desktop`**), **and make sure you actually open/select that folder as your active workspace in Antigravity** *(creating a folder in Finder/Terminal does not automatically switch your active Antigravity workspace)*.
 2. **Start a new chat session** in that `cc-dispatch-<works>` workspace (rename it **`Works Admin — <works>`** if your tool supports renaming).
-3. **Paste this kickoff prompt** into the chat — **replacing EVERY `<works>` placeholder with your real Works slug** (e.g., `acme-labs`) before sending:
+3. **Paste this kickoff prompt** into the chat — replace `<works>` **once** on the first line (or leave it as-is and the agent will infer it from your folder name or ask you):
 
 ```text
-Set up this workspace as Works Admin for the "<works>" Works: clone https://github.com/2ndcortex-labs/cc-dispatch-works.git into this workspace folder (or run git pull if already cloned; walk me through GitHub sign-in first if needed) and ensure .agents is linked at the workspace root so skills load automatically. Once ready, ask me one simple question before showing any menus:
-"Will I be mastering a new Works (assuming slug '<works>') or taking over an existing Works?"
-- If I say new Works, read .agents/skills/new-works/SKILL.md and guide me step by step (assuming '<works>' as the Works slug and confirming it with me).
+WORKS_SLUG: <works>
+
+Set up this workspace as Works Admin for the Works slug above (if WORKS_SLUG is still "<works>" or blank, infer it from this workspace folder name or ask me for it first): clone https://github.com/2ndcortex-labs/cc-dispatch-works.git into this workspace folder (or run git pull if already cloned; walk me through GitHub sign-in first if needed) and ensure .agents is linked at the workspace root so skills load automatically. Once ready, ask me one simple question before showing any menus:
+"Will I be mastering a new Works or taking over an existing Works?" (referencing that Works slug).
+- If I say new Works, read .agents/skills/new-works/SKILL.md and guide me step by step (using that slug as the default and confirming it with me).
 - If I say existing Works, read .agents/skills/cc-dispatch/SKILL.md and show me the Works Admin options.
 Never run a Superintendent shift in this session — if asked to lead a Project or Crew, refuse and tell me to open a separate Superintendent session in this workspace (or on a Supervision-Only machine) following https://github.com/2ndcortex-labs/cc-super/blob/main/README.md.
 ```
