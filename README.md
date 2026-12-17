@@ -76,5 +76,5 @@ Use this **Master Works Admin** session for all ongoing Works-level administrati
 
 ## Related Guides
 
-- **Works Project Commissioner** *(one-time-per-Gemini MCP + Skill setup)*: https://github.com/2ndcortex-labs/commissioner
+- **Works Project Commissioner** *(one-time-per-Gemini MCP + Skill setup)*: https://github.com/2ndcortex-labs/cc-dispatch-commissioner
 - **Superintendent (`cc-super`):** https://github.com/2ndcortex-labs/cc-super/blob/main/README.md

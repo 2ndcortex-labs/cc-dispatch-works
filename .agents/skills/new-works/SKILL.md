@@ -62,7 +62,7 @@ Once the GCP Project ID is ready:
    > *Set this up at `gemini.google.com` (it syncs automatically to your phone) — **ChatGPT and Claude may also work, but the Gemini app is preferred** for its built-in **Gemini Live** hands-free voice conversation mode.*
    > 1. **First time ever in your Gemini account *(skip if already done for another Works)*:**
    >    - Open https://gemini.google.com/customize/connectors → **`+ Custom`** → paste `https://commissioner.cc-dispatch.app/mcp` (**No authentication**).
-   >    - Add the **`Works Project Commissioner`** Skill (`/works-project-commissioner`) from https://github.com/2ndcortex-labs/commissioner.
+   >    - Add the **`Works Project Commissioner`** Skill (`/works-project-commissioner`) from https://github.com/2ndcortex-labs/cc-dispatch-commissioner.
    > 2. **Once for this Works (`<works>`):**
    >    - Open https://gemini.google.com/customize/connectors → **`+ Custom`** → paste `https://<subdomain>.<SCL_CF_DOMAIN>/mcp/project` (**No authentication**).
    > 3. **Commission your first Project:**
