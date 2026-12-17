@@ -7653,8 +7653,12 @@ assert.ok(deploySh.includes('per_page=100&page='), 'deploy-dispatch.sh must pagi
 assert.ok(deploySh.includes('foreignHosts.length > 0') && deploySh.includes('Refusing to overwrite it'), 'deploy-dispatch.sh must fail closed when a matched app owns another Works host');
 assert.ok(deploySh.includes('matching.length > 1') && deploySh.includes('Deduplicate them'), 'deploy-dispatch.sh must fail closed on duplicate matching Bypass apps');
 assert.ok(deploySh.includes('Pre-flight: verifying Cloudflare Access gate'), 'deploy-dispatch.sh must check wildcard Access gate before wrangler deploy');
+assert.ok(!deploySh.includes('"${DOMAIN}"'), 'deploy-dispatch.sh must use CLEAN_DOMAIN, never unbound DOMAIN');
+assert.ok(deploySh.includes('wrangler whoami'), 'deploy-dispatch.sh must pre-flight Wrangler auth before touching D1/Workers');
+assert.ok(deploySh.includes('Access Gate:') && deploySh.includes('Access Bypass:'), 'deploy-dispatch.sh must surface Access Gate & Bypass status separately from Worker deploy');
 
 const setupSh = fs.readFileSync('./scripts/works-setup-gsm.sh', 'utf8');
+assert.ok(!setupSh.includes('Select Cloudflare domain [1-${#z_names[@]} or 0]" "1"'), 'works-setup-gsm.sh must not default multi-zone Cloudflare picker to option 1');
 assert.ok(setupSh.includes('--set-shared-key') && setupSh.includes('--set-admin-key'), 'works-setup-gsm.sh must support both --set-shared-key and --set-admin-key');
 assert.ok(setupSh.includes('--github-org') && setupSh.includes('SCL_GITHUB_ORG='), 'works-setup-gsm.sh must support --github-org when GH org differs from Works slug');
 assert.ok(setupSh.includes('validate_cf_service_token_id') && setupSh.includes('[0-9a-fA-F]{32}\\.access'), 'works-setup-gsm.sh must validate 32-hex + .access Service Token Client ID');

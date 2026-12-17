@@ -546,6 +546,14 @@ NODE_EOF
     return 0
   fi
 
+  if [ "${#z_names[@]}" -eq 1 ]; then
+    PREFILL_CF_DOMAIN="${z_names[0]}"
+    PREFILL_CF_ZONE_ID="${z_ids[0]}"
+    PREFILL_CF_ACCT_ID="${z_accts[0]}"
+    echo "  [OK] Selected ${PREFILL_CF_DOMAIN} (account: ${PREFILL_CF_ACCT_ID}, zone: ${PREFILL_CF_ZONE_ID})."
+    return 0
+  fi
+
   echo ""
   echo "  Active Cloudflare domains found for this token:"
   local i=0
@@ -554,14 +562,21 @@ NODE_EOF
     i=$((i + 1))
   done
   echo "    0) Enter domain/IDs manually"
+  # Require explicit selection when multiple zones exist (never default to option 1 on a shared account)
   local pick=""
-  pick="$(prompt_plain "Select Cloudflare domain [1-${#z_names[@]} or 0]" "1")"
-  if [[ "${pick}" =~ ^[0-9]+$ ]] && [ "${pick}" -ge 1 ] && [ "${pick}" -le "${#z_names[@]}" ]; then
+  while true; do
+    pick="$(prompt_plain "Select Cloudflare domain [1-${#z_names[@]} or 0]")"
+    if [[ "${pick}" =~ ^[0-9]+$ ]] && [ "${pick}" -ge 0 ] && [ "${pick}" -le "${#z_names[@]}" ]; then
+      break
+    fi
+    echo "  [WARN] Enter a number from 1 to ${#z_names[@]} (or 0 to enter manually)." >&2
+  done
+  if [ "${pick}" -ge 1 ]; then
     local idx=$((pick - 1))
     PREFILL_CF_DOMAIN="${z_names[$idx]}"
     PREFILL_CF_ZONE_ID="${z_ids[$idx]}"
     PREFILL_CF_ACCT_ID="${z_accts[$idx]}"
-    echo "  [OK] Selected ${PREFILL_CF_DOMAIN} (auto-filled Zone ID & Account ID)."
+    echo "  [OK] Selected ${PREFILL_CF_DOMAIN} (account: ${PREFILL_CF_ACCT_ID}, zone: ${PREFILL_CF_ZONE_ID})."
   fi
 }
 

@@ -62,7 +62,10 @@ echo "--- Existing Works profiles ---"
 1. **Proactively inspect Cloudflare via MCP (if `cloudflare_cloudflare` MCP is available):**
    - Do **not** passively offer `cloudflare-private-tunnels-env` — **just query Cloudflare right now** (`GET /zones?status=active&per_page=50` + inspect existing Access apps & Service Tokens on the account).
    - If the operator hasn't picked a domain yet, ask **ONE short question** printing **all** active zones in a single plain-text numbered list (never split them across a 4-option picker and an "also active" parenthetical!).
-   - As soon as they pick a domain, **automatically** verify (or create via Cloudflare MCP **before** publishing the Worker so there is zero unprotected window) the `*.<domain>` wildcard Access app (named `CC Dispatch Works (<works>) — *.<domain>` for clarity on shared accounts) + reusable Service Auth policy + path-scoped Bypass app (`CC Dispatch Works (<hostname>) — Token-Gated Public Endpoints`), and report what's already ready.
+   - As soon as they pick a domain, **automatically** verify (or create via Cloudflare MCP **before** publishing the Worker so there is zero unprotected window) the primary Access app (`*.<domain>` or exact `<hostname>`, named `CC Dispatch Works (<works>) — *.<domain>` for clarity on shared accounts) with **two explicit separate policies**:
+     1. **Human Allow policy** (e.g., operator email(s) via One-Time PIN), and
+     2. **Service Token Service Auth (`non_identity`) policy** (for machine-to-machine requests),
+     plus the per-hostname path-scoped Bypass app (`CC Dispatch Works (<hostname>) — Token-Gated Public Endpoints`), and report what's already ready.
    - *(If Cloudflare MCP is not connected, silently fall back to letting `works-setup-gsm.sh`'s built-in zone auto-picker handle it.)*
 
 2. **Ensure `<gh-org>/super-docs` exists BEFORE showing the GitHub token step:**
@@ -80,12 +83,12 @@ echo "--- Existing Works profiles ---"
           - **Cloudflare One / Zero Trust → Access: Apps and Policies: Edit**
         - **Policy 2 (Zone policy):** Click **+ Add policy**, select **Zone / Specified Domains** at the top and choose **`<domain>`** from the domain dropdown, then add:
           - **DNS & Zones → DNS: Edit**
-        - Click **Continue to summary → Create Token** and copy it.
+        - Set **TTL / Expiration** to **1 year** (Cloudflare defaults to no expiration), review both policies on the summary screen, then click **Create Token** and copy it.
       - **1b & 1c. Cloudflare Service Token (Client ID & Client Secret):** Open https://one.dash.cloudflare.com/ → select your account → **Access controls → Service credentials → Service Tokens** → **Create Service Token** → name it `<works>-service-token` → **Generate token** and copy both the **Client ID** (ends in `.access`) and **Client Secret** (starts with `cfast_`).
    2. **Railway Workspace Token** *(matching Terminal prompt `2`)*:
-      - Open https://railway.com/dashboard.
-      - Click the **workspace switcher** in the top-left → create a new workspace named **`<works>`** (or select it if it already exists; if this is your first/only Works in Railway, your default workspace is fine).
-      - Open **Settings → Tokens** (or https://railway.com/account/tokens), click **New Token**, name it `<works>-dispatch`, select the **`<works>` workspace**, click **Create**, and copy the token.
+      - First confirm whether you want to use an **existing Railway workspace** or **create a new workspace** named **`<works>`** (if this is your first/only Works in Railway, your default workspace is fine).
+      - Open https://railway.com/dashboard → use the top-left **workspace switcher** to select or create that workspace.
+      - Open **Settings → Tokens** (or https://railway.com/account/tokens), click **New Token**, name it `<works>-dispatch`, **confirm the target `<works>` workspace is selected**, click **Create**, and copy the token.
    3. **GitHub `super-docs` Token** *(matching Terminal prompt `3`)*:
       - Open https://github.com/settings/personal-access-tokens/new.
       - Name it `<works>-super-docs`, choose an expiration (e.g. 1 year), and set **Resource owner** to **`<gh-org>`**.
@@ -149,8 +152,9 @@ Once the user confirms the setup script completed:
      - **Once Per Gemini / Claude / ChatGPT Account *(NOT per Works)*:** `Works Project Commissioner Specs MCP` → `https://commissioner.cc-dispatch.app/mcp` (`No authentication`) + `/works-project-commissioner` Skill (see https://github.com/2ndcortex-labs/commissioner)
      - **Once Per Deployed Works (Gemini: `https://gemini.google.com/customize/connectors` → `+ Custom`, Claude, or ChatGPT — `No authentication`):** `Works Project MCP` → `https://cc-dispatch-works.<SCL_CF_DOMAIN>/mcp/project`
      - **Commissioner Setup README:** https://github.com/2ndcortex-labs/commissioner
-   - **Post-Deploy Verification (Honest Scope):**
-     - Verify GSM → Dashboard root returns `HTTP 200` using `CF-Access-Client-Id` + `CF-Access-Client-Secret` (proves the Service Token in GSM authenticates against `*.<domain>`).
-     - Note clearly that this proves **GSM → Dashboard** auth; true **Worker → Crew** outbound auth is verified once the first Crew is provisioned.
-     - Have each intended human operator sign in at `https://<hostname>` via your configured Cloudflare Access identity provider (e.g., One-Time PIN email) to verify their human Access policy. *(If debugging a Service Token `401`, remember Cloudflare Zero Trust Access logs hide Service Auth events by default — see `references/credential-guide.md`.)*
+   - **Post-Deploy Verification (Honest Scope — Check Each Layer Separately):**
+     - Check the `deploy-dispatch.sh` **Deployment Summary** (`Worker & D1`, `Access Gate`, and `Access Bypass` are reported separately — never treat Worker deploy success as proof that Access succeeded).
+     - **Service Token check:** Verify GSM → Dashboard root returns `HTTP 200` using `CF-Access-Client-Id` + `CF-Access-Client-Secret` (proves the Service Token in GSM authenticates against the primary Access app; true **Worker → Crew** outbound auth is verified once the first Crew exists).
+     - **Path-scoped Bypass check:** Verify `POST https://<hostname>/mcp/project` (`initialize`) succeeds **without** Cloudflare Access headers (proves the Bypass app is active).
+     - **Human Allow check:** Have each intended human operator sign in at `https://<hostname>` via your configured Cloudflare Access identity provider (e.g., One-Time PIN email). *(If debugging a Service Token `401`, remember Cloudflare Zero Trust Access logs hide Service Auth events by default — see `references/credential-guide.md`.)*
 5. Offer to transition straight into **`.agents/skills/cc-dispatch/SKILL.md`** for `<works>` (e.g., **Provision a New Crew** or **Works Crew Discovery & Billing**).
