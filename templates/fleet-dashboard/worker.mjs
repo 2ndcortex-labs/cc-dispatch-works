@@ -3021,7 +3021,7 @@ function renderSuggestionBoxHtml(env) {
             <input id="np-post-url" type="text" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:11.5px" />
             <button type="button" id="np-copy-url-btn" class="subtle">Copy URL</button>
           </div>
-          <div style="font-size:11px;color:var(--muted)"><strong>MCP setup (No auth):</strong> Once per Gemini/Claude/ChatGPT account (NOT per Works): <code>https://commissioner.cc-dispatch.app/mcp</code> (<em>Works Project Commissioner Specs MCP</em>). Once per Works: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/project</code> (calls require the scoped 1-year token above).</div>
+          <div style="font-size:11px;color:var(--muted)"><strong>MCP setup (No auth):</strong> Once per Gemini/Claude/ChatGPT account (NOT per Works): <code>https://commissioners.cc-dispatch.app/mcp</code> (<em>Works Project Commissioner Specs MCP</em>). Once per Works: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/project</code> (calls require the scoped 1-year token above).</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" id="np-gemini-btn" class="primary">🎙️ Copy &amp; Open Gemini</button>
@@ -4756,7 +4756,7 @@ function renderDashboardHtml(env) {
             <input id="dnp-post-url" type="text" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:11.5px" />
             <button type="button" id="dnp-copy-url-btn">Copy URL</button>
           </div>
-          <div style="font-size:11px;color:var(--muted)"><strong>MCP setup (No auth):</strong> Once per Gemini/Claude/ChatGPT account (NOT per Works): <code>https://commissioner.cc-dispatch.app/mcp</code> (<em>Works Project Commissioner Specs MCP</em>). Once per Works: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/project</code> (calls require the scoped 1-year token above).</div>
+          <div style="font-size:11px;color:var(--muted)"><strong>MCP setup (No auth):</strong> Once per Gemini/Claude/ChatGPT account (NOT per Works): <code>https://commissioners.cc-dispatch.app/mcp</code> (<em>Works Project Commissioner Specs MCP</em>). Once per Works: <code>https://cc-dispatch-works.${escapeHtml(domain)}/mcp/project</code> (calls require the scoped 1-year token above).</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" id="dnp-gemini-btn" class="primary">🎙️ Copy &amp; Open Gemini</button>

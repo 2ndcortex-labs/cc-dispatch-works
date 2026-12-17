@@ -1,6 +1,6 @@
 /**
  * Public Read-Only Works Project Commissioner Specs MCP Server
- * Hosted at https://commissioner.cc-dispatch.app/mcp
+ * Hosted at https://commissioners.cc-dispatch.app/mcp
  *
  * Streams the canonical Works Project Commissioner SKILL.md, constitution.md, and
  * GUIDEBOOK_SKILL.md live from the public GitHub repository (2ndcortex-labs/cc-dispatch-commissioners)

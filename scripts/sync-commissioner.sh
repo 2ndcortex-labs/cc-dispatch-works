@@ -132,7 +132,7 @@ There are **two distinct MCP connectors** — notice the scope difference:
 ### 1. Connect `Works Project Commissioner Specs MCP` (Once Per Gemini / Claude / ChatGPT Account)
 Add this StreamableHTTP MCP server (**Name:** `Works Project Commissioner Specs MCP`, **No authentication**) **once** in your Gemini (`https://gemini.google.com/customize/connectors` → `+ Custom`), Claude, or ChatGPT account — you never need to re-add it when standing up additional Works or Projects:
 
-`https://commissioner.cc-dispatch.app/mcp`
+`https://commissioners.cc-dispatch.app/mcp`
 
 It streams `SKILL.md`, `constitution.md`, and `GUIDEBOOK_SKILL.md` live from this repository (5-minute edge cache) via the `get_commissioner_spec` tool — so your Skill never goes stale and never triggers remote-URL security flags.
 
