@@ -92,9 +92,9 @@ GH_ORG_LOWER="$(printf '%s' "${GH_ORG_LABEL}" | tr '[:upper:]' '[:lower:]' | tr 
 if [ -n "${EXPLICIT_DOCS_CLEAN}" ]; then
   CLEAN_SUPER_DOCS_REPO="${EXPLICIT_DOCS_CLEAN}"
 elif [ -n "${GH_ORG_LABEL}" ] && [ -n "${WORKS_SAFE}" ] && [ "${WORKS_SAFE}" != "${GH_ORG_LOWER}" ]; then
-  CLEAN_SUPER_DOCS_REPO="${GH_ORG_LABEL}/super-docs-${WORKS_SAFE}"
+  CLEAN_SUPER_DOCS_REPO="${GH_ORG_LABEL}/cc-dispatch-super-docs-${WORKS_SAFE}"
 else
-  CLEAN_SUPER_DOCS_REPO="${GH_ORG_LABEL:+${GH_ORG_LABEL}/super-docs}"
+  CLEAN_SUPER_DOCS_REPO="${GH_ORG_LABEL:+${GH_ORG_LABEL}/cc-dispatch-super-docs}"
 fi
 GCP_PROJECT_LABEL="${SCL_GCP_PROJECT:-}"
 SUPER_RUNTIME_REPO_LABEL="$(printf '%s' "${SCL_SUPER_RUNTIME_REPO:-${GH_ORG_LABEL:+${GH_ORG_LABEL}/cc-super}}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"

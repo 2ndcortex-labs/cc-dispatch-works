@@ -21,7 +21,7 @@ End-to-end interactive router for provisioning a brand-new **CC Dispatch Works**
 
 ## Step 0 — Quick Discovery
 Infer the default **Works slug** from the user's kickoff prompt or the workspace folder name (e.g. `cc-dispatch-<works>` → `<works>`), and confirm 4 short items:
-1. **Works slug & GitHub Organization (confirm both separately):** Assume `<works>` matches the workspace folder name, and confirm whether the **GitHub Organization** matches `<works>` or has a different name (e.g., Works `einsteinian` on GitHub org `einsteinian-dev`). Pass `--github-org <gh-org>` to `works-setup-gsm.sh` whenever they differ.
+1. **Works slug & GitHub Organization (confirm both separately):** Assume `<works>` matches the workspace folder name, and confirm whether the **GitHub Organization** matches `<works>` or has a different name (e.g., Works `einsteinian` on GitHub org `einsteinian-dev`). Pass `--github-org <gh-org>` to `works-setup-gsm.sh` whenever they differ. Stage 2 automatically creates **`<gh-org>/cc-dispatch-super-docs`** and **`<gh-org>/cc-dispatch-guidebooks`**.
 2. **Dedicated GCP Project & GSM vault (1 per Works — never shared with another Works):** Ask *"Every Works gets its own dedicated GCP Project & Secret Manager vault (never shared with another Works). Have you already pre-created a dedicated empty GCP Project (with Billing enabled) for `<works>`, or should we create a brand-new one now?"*
    - **Create a brand-new one / No / unsure** → run **Stage 1 (`cc-dispatch-gcp-setup`)** first.
    - **Already pre-created a dedicated empty GCP Project for `<works>`** → skip straight to **Stage 2 (`cc-dispatch-works-setup`)**.

@@ -651,20 +651,20 @@ if [ -z "${RAILWAY_WS_ID}" ] && [ "${ADVANCED_MODE}" = "1" ]; then
   RAILWAY_WS_ID="$(prompt_plain "    Railway Workspace ID" "" "1")"
 fi
 
-# 3. GitHub Org & super-docs Token
+# 3. GitHub Org & cc-dispatch-super-docs Token
 GITHUB_ORG="${ARG_GITHUB_ORG:-${ORG}}"
 if [ "${ADVANCED_MODE}" = "1" ] && [ -z "${ARG_GITHUB_ORG}" ]; then
-  GITHUB_ORG="$(prompt_plain "    GitHub Organization for super-docs" "${ORG}")"
+  GITHUB_ORG="$(prompt_plain "    GitHub Organization for cc-dispatch-super-docs" "${ORG}")"
 fi
-DEFAULT_SUPER_DOCS_REPO="${GITHUB_ORG}/super-docs"
+DEFAULT_SUPER_DOCS_REPO="${GITHUB_ORG}/cc-dispatch-super-docs"
 if [ "${ADVANCED_MODE}" = "1" ]; then
-  SUPER_DOCS_REPO="$(prompt_plain "    Super docs repo (<gh-org>/super-docs)" "${DEFAULT_SUPER_DOCS_REPO}")"
+  SUPER_DOCS_REPO="$(prompt_plain "    Super docs repo (<gh-org>/cc-dispatch-super-docs)" "${DEFAULT_SUPER_DOCS_REPO}")"
 else
   SUPER_DOCS_REPO="${DEFAULT_SUPER_DOCS_REPO}"
   echo "  [OK] Using GitHub Org '${GITHUB_ORG}' (super-docs repo: ${SUPER_DOCS_REPO})."
 fi
 SUPER_DOCS_REPO="$(printf '%s' "${SUPER_DOCS_REPO}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
-SUPER_DOCS_RW_TOK="$(prompt_secret "3.  GitHub super-docs Token (${SUPER_DOCS_REPO})")"
+SUPER_DOCS_RW_TOK="$(prompt_secret "3.  GitHub cc-dispatch-super-docs Token (${SUPER_DOCS_REPO})")"
 
 MCP_BASE=""
 INGEST_TOK=""

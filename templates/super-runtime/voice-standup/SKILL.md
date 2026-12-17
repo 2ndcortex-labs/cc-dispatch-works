@@ -122,8 +122,8 @@ Whenever the Operator does not yet have their **GitHub organization/repos** and/
    - **Pre-filled Header:** Works Slug (`<works>`), Ops GitHub Org (`<gh-org>`), Optional Separate Target GitHub Org (`<target-org or same as Ops Org>`), Project Slug (`<project>`).
    - **Step 1 — Create/Verify GitHub Org:** Link & checklist for `<gh-org>` (and note that multiple Works can share the same GitHub Org via `SCL_GITHUB_ORG` + `super-docs-<works>` + `nexus-<works>-<crew>`).
    - **Step 2 — Create Core Org Repos:**
-     - Docs repo: `<gh-org>/super-docs` (or `<gh-org>/super-docs-<works>` if sharing the org) — private.
-     - Guidebook templates repo: `<gh-org>/roadwork-guidebook-templates` — initialized with `README.md`, ready to receive the root `<slug>.md` guidebooks drafted in Stage 3.
+     - Docs repo: `<gh-org>/cc-dispatch-super-docs` (or `<gh-org>/cc-dispatch-super-docs-<works>` if sharing the org) — private.
+     - Guidebook templates repo: `<gh-org>/cc-dispatch-guidebooks` — initialized with `README.md`, ready to receive the root `<slug>.md` guidebooks drafted in Stage 3.
      - Target repo(s) from `geometry.md` / `BRIEF.md`: exact `<target-org>/<repo>` names for each workstream (initialized on `main`).
    - **Step 3 — Create Scoped Fine-Grained PATs (Browser-Only, Never Pasted in Chat):**
      - `SCL_SUPER_DOCS_RO_TOKEN` (Contents: Read on docs repo)

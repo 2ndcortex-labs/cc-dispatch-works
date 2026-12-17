@@ -107,13 +107,13 @@ Use this reference whenever an operator asks **"what is `<setting>`?"** or **"wh
 ---
 
 ## 9. Works `super-docs` GitHub PAT (`SCL_SUPER_DOCS_RW_TOKEN` or `SCL_SUPER_DOCS_RO_TOKEN`) — *Recommended (Admin)*
-- **What it is:** A single-repo Fine-Grained GitHub PAT scoped **strictly** to your Works' private `<works>/super-docs` repository (created from `2ndcortex-labs/super-docs-skeleton`).
+- **What it is:** A Fine-Grained GitHub PAT scoped **strictly** to your Works' private `<gh-org>/cc-dispatch-super-docs` and `<gh-org>/cc-dispatch-guidebooks` repositories.
   - **`SCL_SUPER_DOCS_RW_TOKEN` (`Contents: Read and write`) — Recommended:** Powers **both** Dispatch `.md` doc previews **and** 1-tap direct GitHub commits from the phone stand-up importer (`https://cc-dispatch-works.<domain>/import`). You do not need to set `RO` if you set `RW`.
   - **`SCL_SUPER_DOCS_RO_TOKEN` (`Contents: Read-only`) — Minimal fallback:** Powers Dispatch `.md` doc previews only; phone `/import` stages bundles in D1 until you run `./scripts/super-docs.sh pull-staged`.
 - **How to create it:**
   1. Open https://github.com/settings/personal-access-tokens/new.
   2. Name it `cc-dispatch-super-docs` and set **Resource owner** to your Works' GitHub org/account.
-  3. Under **Repository access**, pick **Only select repositories** → select **only `<works>/super-docs`**.
+  3. Under **Repository access**, pick **Only select repositories** → select **`cc-dispatch-super-docs`** and **`cc-dispatch-guidebooks`**.
   4. Under **Repository permissions → Contents**, select **Read and write** (for `SCL_SUPER_DOCS_RW_TOKEN`) or **Read-only** (for `SCL_SUPER_DOCS_RO_TOKEN`). Leave all other permissions off.
   5. Click **Generate token** and save it in your password manager until prompted in `works-setup-gsm.sh`.
   - *(Fixing or rotating a single key on an existing Works later — fail-closed, preserving all other keys: run `./scripts/works-setup-gsm.sh --works <works> --set-shared-key <KEY>` or `--set-admin-key <KEY>` in your local terminal, then `./scripts/deploy-dispatch.sh --works <works>`.)*

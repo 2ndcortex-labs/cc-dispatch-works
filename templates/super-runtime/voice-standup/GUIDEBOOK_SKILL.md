@@ -127,7 +127,7 @@ _Guidebook template, made <YYYY-MM-DD>; open until retired._
 
 1. **Before outputting:** Give a concise spoken/text recap (slug, target filename `<slug>.md`, sections included, headline rules) and confirm with the Operator.
 2. **Where the file belongs:**
-   - **Primary target:** Commit `<slug>.md` to the root of the organization's dedicated **guidebook-templates repository** (recommended repo name: `roadwork-guidebook-templates` or `<org>-guidebook-templates`, which build platforms can auto-discover across all projects).
+   - **Primary target:** Commit `<slug>.md` to the root of the organization's dedicated **guidebook-templates repository** (standard repo name: `cc-dispatch-guidebooks`, or legacy `*guidebook-templates*`, which build platforms auto-discover across all projects).
    - **Standalone / Brainstorming Mode:** Output the complete portable `<slug>.md` cleanly so the Operator can drop it into a template repository later.
    - **Connected Platform / Bundle Mode:** Optionally also include under `guidebooks/<slug>.md` in the Commissioner bundle if saving directly to a connected workspace docs repository.
 3. **Update Project Context:** Ensure the workstream's `BRIEF.md` lists `<slug>` under **Applicable Shared Standards/Templates** so the Lead/Oversight layer knows to attach it during project setup.

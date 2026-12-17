@@ -68,10 +68,15 @@ echo "--- Existing Works profiles ---"
      plus the per-hostname path-scoped Bypass app (`CC Dispatch Works (<hostname>) — Token-Gated Public Endpoints`), and report what's already ready.
    - *(If Cloudflare MCP is not connected, silently fall back to letting `works-setup-gsm.sh`'s built-in zone auto-picker handle it.)*
 
-2. **Ensure `<gh-org>/super-docs` exists BEFORE showing the GitHub token step:**
-   - If `gh` is authenticated, check `gh repo view <gh-org>/super-docs` silently.
-   - If `<gh-org>/super-docs` does **not** exist yet, **do NOT tell the user to pick `super-docs` in the GitHub PAT dropdown yet** (it won't exist in the dropdown!) — create it first via `gh repo create <gh-org>/super-docs --private --template 2ndcortex-labs/super-docs-skeleton` (falling back to `--add-readme` if the template isn't accessible).
-   - If `gh` is not authenticated (so you couldn't check), include a 1-line pre-step right before the GitHub token instructions: *"First, if `<gh-org>/super-docs` doesn't exist yet, create a private repo named `super-docs` (with a README) at `https://github.com/organizations/<gh-org>/repositories/new` so it appears in the dropdown below."*
+2. **Auto-create BOTH Works GitHub repos (`cc-dispatch-super-docs` & `cc-dispatch-guidebooks`) BEFORE showing the GitHub token step:**
+   - If `gh` is authenticated, check and create both private repos on `<gh-org>` (skip any that already exist):
+     1. **`<gh-org>/cc-dispatch-super-docs`** *(Works Super docs store)*:
+        - Check `gh repo view <gh-org>/cc-dispatch-super-docs`.
+        - If missing, create it via `gh repo create <gh-org>/cc-dispatch-super-docs --private --template 2ndcortex-labs/super-docs-skeleton` (falling back to `--add-readme` if the template isn't accessible).
+     2. **`<gh-org>/cc-dispatch-guidebooks`** *(Works reusable Guidebook template store — auto-discovered by every Crew's `ROADWORK_CONFIG` and the Works Project Commissioner)*:
+        - Check `gh repo view <gh-org>/cc-dispatch-guidebooks`.
+        - If missing, create it via `gh repo create <gh-org>/cc-dispatch-guidebooks --private --add-readme --description "Reusable Guidebook Templates (<slug>.md) for CC Dispatch Works"`.
+   - If `gh` is not authenticated (so you couldn't check/create them), include a 1-line pre-step right before the GitHub token instructions: *"First, create two private repos (with a README) at `https://github.com/organizations/<gh-org>/repositories/new`: **`cc-dispatch-super-docs`** and **`cc-dispatch-guidebooks`** so they appear in the dropdown below."*
 
 3. **Give ONLY a Short Plain-English 1-2-3 Checklist (Zero `SCL_*` Variable Soup) + Exact 1-Line Command:**
    Write in plain English — **do NOT list internal `SCL_*` env var names** unless the operator asks for them, and **always mint dedicated tokens for this Works** (never tell the operator to reuse another Works' Cloudflare token). Fill in their real `<account_id>`, `<domain>`, `<gh-org>`, and `<works>` in every link:
@@ -89,10 +94,10 @@ echo "--- Existing Works profiles ---"
       - First confirm whether you want to use an **existing Railway workspace** or **create a new workspace** named **`<works>`** (if this is your first/only Works in Railway, your default workspace is fine).
       - Open https://railway.com/dashboard → use the top-left **workspace switcher** to select or create that workspace.
       - Open **Settings → Tokens** (or https://railway.com/account/tokens), click **New Token**, name it `<works>-dispatch`, **confirm the target `<works>` workspace is selected**, click **Create**, and copy the token.
-   3. **GitHub `super-docs` Token** *(matching Terminal prompt `3`)*:
+   3. **GitHub `cc-dispatch-super-docs` Token** *(matching Terminal prompt `3`)*:
       - Open https://github.com/settings/personal-access-tokens/new.
       - Name it `<works>-super-docs`, choose an expiration (e.g. 1 year), and set **Resource owner** to **`<gh-org>`**.
-      - Under **Repository access**, select **Only select repositories** → pick **`super-docs`**.
+      - Under **Repository access**, select **Only select repositories** → pick **`cc-dispatch-super-docs`** **and** **`cc-dispatch-guidebooks`** *(so your Dashboard and Commissioner can read private guidebook templates too)*.
       - Under **Repository permissions**, set **Contents** to **Read and write** → click **Generate token** and copy it.
 
    Then tell the operator clearly **how to run it** (do **not** mention `--advanced` or internal flags):
@@ -101,7 +106,7 @@ echo "--- Existing Works profiles ---"
    ```bash
    <REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --gcp-project <gcp-project-id> --github-org <gh-org> --cf-domain <domain> --cf-zone-id <zone-id> --cf-account-id <account-id>
    ```
-   *(Always pass `--github-org`, `--cf-domain`, `--cf-zone-id`, and `--cf-account-id` once confirmed in chat so the script never mis-guesses `<gh-org>/super-docs` or re-asks for the domain.)*
+   *(Always pass `--github-org`, `--cf-domain`, `--cf-zone-id`, and `--cf-account-id` once confirmed in chat so the script never mis-guesses `<gh-org>/cc-dispatch-super-docs` or re-asks for the domain.)*
 
    End with a single short line: *"Run that in your local Terminal (it keeps secret input hidden and uploads straight to Secret Manager), and reply **done** once it finishes — or name any token above if you want step-by-step instructions."*
 

@@ -1331,6 +1331,8 @@ export async function ensureProjectGitHubRepo(
 }
 
 const INTERNAL_WORKS_REPO_NAMES = new Set([
+  'cc-dispatch-super-docs',
+  'cc-dispatch-guidebooks',
   'super-docs',
   'cc-dispatch-works',
   'cc-super',
@@ -1393,6 +1395,7 @@ export async function listGitHubOrgRepos(
       if (includeInternal) return true;
       const n = String(r.name).toLowerCase();
       if (n.startsWith('nexus-')) return false;
+      if (n.startsWith('cc-dispatch-super-docs-') || n.startsWith('cc-dispatch-guidebooks-') || n.startsWith('super-docs-')) return false;
       if (INTERNAL_WORKS_REPO_NAMES.has(n)) return false;
       return true;
     })
@@ -1410,8 +1413,9 @@ export async function listGitHubOrgRepos(
 }
 
 /**
- * Dynamically check the Works' GitHub org/owner for a repository matching
- * `roadwork-guidebook-templates` (exact name first, then substring pattern match).
+ * Dynamically check the Works' GitHub org/owner for its guidebook template store:
+ * prefers `cc-dispatch-guidebooks` (and `cc-dispatch-guidebooks-<works>` when multi-Works),
+ * falling back to legacy `roadwork-guidebook-templates` patterns for backward compatibility.
  * Returns its canonical `https://github.com/<owner>/<repo>` URL if present, else `''`.
  */
 export async function discoverWorksGuidebookTemplatesRepo(env, { apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}) {
@@ -1425,6 +1429,10 @@ export async function discoverWorksGuidebookTemplatesRepo(env, { apiBase = GITHU
 
   const worksName = String(env.ROSTER_NAME || env.ORG_NAME || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
   const exactCandidates = [];
+  if (worksName && worksName !== owner.toLowerCase()) {
+    exactCandidates.push(`cc-dispatch-guidebooks-${worksName}`);
+  }
+  exactCandidates.push('cc-dispatch-guidebooks');
   if (worksName && worksName !== owner.toLowerCase()) {
     exactCandidates.push(`roadwork-guidebook-templates-${worksName}`);
   }
@@ -1448,7 +1456,7 @@ export async function discoverWorksGuidebookTemplatesRepo(env, { apiBase = GITHU
   try {
     const listed = await listGitHubOrgRepos(env, { orgName: owner, tokenOverride: token, includeInternal: true, apiBase: base, fetchImpl });
     if (listed?.ok && Array.isArray(listed.repos)) {
-      const matched = listed.repos.find((r) => /roadwork-guidebook-templates/i.test(String(r.name || '')));
+      const matched = listed.repos.find((r) => /cc-dispatch-guidebooks|roadwork-guidebook-templates/i.test(String(r.name || '')));
       if (matched) return String(matched.html_url || `https://github.com/${owner}/${matched.name}`);
     }
   } catch {}

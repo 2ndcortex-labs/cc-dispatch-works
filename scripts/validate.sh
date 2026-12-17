@@ -7691,6 +7691,23 @@ assert.equal(merged1, 'SCL_CF_DOMAIN=einsteinian.dev\nSCL_CF_ACCESS_CLIENT_ID=01
 const merged2 = mergeGsmJson(JSON.stringify({ payload: { data: sampleB64 } }), 'SCL_GITHUB_ORG', 'einsteinian-dev');
 assert.ok(merged2.endsWith('\nSCL_GITHUB_ORG=einsteinian-dev'));
 assert.throws(() => mergeGsmJson(JSON.stringify({ payload: { data: '' } }), 'SCL_CF_DOMAIN', 'x'), /empty payload/);
+
+// Verify new default repo names: cc-dispatch-super-docs and cc-dispatch-guidebooks
+assert.ok(setupSh.includes('DEFAULT_SUPER_DOCS_REPO="${GITHUB_ORG}/cc-dispatch-super-docs"'), 'works-setup-gsm.sh must default super-docs repo to cc-dispatch-super-docs');
+assert.ok(deploySh.includes('cc-dispatch-super-docs'), 'deploy-dispatch.sh must default fallback super-docs repo to cc-dispatch-super-docs');
+const { discoverWorksGuidebookTemplatesRepo } = await import('./templates/fleet-dashboard/docs.mjs');
+const gbFound = await discoverWorksGuidebookTemplatesRepo(
+  { GITHUB_ORG: 'acme-org', ORG_NAME: 'acme-org', SUPER_DOCS_RW_TOKEN: 'ghp_test' },
+  {
+    fetchImpl: async (u) => {
+      if (String(u).endsWith('/repos/acme-org/cc-dispatch-guidebooks')) {
+        return new Response(JSON.stringify({ html_url: 'https://github.com/acme-org/cc-dispatch-guidebooks', archived: false }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    },
+  }
+);
+assert.equal(gbFound, 'https://github.com/acme-org/cc-dispatch-guidebooks');
 NODE_EOF
 echo "Shared CF Access Bypass isolation, fail-closed GSM single-key update, & Service Token format tests passed!"
 
