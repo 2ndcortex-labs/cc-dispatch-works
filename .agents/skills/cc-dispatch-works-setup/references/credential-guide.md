@@ -116,7 +116,17 @@ Use this reference whenever an operator asks **"what is `<setting>`?"** or **"wh
   3. Under **Repository access**, pick **Only select repositories** → select **only `<works>/super-docs`**.
   4. Under **Repository permissions → Contents**, select **Read and write** (for `SCL_SUPER_DOCS_RW_TOKEN`) or **Read-only** (for `SCL_SUPER_DOCS_RO_TOKEN`). Leave all other permissions off.
   5. Click **Generate token** and save it in your password manager until prompted in `works-setup-gsm.sh`.
-  - *(Adding to an existing Works later: run `./scripts/works-setup-gsm.sh --works <works> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN` in your local terminal, then `./scripts/deploy-dispatch.sh --works <works>`.)*
+  - *(Fixing or rotating a single key on an existing Works later — fail-closed, preserving all other keys: run `./scripts/works-setup-gsm.sh --works <works> --set-shared-key <KEY>` or `--set-admin-key <KEY>` in your local terminal, then `./scripts/deploy-dispatch.sh --works <works>`.)*
+
+---
+
+## 10. Troubleshooting Cloudflare Access & Service Tokens
+- **API Token vs. Service Token (do not mix them up):**
+  - **Cloudflare API Token** (`SCL_CF_API_TOKEN`) talks to `api.cloudflare.com` (creates Tunnels, DNS records, and Access policies).
+  - **Cloudflare Access Service Token** (`SCL_CF_ACCESS_CLIENT_ID` = 32 hex chars + `.access`, `SCL_CF_ACCESS_CLIENT_SECRET` = `cfast_...`) passes through your `*.<domain>` Cloudflare Access gate on machine-to-machine requests.
+- **Access Logs Hide Service Auth Events by Default:** In Cloudflare One (**Logs → Access**), Service Token (`non_identity`) requests are hidden by default — filter/toggle **Service auth** events when debugging a `401` / `403`.
+- **What `HTTP 200` on the Dashboard Root Proves vs. Doesn't Prove:** Testing `https://<works-host>` with GSM's `CF-Access-Client-Id` / `CF-Access-Client-Secret` confirms the stored Service Token is valid against `*.<domain>` (not truncated). End-to-end **Worker → Crew** outbound authentication is only proven once the first Crew container is provisioned.
+- **Human Identity Provider:** Test sign-in for **each** intended human email (e.g., via Cloudflare One-Time PIN) — one operator succeeding does not verify another teammate's email rule.
 
 ---
 

@@ -7642,4 +7642,52 @@ assert.equal(cfApps.length, 0);
 NODE_EOF
 echo "Native Per-Works Cloudflare Zero Trust Access tests passed!"
 
+echo "53. Testing Shared CF Access Bypass isolation, fail-closed GSM single-key update, & Service Token format guards..."
+node --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const deploySh = fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8');
+assert.ok(deploySh.includes('CC Dispatch Works (${hostname}) — Token-Gated Public Endpoints'), 'deploy-dispatch.sh must namespace Access Bypass app per hostname');
+assert.ok(deploySh.includes('per_page=100&page='), 'deploy-dispatch.sh must paginate Cloudflare Access apps');
+assert.ok(deploySh.includes('foreignHosts.length > 0') && deploySh.includes('Refusing to overwrite it'), 'deploy-dispatch.sh must fail closed when a matched app owns another Works host');
+assert.ok(deploySh.includes('matching.length > 1') && deploySh.includes('Deduplicate them'), 'deploy-dispatch.sh must fail closed on duplicate matching Bypass apps');
+assert.ok(deploySh.includes('Pre-flight: verifying Cloudflare Access gate'), 'deploy-dispatch.sh must check wildcard Access gate before wrangler deploy');
+
+const setupSh = fs.readFileSync('./scripts/works-setup-gsm.sh', 'utf8');
+assert.ok(setupSh.includes('--set-shared-key') && setupSh.includes('--set-admin-key'), 'works-setup-gsm.sh must support both --set-shared-key and --set-admin-key');
+assert.ok(setupSh.includes('--github-org') && setupSh.includes('SCL_GITHUB_ORG='), 'works-setup-gsm.sh must support --github-org when GH org differs from Works slug');
+assert.ok(setupSh.includes('validate_cf_service_token_id') && setupSh.includes('[0-9a-fA-F]{32}\\.access'), 'works-setup-gsm.sh must validate 32-hex + .access Service Token Client ID');
+assert.ok(setupSh.includes('--format=json') && setupSh.includes("Buffer.from(b64, 'base64')"), 'works-setup-gsm.sh must decode GSM payload.data base64 and fail closed');
+
+// Unit-test the base64 JSON merge logic (CRLF, duplicate keys, missing key, and fail-closed empty payload)
+function mergeGsmJson(rawJson, key, val) {
+  const parsed = JSON.parse(rawJson);
+  const b64 = parsed?.payload?.data;
+  if (typeof b64 !== 'string' || !b64.trim()) throw new Error('empty payload');
+  const existing = Buffer.from(b64, 'base64').toString('utf8').replace(/\r\n?/g, '\n');
+  if (!existing.trim()) throw new Error('empty decoded');
+  const lines = existing.split('\n').filter((l) => l.trim() !== '');
+  const next = [];
+  let replaced = false;
+  for (const line of lines) {
+    if (line.startsWith(key + '=')) {
+      if (!replaced) { next.push(`${key}=${val}`); replaced = true; }
+    } else {
+      next.push(line);
+    }
+  }
+  if (!replaced) next.push(`${key}=${val}`);
+  return next.join('\n');
+}
+
+const sampleB64 = Buffer.from('SCL_CF_DOMAIN=einsteinian.dev\r\nSCL_CF_ACCESS_CLIENT_ID=bad1\r\nSCL_CF_ACCESS_CLIENT_ID=bad2\r\nSCL_SUPER_DOCS_REPO=einsteinian-dev/super-docs\r\n').toString('base64');
+const merged1 = mergeGsmJson(JSON.stringify({ payload: { data: sampleB64 } }), 'SCL_CF_ACCESS_CLIENT_ID', '0123456789abcdef0123456789abcdef.access');
+assert.equal(merged1, 'SCL_CF_DOMAIN=einsteinian.dev\nSCL_CF_ACCESS_CLIENT_ID=0123456789abcdef0123456789abcdef.access\nSCL_SUPER_DOCS_REPO=einsteinian-dev/super-docs');
+const merged2 = mergeGsmJson(JSON.stringify({ payload: { data: sampleB64 } }), 'SCL_GITHUB_ORG', 'einsteinian-dev');
+assert.ok(merged2.endsWith('\nSCL_GITHUB_ORG=einsteinian-dev'));
+assert.throws(() => mergeGsmJson(JSON.stringify({ payload: { data: '' } }), 'SCL_CF_DOMAIN', 'x'), /empty payload/);
+NODE_EOF
+echo "Shared CF Access Bypass isolation, fail-closed GSM single-key update, & Service Token format tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."

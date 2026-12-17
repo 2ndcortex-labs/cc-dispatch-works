@@ -50,6 +50,7 @@ echo "--- Existing Works profiles ---"
 ```
 
 - Only mention a missing tool if it is **genuinely missing** (do **not** flag `node` as missing if `${HOME}/.local/node/bin/node` exists on disk — the sandbox simply hides `~/.local/node/bin` until Stage 3 runs outside the sandbox).
+- Before proposing any CLI install, check host OS/arch (`uname -sm`), Python version (`python3 --version`), and existing binaries — **never overwrite working binaries**. On macOS, prefer official Homebrew installs (`brew install --cask google-cloud-sdk`, `brew install railway`, `brew install jq`) over raw binary downloads (which trigger Gatekeeper) or global `npm i -g` (which can hit `EACCES`), and note `gcloud` requires Python 3.10+ (fails under macOS Python 3.9).
 - Note any already-configured Works names silently so the user avoids accidental overwrites.
 
 ---
@@ -61,7 +62,7 @@ echo "--- Existing Works profiles ---"
 1. **Proactively inspect Cloudflare via MCP (if `cloudflare_cloudflare` MCP is available):**
    - Do **not** passively offer `cloudflare-private-tunnels-env` — **just query Cloudflare right now** (`GET /zones?status=active&per_page=50` + inspect existing Access apps & Service Tokens on the account).
    - If the operator hasn't picked a domain yet, ask **ONE short question** printing **all** active zones in a single plain-text numbered list (never split them across a 4-option picker and an "also active" parenthetical!).
-   - As soon as they pick a domain, **automatically** verify (or create via Cloudflare MCP) the `*.<domain>` wildcard Access app + Service Auth policy + path-scoped Bypass app (`/mcp/project`, `/mcp/standup`, `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates*`, `/api/llm/*`, `/api/sub-ticket/*`), and report what's already ready.
+   - As soon as they pick a domain, **automatically** verify (or create via Cloudflare MCP **before** publishing the Worker so there is zero unprotected window) the `*.<domain>` wildcard Access app (named `CC Dispatch Works (<works>) — *.<domain>` for clarity on shared accounts) + reusable Service Auth policy + path-scoped Bypass app (`CC Dispatch Works (<hostname>) — Token-Gated Public Endpoints`), and report what's already ready.
    - *(If Cloudflare MCP is not connected, silently fall back to letting `works-setup-gsm.sh`'s built-in zone auto-picker handle it.)*
 
 2. **Ensure `<gh-org>/super-docs` exists BEFORE showing the GitHub token step:**
@@ -95,13 +96,13 @@ echo "--- Existing Works profiles ---"
    - Open your computer's **Terminal** app (outside this chat), paste the 1-line command below, and press **Enter**.
    - *(When the script asks for a token, nothing will appear on screen as you paste — that's intentional so secrets stay hidden. Just paste and press **Enter**.)*
    ```bash
-   <REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --gcp-project <gcp-project-id> --cf-domain <domain> --cf-zone-id <zone-id> --cf-account-id <account-id>
+   <REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --gcp-project <gcp-project-id> --github-org <gh-org> --cf-domain <domain> --cf-zone-id <zone-id> --cf-account-id <account-id>
    ```
-   *(Always pass `--cf-domain`, `--cf-zone-id`, and `--cf-account-id` once the operator picked their domain so the script never asks for the domain again.)*
+   *(Always pass `--github-org`, `--cf-domain`, `--cf-zone-id`, and `--cf-account-id` once confirmed in chat so the script never mis-guesses `<gh-org>/super-docs` or re-asks for the domain.)*
 
    End with a single short line: *"Run that in your local Terminal (it keeps secret input hidden and uploads straight to Secret Manager), and reply **done** once it finishes — or name any token above if you want step-by-step instructions."*
 
-   *(Tip for existing Works: to add or rotate a single key like `SCL_SUPER_DOCS_RW_TOKEN` without re-running the whole setup script, run `<REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --set-admin-key SCL_SUPER_DOCS_RW_TOKEN`, then re-run `deploy-dispatch.sh`.)*
+   *(Tip for existing Works: to safely update a single key without re-running the whole script — fail-closed, preserving all other keys — run `<REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --set-shared-key <KEY>` or `--set-admin-key <KEY>`, then re-run `deploy-dispatch.sh`.)*
 
 ---
 
@@ -148,5 +149,8 @@ Once the user confirms the setup script completed:
      - **Once Per Gemini / Claude / ChatGPT Account *(NOT per Works)*:** `Works Project Commissioner Specs MCP` → `https://commissioner.cc-dispatch.app/mcp` (`No authentication`) + `/works-project-commissioner` Skill (see https://github.com/2ndcortex-labs/commissioner)
      - **Once Per Deployed Works (Gemini: `https://gemini.google.com/customize/connectors` → `+ Custom`, Claude, or ChatGPT — `No authentication`):** `Works Project MCP` → `https://cc-dispatch-works.<SCL_CF_DOMAIN>/mcp/project`
      - **Commissioner Setup README:** https://github.com/2ndcortex-labs/commissioner
-     *(When `SCL_SUPER_DOCS_RW_TOKEN` is configured, posting via MCP or `/import` commits straight to `<works>/super-docs` with automatic `.r1.md`/`.r2.md` revision archiving; otherwise it stages in D1 for `./scripts/super-docs.sh pull-staged`.)*
+   - **Post-Deploy Verification (Honest Scope):**
+     - Verify GSM → Dashboard root returns `HTTP 200` using `CF-Access-Client-Id` + `CF-Access-Client-Secret` (proves the Service Token in GSM authenticates against `*.<domain>`).
+     - Note clearly that this proves **GSM → Dashboard** auth; true **Worker → Crew** outbound auth is verified once the first Crew is provisioned.
+     - Have each intended human operator sign in at `https://<hostname>` via your configured Cloudflare Access identity provider (e.g., One-Time PIN email) to verify their human Access policy. *(If debugging a Service Token `401`, remember Cloudflare Zero Trust Access logs hide Service Auth events by default — see `references/credential-guide.md`.)*
 5. Offer to transition straight into **`.agents/skills/cc-dispatch/SKILL.md`** for `<works>` (e.g., **Provision a New Crew** or **Works Crew Discovery & Billing**).

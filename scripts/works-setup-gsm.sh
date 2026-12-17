@@ -5,7 +5,8 @@
 # nothing is printed or written to disk.
 #
 # Usage:
-#   ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id] [--cf-domain <domain>] [--cf-zone-id <id>] [--cf-account-id <id>] [--copy-cf-from <existing-works>] [--advanced]
+#   ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id] [--github-org <gh-org>] [--cf-domain <domain>] [--cf-zone-id <id>] [--cf-account-id <id>] [--copy-cf-from <existing-works>] [--advanced]
+#   ./scripts/works-setup-gsm.sh --works <works-slug> --set-shared-key <KEY_NAME>
 #   ./scripts/works-setup-gsm.sh --works <works-slug> --set-admin-key <KEY_NAME>
 set -euo pipefail
 
@@ -110,7 +111,9 @@ echo "========================================================================"
 ORG=""
 GCP_PROJECT=""
 SET_ADMIN_KEY=""
+SET_SHARED_KEY=""
 COPY_CF_FROM=""
+ARG_GITHUB_ORG=""
 ARG_CF_DOMAIN=""
 ARG_CF_ZONE_ID=""
 ARG_CF_ACCT_ID=""
@@ -124,6 +127,14 @@ while [ $# -gt 0 ]; do
       ;;
     --gcp-project)
       GCP_PROJECT="${2:?Missing value for --gcp-project}"
+      shift 2
+      ;;
+    --github-org)
+      ARG_GITHUB_ORG="${2:?Missing value for --github-org}"
+      shift 2
+      ;;
+    --set-shared-key)
+      SET_SHARED_KEY="${2:?Missing value for --set-shared-key}"
       shift 2
       ;;
     --set-admin-key)
@@ -152,7 +163,8 @@ while [ $# -gt 0 ]; do
       ;;
     -h|--help)
       echo "Usage:"
-      echo "  ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id] [--cf-domain <domain>] [--cf-zone-id <id>] [--cf-account-id <id>] [--copy-cf-from <existing-works>] [--advanced]"
+      echo "  ./scripts/works-setup-gsm.sh [works-slug] [gcp-project-id] [--github-org <gh-org>] [--cf-domain <domain>] [--cf-zone-id <id>] [--cf-account-id <id>] [--copy-cf-from <existing-works>] [--advanced]"
+      echo "  ./scripts/works-setup-gsm.sh --works <works-slug> --set-shared-key <KEY_NAME>"
       echo "  ./scripts/works-setup-gsm.sh --works <works-slug> --set-admin-key <KEY_NAME>"
       exit 0
       ;;
@@ -177,10 +189,26 @@ validate_org_name "${ORG}"
 # gcloud configuration names must start with a lowercase letter [a-z]
 GCLOUD_CFG="cce-${ORG}"
 
-if [ -n "${SET_ADMIN_KEY}" ]; then
-  case "${SET_ADMIN_KEY}" in
+validate_cf_service_token_id() {
+  local cid="${1:-}"
+  [[ "${cid}" =~ ^[0-9a-fA-F]{32}\.access$ ]]
+}
+
+validate_cf_service_token_secret() {
+  local csec="${1:-}"
+  [ "${#csec}" -ge 20 ]
+}
+
+# Fail-closed targeted single-key updater for either shared or admin GSM secret.
+# Reads existing secret payload as JSON base64 (exact byte preservation), refuses to
+# write if the existing secret read fails or returns empty, deduplicates target key,
+# and preserves all unrelated keys verbatim.
+update_single_gsm_key() {
+  local secret_kind="${1:?}"   # shared | admin
+  local key_name="${2:?}"
+  case "${key_name}" in
     ''|[0-9]*|*[!A-Z0-9_]*)
-      echo "ERROR: Key name must be uppercase letters, numbers, and underscores (got: '${SET_ADMIN_KEY}')" >&2
+      echo "ERROR: Key name must be uppercase letters, numbers, and underscores (got: '${key_name}')" >&2
       exit 2
       ;;
   esac
@@ -192,38 +220,107 @@ if [ -n "${SET_ADMIN_KEY}" ]; then
     echo "ERROR: Could not resolve GCP project for gcloud config '${GCLOUD_CFG}'. Pass --gcp-project <id>." >&2
     exit 1
   fi
-  SHARED_SECRET_NAME="${SCL_GSM_SHARED_SECRET:-cc-dispatch-shared}"
-  ADMIN_SECRET_NAME="${SCL_GSM_ADMIN_SECRET:-cc-dispatch-admin}"
-  # Preserve legacy secret name when updating an existing Works whose GSM secret is still cce-orchestrator-admin
-  if [ -z "${SCL_GSM_ADMIN_SECRET:-}" ] \
-    && ! gcloud secrets describe "${ADMIN_SECRET_NAME}" --project="${GCP_PROJECT}" --configuration="${GCLOUD_CFG}" >/dev/null 2>&1 \
-    && gcloud secrets describe "cce-orchestrator-admin" --project="${GCP_PROJECT}" --configuration="${GCLOUD_CFG}" >/dev/null 2>&1; then
-    ADMIN_SECRET_NAME="cce-orchestrator-admin"
+  local secret_name=""
+  local legacy_name=""
+  if [ "${secret_kind}" = "shared" ]; then
+    secret_name="${SCL_GSM_SHARED_SECRET:-cc-dispatch-shared}"
+    legacy_name="cce-orchestrator-shared"
+  else
+    secret_name="${SCL_GSM_ADMIN_SECRET:-cc-dispatch-admin}"
+    legacy_name="cce-orchestrator-admin"
   fi
-  echo "Updating single key '${SET_ADMIN_KEY}' in '${ADMIN_SECRET_NAME}' (works: ${ORG}, project: ${GCP_PROJECT})..."
-  NEW_VAL="$(prompt_secret "${SET_ADMIN_KEY}")"
-  EXISTING_ADMIN="$(gcloud secrets versions access latest --secret="${ADMIN_SECRET_NAME}" --project="${GCP_PROJECT}" --configuration="${GCLOUD_CFG}" 2>/dev/null || true)"
-  MERGED_ADMIN="$(EXISTING_ADMIN="${EXISTING_ADMIN}" KEY_NAME="${SET_ADMIN_KEY}" NEW_VAL="${NEW_VAL}" node - << 'NODE_EOF'
-const existing = String(process.env.EXISTING_ADMIN || '').replace(/\r\n?/g, '\n');
+  if ! gcloud secrets describe "${secret_name}" --project="${GCP_PROJECT}" --configuration="${GCLOUD_CFG}" >/dev/null 2>&1 \
+    && gcloud secrets describe "${legacy_name}" --project="${GCP_PROJECT}" --configuration="${GCLOUD_CFG}" >/dev/null 2>&1; then
+    secret_name="${legacy_name}"
+  fi
+
+  echo "Updating single key '${key_name}' in '${secret_name}' (works: ${ORG}, project: ${GCP_PROJECT})..."
+  local new_val=""
+  if [ "${key_name}" = "SCL_CF_ACCESS_CLIENT_ID" ]; then
+    while true; do
+      new_val="$(prompt_plain "${key_name} (32 hex chars + .access)")"
+      if validate_cf_service_token_id "${new_val}"; then
+        break
+      fi
+      echo "  [WARN] Expected 32 hex characters followed by '.access' (got ${#new_val} chars). Check for a missing leading/trailing character and try again." >&2
+    done
+  elif [ "${key_name}" = "SCL_CF_ACCESS_CLIENT_SECRET" ]; then
+    while true; do
+      new_val="$(prompt_secret "${key_name}")"
+      if validate_cf_service_token_secret "${new_val}"; then
+        break
+      fi
+      echo "  [WARN] Service Token Secret looks truncated (${#new_val} chars). Paste the full secret and try again." >&2
+    done
+  else
+    new_val="$(prompt_secret "${key_name}")"
+  fi
+
+  # Fail-closed read of existing secret as JSON base64 payload.data
+  local existing_json=""
+  if ! existing_json="$(gcloud secrets versions access latest --secret="${secret_name}" --project="${GCP_PROJECT}" --configuration="${GCLOUD_CFG}" --format=json)"; then
+    echo "ERROR (fail-closed): Failed to read existing secret '${secret_name}' from '${GCP_PROJECT}'. Aborting without creating a new version." >&2
+    exit 1
+  fi
+
+  local merged=""
+  if ! merged="$(EXISTING_JSON="${existing_json}" KEY_NAME="${key_name}" NEW_VAL="${new_val}" node - << 'NODE_EOF'
+const rawJson = String(process.env.EXISTING_JSON || '').trim();
+if (!rawJson) {
+  console.error('ERROR (fail-closed): Empty JSON response reading existing secret.');
+  process.exit(1);
+}
+let parsed;
+try {
+  parsed = JSON.parse(rawJson);
+} catch (err) {
+  console.error('ERROR (fail-closed): Invalid JSON reading existing secret:', err.message);
+  process.exit(1);
+}
+const b64 = parsed?.payload?.data;
+if (typeof b64 !== 'string' || !b64.trim()) {
+  console.error('ERROR (fail-closed): Existing secret payload.data is empty — refusing to overwrite.');
+  process.exit(1);
+}
+const existing = Buffer.from(b64, 'base64').toString('utf8').replace(/\r\n?/g, '\n');
+if (!existing.trim()) {
+  console.error('ERROR (fail-closed): Decoded existing secret is empty — refusing to overwrite.');
+  process.exit(1);
+}
 const key = String(process.env.KEY_NAME || '');
 const val = String(process.env.NEW_VAL || '');
-const lines = existing ? existing.split('\n').filter((l) => l.trim() !== '') : [];
+const lines = existing.split('\n').filter((l) => l.trim() !== '');
+const next = [];
 let replaced = false;
-const next = lines.map((line) => {
+for (const line of lines) {
   if (line.startsWith(key + '=')) {
-    replaced = true;
-    return `${key}=${val}`;
+    if (!replaced) {
+      next.push(`${key}=${val}`);
+      replaced = true;
+    }
+  } else {
+    next.push(line);
   }
-  return line;
-});
+}
 if (!replaced) next.push(`${key}=${val}`);
 process.stdout.write(next.join('\n'));
 NODE_EOF
-  )"
-  upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "${ADMIN_SECRET_NAME}" "${MERGED_ADMIN}"
-  unset NEW_VAL EXISTING_ADMIN MERGED_ADMIN
-  echo "Done! Re-run './scripts/deploy-dispatch.sh --works ${ORG}' if this secret should be synced to CC Dispatch Works."
+  )"; then
+    unset new_val existing_json merged
+    exit 1
+  fi
+  upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "${secret_name}" "${merged}"
+  unset new_val existing_json merged
+  echo "Done! Updated '${key_name}' in '${secret_name}' (preserved all other keys). Re-run './scripts/deploy-dispatch.sh --works ${ORG}' to sync to CC Dispatch Works."
   exit 0
+}
+
+if [ -n "${SET_SHARED_KEY}" ]; then
+  update_single_gsm_key "shared" "${SET_SHARED_KEY}"
+fi
+
+if [ -n "${SET_ADMIN_KEY}" ]; then
+  update_single_gsm_key "admin" "${SET_ADMIN_KEY}"
 fi
 
 echo ""
@@ -504,17 +601,30 @@ else
   CF_ZONE_ID="$(prompt_plain "    Cloudflare Zone ID (32-char)" "${PREFILL_CF_ZONE_ID}")"
 fi
 
-# 1b & 1c. Cloudflare Service Token (Client ID & Client Secret)
+# 1b & 1c. Cloudflare Service Token (Client ID & Client Secret — validated before upload)
 if [ -n "${PREFILL_CF_ACCESS_ID}" ] && [ -n "${PREFILL_CF_ACCESS_SECRET}" ] && [ "${ADVANCED_MODE}" = "0" ]; then
   CF_ACCESS_ID="${PREFILL_CF_ACCESS_ID}"
   CF_ACCESS_SECRET="${PREFILL_CF_ACCESS_SECRET}"
   echo "  [OK] Using Cloudflare domain '${CF_DOMAIN}' + Service Token copied from '${COPY_CF_FROM}'."
 else
-  CF_ACCESS_ID="$(prompt_plain "1b. Cloudflare Service Token — Client ID (ends in .access)" "${PREFILL_CF_ACCESS_ID}")"
+  while true; do
+    CF_ACCESS_ID="$(prompt_plain "1b. Cloudflare Service Token — Client ID (32 hex chars + .access)" "${PREFILL_CF_ACCESS_ID}")"
+    if validate_cf_service_token_id "${CF_ACCESS_ID}"; then
+      break
+    fi
+    echo "  [WARN] Client ID should be 32 hex characters ending in '.access' (got ${#CF_ACCESS_ID} chars). Check for a missing leading/trailing character and re-paste." >&2
+    PREFILL_CF_ACCESS_ID=""
+  done
   if [ -n "${PREFILL_CF_ACCESS_SECRET}" ]; then
     CF_ACCESS_SECRET="${PREFILL_CF_ACCESS_SECRET}"
   else
-    CF_ACCESS_SECRET="$(prompt_secret "1c. Cloudflare Service Token — Client Secret (starts with cfast_)")"
+    while true; do
+      CF_ACCESS_SECRET="$(prompt_secret "1c. Cloudflare Service Token — Client Secret (starts with cfast_)")"
+      if validate_cf_service_token_secret "${CF_ACCESS_SECRET}"; then
+        break
+      fi
+      echo "  [WARN] Service Token Secret looks truncated (${#CF_ACCESS_SECRET} chars). Re-paste the full secret." >&2
+    done
   fi
 fi
 
@@ -526,15 +636,20 @@ if [ -z "${RAILWAY_WS_ID}" ] && [ "${ADVANCED_MODE}" = "1" ]; then
   RAILWAY_WS_ID="$(prompt_plain "    Railway Workspace ID" "" "1")"
 fi
 
-# 3. GitHub super-docs Token
-SUPER_DOCS_RW_TOK="$(prompt_secret "3.  GitHub super-docs Token")"
-
+# 3. GitHub Org & super-docs Token
+GITHUB_ORG="${ARG_GITHUB_ORG:-${ORG}}"
+if [ "${ADVANCED_MODE}" = "1" ] && [ -z "${ARG_GITHUB_ORG}" ]; then
+  GITHUB_ORG="$(prompt_plain "    GitHub Organization for super-docs" "${ORG}")"
+fi
+DEFAULT_SUPER_DOCS_REPO="${GITHUB_ORG}/super-docs"
 if [ "${ADVANCED_MODE}" = "1" ]; then
-  SUPER_DOCS_REPO="$(prompt_plain "SCL_SUPER_DOCS_REPO" "${ORG}/super-docs")"
+  SUPER_DOCS_REPO="$(prompt_plain "    Super docs repo (<gh-org>/super-docs)" "${DEFAULT_SUPER_DOCS_REPO}")"
 else
-  SUPER_DOCS_REPO="${ORG}/super-docs"
+  SUPER_DOCS_REPO="${DEFAULT_SUPER_DOCS_REPO}"
+  echo "  [OK] Using GitHub Org '${GITHUB_ORG}' (super-docs repo: ${SUPER_DOCS_REPO})."
 fi
 SUPER_DOCS_REPO="$(printf '%s' "${SUPER_DOCS_REPO}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
+SUPER_DOCS_RW_TOK="$(prompt_secret "3.  GitHub super-docs Token (${SUPER_DOCS_REPO})")"
 
 MCP_BASE=""
 INGEST_TOK=""
@@ -576,8 +691,11 @@ SHARED_PAYLOAD="$(printf 'SCL_CF_DOMAIN=%s\nSCL_CF_ACCESS_CLIENT_ID=%s\nSCL_CF_A
 if [ -n "${SUPER_DOCS_REPO}" ]; then
   SHARED_PAYLOAD="$(printf '%s\nSCL_SUPER_DOCS_REPO=%s' "${SHARED_PAYLOAD}" "${SUPER_DOCS_REPO}")"
 fi
+if [ -n "${GITHUB_ORG}" ] && [ "${GITHUB_ORG}" != "${ORG}" ]; then
+  SHARED_PAYLOAD="$(printf '%s\nSCL_GITHUB_ORG=%s' "${SHARED_PAYLOAD}" "${GITHUB_ORG}")"
+fi
 upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "${SHARED_SECRET_NAME}" "${SHARED_PAYLOAD}"
-unset CF_DOMAIN CF_ACCESS_ID CF_ACCESS_SECRET SUPER_DOCS_REPO SHARED_PAYLOAD
+unset CF_DOMAIN CF_ACCESS_ID CF_ACCESS_SECRET SUPER_DOCS_REPO GITHUB_ORG SHARED_PAYLOAD
 
 VERIFY_MODE="bootstrap"
 ADMIN_PAYLOAD="$(printf 'SCL_RAILWAY_API_TOKEN=%s\nSCL_CF_API_TOKEN=%s\nSCL_CF_ACCOUNT_ID=%s\nSCL_CF_ZONE_ID=%s\nSCL_MCP_BASE_SECRET=%s\nSCL_ORDERBOOK_INGEST_TOKEN=%s\nSCL_GUIDEBOOK_TEMPLATES_TOKEN=%s' \

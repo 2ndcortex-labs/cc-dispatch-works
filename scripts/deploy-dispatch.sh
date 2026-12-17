@@ -228,6 +228,58 @@ NODE_EOF
 echo "[deploy-dispatch] Applying D1 schema.sql (idempotent)..."
 (cd "${STAGE_DIR}" && npx -y wrangler d1 execute "${D1_NAME}" --remote --yes --file "${STAGE_DIR}/schema.sql" --config "${STAGE_DIR}/wrangler.jsonc" >/dev/null)
 
+echo "[deploy-dispatch] Pre-flight: verifying Cloudflare Access gate covers https://${HOSTNAME} before deploy..."
+CF_API_TOKEN_ENV="${CLEAN_CF_API_TOKEN}" node - "${ACCOUNT_ID}" "${HOSTNAME}" "${DOMAIN}" << 'NODE_EOF' || true
+const [accountId, hostname, domain] = process.argv.slice(2);
+const token = String(process.env.CF_API_TOKEN_ENV || '').trim();
+if (!accountId || !hostname || !domain || !token) process.exit(0);
+
+async function listAllApps() {
+  const all = [];
+  for (let page = 1; page <= 20; page++) {
+    const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/access/apps?per_page=100&page=${page}`, {
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) return null;
+    const chunk = Array.isArray(data.result) ? data.result : [];
+    all.push(...chunk);
+    const totalPages = Number(data.result_info?.total_pages || 1);
+    if (page >= totalPages || chunk.length === 0) break;
+  }
+  return all;
+}
+
+function appHostEntries(a) {
+  const out = new Set();
+  if (a?.domain) out.add(String(a.domain).toLowerCase());
+  for (const d of (Array.isArray(a?.self_hosted_domains) ? a.self_hosted_domains : [])) {
+    if (d) out.add(String(d).toLowerCase());
+  }
+  for (const dest of (Array.isArray(a?.destinations) ? a.destinations : [])) {
+    if (dest?.uri) out.add(String(dest.uri).toLowerCase());
+  }
+  return [...out];
+}
+
+(async () => {
+  const apps = await listAllApps();
+  if (!apps) process.exit(0);
+  const wildcard = `*.${domain.toLowerCase()}`;
+  const exactHost = hostname.toLowerCase();
+  const gate = apps.find((a) => {
+    if (!a || a.type !== 'self_hosted') return false;
+    const entries = appHostEntries(a);
+    return entries.includes(wildcard) || entries.includes(exactHost);
+  });
+  if (gate) {
+    console.log(`[deploy-dispatch] Pre-flight OK: Access gate "${gate.name}" (${gate.id}) protects ${wildcard} / ${exactHost}.`);
+  } else {
+    console.log(`[deploy-dispatch] WARNING: No Cloudflare Access self-hosted gate found covering ${wildcard} or ${exactHost} yet — ensure ${wildcard} is gated in Zero Trust Access!`);
+  }
+})().catch(() => {});
+NODE_EOF
+
 echo "[deploy-dispatch] Deploying Cloudflare Worker '${SUBDOMAIN}' to https://${HOSTNAME}..."
 (cd "${STAGE_DIR}" && npx -y wrangler deploy --config "${STAGE_DIR}/wrangler.jsonc")
 
@@ -275,13 +327,14 @@ NODE_EOF
 
 printf '%s' "${SECRETS_JSON}" | (cd "${STAGE_DIR}" && npx -y wrangler secret bulk --config "${STAGE_DIR}/wrangler.jsonc")
 
-echo "[deploy-dispatch] Ensuring Cloudflare Access path-scoped Bypass app for token-gated endpoints..."
+echo "[deploy-dispatch] Ensuring per-Works Cloudflare Access path-scoped Bypass app for ${HOSTNAME}..."
 CF_API_TOKEN_ENV="${CLEAN_CF_API_TOKEN}" node - "${ACCOUNT_ID}" "${HOSTNAME}" << 'NODE_EOF' || true
 const [accountId, hostname] = process.argv.slice(2);
 const token = String(process.env.CF_API_TOKEN_ENV || '').trim();
 if (!accountId || !hostname || !token) process.exit(0);
 
-const appName = 'CC Dispatch Works — Token-Gated Public Endpoints';
+const hostLower = hostname.toLowerCase();
+const appName = `CC Dispatch Works (${hostname}) — Token-Gated Public Endpoints`;
 const domains = [
   `${hostname}/mcp/project`,
   `${hostname}/mcp/standup`,
@@ -308,19 +361,64 @@ async function cfReq(method, path, body) {
   return { ok: res.ok && data.success !== false, status: res.status, data };
 }
 
+function collectAppDomains(app) {
+  const set = new Set();
+  if (app?.domain) set.add(String(app.domain).trim().toLowerCase());
+  for (const d of (Array.isArray(app?.self_hosted_domains) ? app.self_hosted_domains : [])) {
+    if (d) set.add(String(d).trim().toLowerCase());
+  }
+  for (const dest of (Array.isArray(app?.destinations) ? app.destinations : [])) {
+    if (dest?.uri) set.add(String(dest.uri).trim().toLowerCase());
+  }
+  return [...set];
+}
+
+function hostOfEntry(entry) {
+  return String(entry || '').toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
+}
+
 (async () => {
-  const listed = await cfReq('GET', `/accounts/${accountId}/access/apps`);
-  if (!listed.ok) {
-    if (listed.status === 401 || listed.status === 403) {
-      console.log('[deploy-dispatch] Note: SCL_CF_API_TOKEN does not include Access Apps write scope — ensure the path-scoped Bypass app exists via Cloudflare MCP (see cc-dispatch-works-setup Step 3.4).');
-    } else {
-      console.log(`[deploy-dispatch] Note: Could not inspect Cloudflare Access apps (HTTP ${listed.status}).`);
+  const apps = [];
+  for (let page = 1; page <= 20; page++) {
+    const listed = await cfReq('GET', `/accounts/${accountId}/access/apps?per_page=100&page=${page}`);
+    if (!listed.ok) {
+      if (listed.status === 401 || listed.status === 403) {
+        console.log('[deploy-dispatch] Note: SCL_CF_API_TOKEN does not include Access Apps write scope — ensure the path-scoped Bypass app exists via Cloudflare MCP (see cc-dispatch-works-setup Step 3.4).');
+      } else {
+        console.log(`[deploy-dispatch] Note: Could not inspect Cloudflare Access apps (HTTP ${listed.status}).`);
+      }
+      process.exit(0);
     }
+    const chunk = Array.isArray(listed.data?.result) ? listed.data.result : [];
+    apps.push(...chunk);
+    const totalPages = Number(listed.data?.result_info?.total_pages || 1);
+    if (page >= totalPages || chunk.length === 0) break;
+  }
+
+  // Match strictly by hostname-scoped Bypass paths (or exact per-hostname appName) — NEVER by legacy global appName alone!
+  const matching = apps.filter((a) => {
+    if (!a || a.type !== 'self_hosted') return false;
+    const entries = collectAppDomains(a);
+    const hasOurBypassPath = entries.some((e) => e.startsWith(`${hostLower}/`));
+    return hasOurBypassPath || a.name === appName;
+  });
+
+  if (matching.length > 1) {
+    const summary = matching.map((a) => `"${a.name}" (${a.id})`).join(', ');
+    console.error(`[deploy-dispatch] ERROR (fail-closed): Found ${matching.length} Cloudflare Access Bypass apps matching ${hostname}: ${summary}. Deduplicate them before re-running.`);
     process.exit(0);
   }
 
-  const apps = Array.isArray(listed.data?.result) ? listed.data.result : [];
-  const existing = apps.find((a) => a && (a.name === appName || a.domain === domains[0]));
+  const existing = matching[0] || null;
+  if (existing) {
+    const entries = collectAppDomains(existing);
+    const foreignHosts = [...new Set(entries.map(hostOfEntry).filter((h) => h && h !== hostLower))];
+    if (foreignHosts.length > 0) {
+      console.error(`[deploy-dispatch] ERROR (fail-closed): Access app "${existing.name}" (${existing.id}) also owns other Works host(s): ${foreignHosts.join(', ')}. Refusing to overwrite it!`);
+      process.exit(0);
+    }
+  }
+
   const appBody = {
     name: appName,
     type: 'self_hosted',
@@ -361,7 +459,7 @@ async function cfReq(method, path, body) {
       process.exit(0);
     }
   }
-  console.log(`[deploy-dispatch] Verified Cloudflare Access Bypass app (${app.id}) for ${domains.length} token-gated paths.`);
+  console.log(`[deploy-dispatch] Verified Cloudflare Access Bypass app "${app.name}" (${app.id}) for ${domains.length} token-gated paths.`);
 })().catch(() => {});
 NODE_EOF
 
