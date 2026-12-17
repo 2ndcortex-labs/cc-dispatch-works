@@ -59,7 +59,7 @@ Once the GCP Project ID is ready:
    - `/mcp/project` (plus legacy `/mcp/standup`), `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates`, `/api/guidebook-templates/*`, and `/api/llm/*`.
 4. Confirm the live Dashboard opens at `https://<subdomain>.<SCL_CF_DOMAIN>`, then present this clear **Next Steps** block (labeled **Next Steps**, never "Optional" — and explicitly explaining this happens in the **Gemini app**, not Antigravity, because Gemini Live provides hands-free voice conversation):
    > **Next Steps: Connect the Gemini App (Not Antigravity)**
-   > *Set this up at `gemini.google.com` (it syncs automatically to your phone) — we use the Gemini app here for its built-in **Gemini Live** voice conversation mode.*
+   > *Set this up at `gemini.google.com` (it syncs automatically to your phone) — **ChatGPT and Claude may also work, but the Gemini app is preferred** for its built-in **Gemini Live** hands-free voice conversation mode.*
    > 1. **First time ever in your Gemini account *(skip if already done for another Works)*:**
    >    - Open https://gemini.google.com/customize/connectors → **`+ Custom`** → paste `https://commissioner.cc-dispatch.app/mcp` (**No authentication**).
    >    - Add the **`Works Project Commissioner`** Skill (`/works-project-commissioner`) from https://github.com/2ndcortex-labs/commissioner.

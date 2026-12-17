@@ -154,7 +154,7 @@ Once the user confirms the setup script completed:
      - Policy: `name: "Bypass (App-Enforced Token Auth)"`, `decision: "bypass"`, `precedence: 1`, `include: [{ everyone: {} }]`
    - Give the Operator a clean **Next Steps** handoff (label it **Next Steps**, never "Optional" — and make clear this is done in the **Gemini app**, not Antigravity, for Gemini Live's voice conversation experience):
      > **Next Steps: Connect the Gemini App (Not Antigravity)**
-     > *Set this up at `gemini.google.com` (it syncs automatically to your phone) — we use the Gemini app here for its built-in **Gemini Live** voice conversation mode.*
+     > *Set this up at `gemini.google.com` (it syncs automatically to your phone) — **ChatGPT and Claude may also work, but the Gemini app is preferred** for its built-in **Gemini Live** hands-free voice conversation mode.*
      > 1. **First time ever in your Gemini account *(skip if already done for another Works)*:**
      >    - Open https://gemini.google.com/customize/connectors → **`+ Custom`** → paste `https://commissioner.cc-dispatch.app/mcp` (**No authentication**).
      >    - Add the **`Works Project Commissioner`** Skill (`/works-project-commissioner`) from https://github.com/2ndcortex-labs/commissioner.
