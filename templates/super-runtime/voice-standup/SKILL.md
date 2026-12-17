@@ -126,14 +126,14 @@ Whenever the Operator does not yet have their **GitHub organization/repos** and/
      - Guidebook templates repo: `<gh-org>/cc-dispatch-guidebooks` — initialized with `README.md`, ready to receive the root `<slug>.md` guidebooks drafted in Stage 3.
      - Target repo(s) from `geometry.md` / `BRIEF.md`: exact `<target-org>/<repo>` names for each workstream (initialized on `main`).
    - **Step 3 — Create Scoped Fine-Grained PATs (Browser-Only, Never Pasted in Chat):**
-     - `SCL_SUPER_DOCS_RO_TOKEN` (Contents: Read on docs repo)
-     - `SCL_SUPER_DOCS_RW_TOKEN` (Contents: Read & Write on docs repo)
+     - `SCL_SUPER_DOCS_RO_TOKEN` (Contents: Read on `cc-dispatch-super-docs` + `cc-dispatch-guidebooks`)
+     - `SCL_SUPER_DOCS_RW_TOKEN` (Contents: Read & Write on `cc-dispatch-super-docs` + `cc-dispatch-guidebooks`)
      - `SCL_GITHUB_ADMIN_TOKEN` (Administration + Contents: Read & Write on `<gh-org>` for automatic private `nexus-*` repo creation & guidebook discovery)
      - Per-project Target (R/W) and Reference (RO) repo FGTs (entered later via Dispatch's encrypted FGT Vault).
    - **Step 4 — Verification Checklist:** Confirm org exists, repos exist, and tokens are ready for `SETUP_SECRETS_GSM.md`.
 
 2. **`SETUP_SECRETS_GSM.md` (Pre-Filled Desktop Walkthrough — GCP Project, Billing & Isolated GSM Vault):**
-   - **Pre-filled Header:** Works Slug (`<works>`), Derived GCP Project ID (`<works>-cc-dispatch`), Ops GitHub Org (`<gh-org>`), Docs Repo (`<gh-org>/super-docs...`), Cloudflare Domain (`<domain or TBD>`).
+   - **Pre-filled Header:** Works Slug (`<works>`), Derived GCP Project ID (`<works>-cc-dispatch`), Ops GitHub Org (`<gh-org>`), Docs Repo (`<gh-org>/cc-dispatch-super-docs`), Guidebooks Repo (`<gh-org>/cc-dispatch-guidebooks`), Cloudflare Domain (`<domain or TBD>`).
    - **Step 1 — Dedicated GCP Project & Billing:** Create GCP Project `<works>-cc-dispatch` in Google Cloud Console, link a billing account (required by Secret Manager), and enable the **Secret Manager API** (`secretmanager.googleapis.com`).
    - **Step 2 — Isolated Local `gcloud` Profile:** Authenticate `gcloud` and bind a dedicated named configuration for `<works>` so credentials never bleed across Works.
    - **Step 3 — Populate Secret Manager Stores (Key Names Pre-Filled, Values Entered Locally):**
