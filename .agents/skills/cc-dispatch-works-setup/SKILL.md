@@ -152,11 +152,16 @@ Once the user confirms the setup script completed:
        - `cc-dispatch-works.<SCL_CF_DOMAIN>/api/guidebook-templates`
        - `cc-dispatch-works.<SCL_CF_DOMAIN>/api/guidebook-templates/*`
      - Policy: `name: "Bypass (App-Enforced Token Auth)"`, `decision: "bypass"`, `precedence: 1`, `include: [{ everyone: {} }]`
-   - Give the Operator their Works Project Commissioner details so they can commission & review Projects by voice from phone or desktop:
-     - **Dashboard Launch Point:** `https://cc-dispatch-works.<SCL_CF_DOMAIN>` (**`🏛️ + Commissioner`** or **`🏛️ Commissioner`** on a Project card — mints a 1-year project-scoped `su_...` prompt)
-     - **Once Per Gemini / Claude / ChatGPT Account *(NOT per Works)*:** `Works Project Commissioner Specs MCP` → `https://commissioner.cc-dispatch.app/mcp` (`No authentication`) + `/works-project-commissioner` Skill (see https://github.com/2ndcortex-labs/commissioner)
-     - **Once Per Deployed Works (Gemini: `https://gemini.google.com/customize/connectors` → `+ Custom`, Claude, or ChatGPT — `No authentication`):** `Works Project MCP` → `https://cc-dispatch-works.<SCL_CF_DOMAIN>/mcp/project`
-     - **Commissioner Setup README:** https://github.com/2ndcortex-labs/commissioner
+   - Give the Operator a clean **Next Steps** handoff (label it **Next Steps**, never "Optional" — and make clear this is done in the **Gemini app**, not Antigravity, for Gemini Live's voice conversation experience):
+     > **Next Steps: Connect the Gemini App (Not Antigravity)**
+     > *Set this up at `gemini.google.com` (it syncs automatically to your phone) — we use the Gemini app here for its built-in **Gemini Live** voice conversation mode.*
+     > 1. **First time ever in your Gemini account *(skip if already done for another Works)*:**
+     >    - Open https://gemini.google.com/customize/connectors → **`+ Custom`** → paste `https://commissioner.cc-dispatch.app/mcp` (**No authentication**).
+     >    - Add the **`Works Project Commissioner`** Skill (`/works-project-commissioner`) from https://github.com/2ndcortex-labs/commissioner.
+     > 2. **Once for this Works (`<works>`):**
+     >    - Open https://gemini.google.com/customize/connectors → **`+ Custom`** → paste `https://<hostname>/mcp/project` (**No authentication**).
+     > 3. **Commission your first Project:**
+     >    - Open `https://<hostname>`, click **`🏛️ + Commissioner`**, copy the kickoff prompt, paste it into a new Gemini chat, and tap **Gemini Live** to talk hands-free.
    - **Post-Deploy Verification (Honest Scope — Check Each Layer Separately):**
      - Check the `deploy-dispatch.sh` **Deployment Summary** (`Worker & D1`, `Access Gate`, and `Access Bypass` are reported separately — never treat Worker deploy success as proof that Access succeeded).
      - **Service Token check:** Verify GSM → Dashboard root returns `HTTP 200` using `CF-Access-Client-Id` + `CF-Access-Client-Secret` (proves the Service Token in GSM authenticates against the primary Access app; true **Worker → Crew** outbound auth is verified once the first Crew exists).

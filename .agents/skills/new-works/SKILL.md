@@ -57,9 +57,16 @@ Once the GCP Project ID is ready:
      ```
 3. Confirm the Cloudflare Access path-scoped Bypass app includes:
    - `/mcp/project` (plus legacy `/mcp/standup`), `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates`, `/api/guidebook-templates/*`, and `/api/llm/*`.
-4. Confirm the live Dashboard opens at `https://<subdomain>.<SCL_CF_DOMAIN>`, and share the two-tier Commissioner MCP setup:
-   - **Once per Gemini / Claude / ChatGPT account *(NOT per Works)*:** `Works Project Commissioner Specs MCP` → `https://commissioner.cc-dispatch.app/mcp` (`No authentication`) + the `/works-project-commissioner` Skill (see `https://github.com/2ndcortex-labs/commissioner`).
-   - **Once per deployed Works:** `Works Project MCP (<works>)` → `https://<subdomain>.<SCL_CF_DOMAIN>/mcp/project` (`No authentication`; calls require a 1-year project-scoped `su_...` session prompt minted from **`🏛️ + Commissioner`** on the Dashboard).
+4. Confirm the live Dashboard opens at `https://<subdomain>.<SCL_CF_DOMAIN>`, then present this clear **Next Steps** block (labeled **Next Steps**, never "Optional" — and explicitly explaining this happens in the **Gemini app**, not Antigravity, because Gemini Live provides hands-free voice conversation):
+   > **Next Steps: Connect the Gemini App (Not Antigravity)**
+   > *Set this up at `gemini.google.com` (it syncs automatically to your phone) — we use the Gemini app here for its built-in **Gemini Live** voice conversation mode.*
+   > 1. **First time ever in your Gemini account *(skip if already done for another Works)*:**
+   >    - Open https://gemini.google.com/customize/connectors → **`+ Custom`** → paste `https://commissioner.cc-dispatch.app/mcp` (**No authentication**).
+   >    - Add the **`Works Project Commissioner`** Skill (`/works-project-commissioner`) from https://github.com/2ndcortex-labs/commissioner.
+   > 2. **Once for this Works (`<works>`):**
+   >    - Open https://gemini.google.com/customize/connectors → **`+ Custom`** → paste `https://<subdomain>.<SCL_CF_DOMAIN>/mcp/project` (**No authentication**).
+   > 3. **Commission your first Project:**
+   >    - Open `https://<subdomain>.<SCL_CF_DOMAIN>`, click **`🏛️ + Commissioner`**, copy the kickoff prompt, paste it into a new Gemini chat, and tap **Gemini Live** to talk hands-free.
 5. Then offer to:
    - Configure Project-wide API Provider Keys (`🔑 API Keys`) and Target GitHub Org (`+ Target → ⚙️ Change Target Org`), or
    - Provision the first Road Project & Crew (`/cc-dispatch-bootstrap`).
