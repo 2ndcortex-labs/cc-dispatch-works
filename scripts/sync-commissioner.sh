@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Mirror the public, brand-free Commissioner Constitution & Voice Stand-Up Skill
-# from cc-dispatch-works into the public companion repo (2ndcortex-labs/cc-dispatch-commissioner)
+# from cc-dispatch-works into the public companion repo (2ndcortex-labs/cc-dispatch-commissioners)
 # so any LLM client (Gemini, Claude, ChatGPT, or local) can bootstrap from a single public URL.
 #
 # Usage:
 #   ./scripts/sync-commissioner.sh [--target <owner/repo|url>] [--create-public] [--dry-run]
 set -euo pipefail
 
-TARGET_REPO="${COMMISSIONER_TARGET_REPO:-2ndcortex-labs/cc-dispatch-commissioner}"
+TARGET_REPO="${COMMISSIONER_TARGET_REPO:-2ndcortex-labs/cc-dispatch-commissioners}"
 CREATE_PUBLIC=0
 DRY_RUN=0
 
