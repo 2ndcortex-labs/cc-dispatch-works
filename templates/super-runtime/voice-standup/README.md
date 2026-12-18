@@ -1,36 +1,39 @@
 # Works Project Commissioner (Voice & Text)
 
-Phone-first voice (or typed) **Works Project Commissioner** for brainstorming, commissioning new Projects end-to-end, authoring reusable guidebooks, and running ongoing Project reviews — works standalone (portable Markdown bundle) or connected live to any CC Dispatch Works.
+Phone-first voice (or typed) **Works Project Commissioner** designed for **initiating new Projects** and **working on them on an ongoing basis** (scoping, refining docs and reusable guidebooks, checking progress, and queuing work) — especially hands-free via **Gemini Live** (ChatGPT and Claude may also work, but the Gemini app is preferred). You can set this up right away or let it wait and create projects directly from your Works Dashboard first.
 
-Uses a **true single source of truth**: the public **`Works Project Commissioner Specs MCP`** (`https://commissioners.cc-dispatch.app/mcp`) streams `SKILL.md`, `constitution.md`, and `GUIDEBOOK_SKILL.md` live from `2ndcortex-labs/cc-dispatch-commissioners` so your Skill never goes stale.
+Uses a **true single source of truth**: the public **`Works Project Commissioner Specs`** interactive connection (Cloud MCP at `https://commissioners.cc-dispatch.app/mcp`) streams `SKILL.md`, `constitution.md`, and `GUIDEBOOK_SKILL.md` live from `2ndcortex-labs/cc-dispatch-commissioners` so your Skill never goes stale.
 
 ## Pre-Commissioner Setup (Two Distinct Scopes)
 
-### 1. Once Per Gemini / Claude / ChatGPT Account *(NOT per Works, NOT per Project)*
-Do this **once** for your AI account — it works across all brainstorms, all Projects, and all Works you ever create:
+### 1. Once Per Gemini Account *(NOT per Works, NOT per Project)*
+Do this **once** for your Gemini account — it syncs automatically to your phone and works across all brainstorms, all Projects, and all Works you ever create:
 
-1. **Connect `Works Project Commissioner Specs MCP`** (`StreamableHTTP`, **No authentication**):
-   - **Gemini:** Open https://gemini.google.com/customize/connectors → **`+ Custom`** → paste **`https://commissioners.cc-dispatch.app/mcp`** → **No authentication** → Save. *(Works on both desktop and mobile app once added.)*
-   - **Claude / ChatGPT:** Add the same `StreamableHTTP` MCP URL (`No authentication`).
-2. **Add the `Works Project Commissioner` Skill (`/works-project-commissioner`):**
-   - Copy the scanner-safe Skill title, description, and instructions from https://github.com/2ndcortex-labs/cc-dispatch-commissioners#2-create-the-works-project-commissioner-skill-scanner-safe-zero-urls (or paste the prompt from `SKILL.md` directly).
+1. **Add the Commissioner Specs connection:**
+   - In **Customize → Connectors** (https://gemini.google.com/customize/connectors), choose **`+ Custom` → Cloud MCP** *(not Local MCP)*.
+   - Enter `https://commissioners.cc-dispatch.app/mcp` and choose **Next**.
+   - Review the permissions, acknowledge the risks and **Connect**; then **Connect** again to save the prefilled app. No authentication is needed. Find it at the bottom of Connectors under **Custom apps**.
+2. **Add the Works Project Commissioner Skill:**
+   - In **Customize → Skills** (https://gemini.google.com/customize/skills), choose **Create → Create manually**.
+   - Set **Name** to `works-project-commissioner` (exact slug only — no extra words or slashes).
+   - Copy the **Description** and **Instructions** from https://github.com/2ndcortex-labs/cc-dispatch-commissioners#step-2-add-the-works-project-commissioner-skill-once-per-gemini-account, then choose **Create**.
 
-### 2. Optional — Once Per Deployed Works *(For Live Read/Write & Ongoing Reviews)*
-Each deployed Works exposes its own StreamableHTTP **Works Project MCP** at:
+### 2. Once Per Deployed Works *(For Live Read/Write & Ongoing Reviews)*
+Each deployed Works exposes its own interactive connection at:
 
-`https://<works-host>/mcp/project` *(e.g. `https://cc-dispatch-works.<your-domain>/mcp/project`; legacy alias `/mcp/standup`)*
+`https://<works-host>/mcp/project` *(e.g. `https://cc-dispatch-works.<your-domain>/mcp/project`)*
 
-- **Cloudflare Access (Works Admin, once per Works):** `deploy-dispatch.sh` adds a path-scoped **Bypass** rule on `/mcp/project` (and `/mcp/standup` + `/api/standup/ingest/*`). No data is exposed — every call requires a scoped 128-bit `su_...` session token minted for a single Project in D1 (1-year TTL, revocable in 1 click).
-- **Gemini / Claude / ChatGPT:** Add `https://<works-host>/mcp/project` (`StreamableHTTP`, **No authentication**). It auto-identifies itself as **`Works Project MCP (<works>)`**.
+- **In Gemini:** Go to **Customize → Connectors** → **`+ Custom` → Cloud MCP** *(not Local MCP)*, enter `https://<works-host>/mcp/project`, choose **Next** → **Connect** → **Connect** again (no authentication needed). It auto-identifies itself as **`Works Project MCP (<works>)`**.
+- **How security & project tokens work:** The connector has no login screen so Gemini can reach it cleanly — instead, every action requires a dedicated 1-year project session token (`su_...`, revocable in 1 click from **`🔗 Active Links`**). You never type it manually: clicking **`🏛️ + Commissioner`** or **`🏛️ Commissioner`** on your Dashboard generates a ready-to-paste kickoff prompt containing `/works-project-commissioner` and that project's token.
 
 ## Use (Launch from CC Dispatch Works or Standalone)
 
-1. **Standalone Brainstorm:** Start a chat, invoke `/works-project-commissioner`, and talk hands-free (zero Works setup required).
-2. **Connected to a Works:** Open your Works Dashboard and click **`🏛️ + Commissioner`** (top bar, new Project) or **`🏛️ Commissioner`** (on an existing Project card) to mint a long-lived (1-year, revocable anytime) `su_...` session prompt.
-3. Click **🎙️ Copy & Open Gemini** (or grab an existing prompt anytime from **`🔗 Active Links`**), paste into chat, and tap **Gemini Live** to talk hands-free.
+1. **Connected to a Works:** Open your Works Dashboard and click **`🏛️ + Commissioner`** (top bar, new Project) or **`🏛️ Commissioner`** (on an existing Project card) to copy the kickoff prompt (which starts with `/works-project-commissioner` and includes the 1-year project token).
+2. Paste it into a **new Gemini chat**, send it, and tap **Gemini Live** to talk hands-free.
+3. **Standalone Brainstorm (no Works needed):** Open a new Gemini chat, type `/works-project-commissioner`, and talk hands-free.
 4. **Save & revise anytime:**
-   - **With `/mcp/project` connected:** Ask to *"post the docs"* (or *"update the charter and repost"*). `post_standup_docs` commits straight to `projects/<slug>/` with automatic `.r1.md`/`.r2.md` revisioning.
-   - **Without MCP (fallback):** End voice mode, send `generate bundle`, tap **Copy**, and paste into your Works `/import` page (or keep the portable Markdown).
+   - **Connected to a Works:** Ask to *"post the docs"* (or *"update the charter and repost"*). `post_standup_docs` commits straight to `projects/<slug>/` with automatic `.r1.md`/`.r2.md` revisioning.
+   - **Standalone (fallback):** End voice mode, send `generate bundle`, tap **Copy**, and paste into your Works `/import` page (or keep the portable Markdown).
 
 ## Instructions (Attach `standup-constitution.md` as Knowledge File)
 
