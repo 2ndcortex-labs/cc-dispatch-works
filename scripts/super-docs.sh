@@ -749,7 +749,7 @@ if (!fs.existsSync(projDir)) {
   process.exit(0);
 }
 
-const canonicalOrder = ['northstar.md', 'manifesto.md', 'geometry.md', 'DECISIONS.md'];
+const canonicalOrder = ['northstar.md', 'manifesto.md', 'geometry.md', 'DECISIONS.md', 'COMMISSIONER_NOTES.md'];
 const entries = fs.readdirSync(projDir, { withFileTypes: true });
 const topFiles = entries
   .filter((e) => e.isFile() && !e.name.startsWith('.'))
@@ -929,7 +929,7 @@ console.log('');
 let sectionIdx = 2;
 if (projectSlug) {
   const projDir = path.join(workDir, 'projects', projectSlug);
-  const projOrder = ['northstar.md', 'manifesto.md', 'geometry.md', 'DECISIONS.md'];
+  const projOrder = ['northstar.md', 'manifesto.md', 'geometry.md', 'DECISIONS.md', 'COMMISSIONER_NOTES.md'];
   const projFiles = fs.existsSync(projDir)
     ? fs.readdirSync(projDir, { withFileTypes: true })
         .filter((e) => e.isFile() && !e.name.startsWith('.'))

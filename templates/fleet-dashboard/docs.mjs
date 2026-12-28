@@ -23,6 +23,7 @@ const PRIORITY_DOCS = new Map([
   ['handoff.md', 0],
   ['charter.md', 1],
   ['@project/northstar.md', 2],
+  ['@project/commissioner_notes.md', 2],
   ['northstar.md', 2],
   ['@project/manifesto.md', 3],
   ['@project/geometry.md', 4],

@@ -4940,6 +4940,27 @@ assert.ok(mcpToolNames.includes('read_project_nexus'), 'MCP tools/list must incl
     }), envWithGh);
     const nexusBadJson = await rNexusBad.json();
     assert.equal(nexusBadJson.result?.isError, true, 'read_project_nexus must reject crew from another project');
+
+    // Test Commissioner quick notes via COMMISSIONER_NOTES.md (accepted by post_standup_docs)
+    const rNotesPost = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/project', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 45,
+        method: 'tools/call',
+        params: {
+          name: 'post_standup_docs',
+          arguments: {
+            standup_token: followUpSess.token,
+            files: [{ path: 'COMMISSIONER_NOTES.md', content: '# Commissioner Notes\n- 2026-12-28 — Hold auth deploy until client review.\n' }],
+          },
+        },
+      }),
+    }), env);
+    const notesPostJson = await rNotesPost.json();
+    assert.equal(notesPostJson.result?.isError, false, 'post_standup_docs must accept COMMISSIONER_NOTES.md');
+    assert.ok(notesPostJson.result?.structuredContent?.file_paths?.includes('projects/highway-one/COMMISSIONER_NOTES.md'));
   } finally {
     globalThis.fetch = origFetch;
   }

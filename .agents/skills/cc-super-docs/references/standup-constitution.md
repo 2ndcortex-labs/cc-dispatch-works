@@ -203,3 +203,31 @@ The stand-up process accepts **some or all** documents already drafted as a star
    - **Zero raw secret values** anywhere; no contradictions across documents.
 2. **All docs good-to-go:** Confirm in one short recap and offer to **save/post them immediately** with zero unnecessary interview turns.
 3. **Partial docs or specific gaps:** Lock in every valid document as-is and grill **only** the missing documents or specific flagged gaps, one question at a time.
+
+---
+
+## 7. Commissioner ↔ Super Communication Protocol
+
+Commissioners (phone/voice strategic sessions) and Superintendents (desktop execution sessions) never message each other directly. All coordination flows **asynchronously through `cc-dispatch-super-docs` and the Works Dashboard (D1)** with strict **single-writer file ownership** so shifts never collide:
+
+### Commissioner → Super (4 Channels)
+1. **Quick Notes & Nudges (`projects/<project>/COMMISSIONER_NOTES.md` via `post_standup_docs`):**
+   - **Single-writer rule:** Only the **Commissioner** writes to `COMMISSIONER_NOTES.md` (and never overwrites a Crew's `HANDOFF.md`, which is Super-owned).
+   - Use dated bullet entries (`- YYYY-MM-DD — [Note/Directive]`) for mid-flight heads-ups, temporary holds, priority nudges, or review context that don't require rewriting a full spec or filing a Crew Work Order.
+   - `post_standup_docs` automatically notifies active Supers via Progress Feed (`standup_docs_updated`) + Super Advice, and `super-docs.sh hydrate` prints `COMMISSIONER_NOTES.md` at shift start.
+2. **Constitutional & Spec Updates (`post_standup_docs`):**
+   - Updates `northstar.md`, `manifesto.md`, `geometry.md`, `DECISIONS.md`, or per-Crew `BRIEF.md` / `PLAYBOOK_local.md` / `charter.md` (archiving prior versions as `.r1.md`, `.r2.md`).
+   - **Charter Guard:** Revising a Crew's `charter.md` flags a Charter Guard warning to the Super — Supers never silently overwrite a running Crew's seeded charter without Operator confirmation.
+3. **Actionable Crew Work Orders (`create_project_work_order`):**
+   - Queues a prioritized (`P0`–`P3`) Work Order (`author: 'commissioner'`) for a specific Crew in this Project (optionally routing a Suggestion Box idea).
+4. **Works-Wide Guidebooks (`upsert_works_guidebook`):**
+   - Creates or updates reusable `<slug>.md` templates in `cc-dispatch-guidebooks` that Crews and Supers pull via `ROADWORK_CONFIG`.
+
+### Super → Commissioner (Return Path)
+- Supers report progress and outcomes back through:
+  - Per-Crew **`HANDOFF.md`** (Super-owned shift baton — never edited by the Commissioner),
+  - Local or project-wide **`DECISIONS.md`**,
+  - D1 **Progress Feed**, **Work Order statuses**, and **Open External Waits**, plus
+  - Crew **`nexus-*`** repos (read-only to the Commissioner via `read_project_nexus`).
+- The Commissioner reads all of these automatically via `get_project_standup_context` at the start of any follow-up review.
+- **Idle-Super Reality:** Because Supers live in interactive desktop chat sessions, a Commissioner update does not auto-wake a sleeping Super — after a voice session, the Operator simply opens the Super chat and says *"check Commissioner updates"* (or starts the next shift, which hydrates automatically).

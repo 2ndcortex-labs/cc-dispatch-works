@@ -486,7 +486,7 @@ async function buildProjectStandupContext(env, rawToken, { includeDocContents = 
   const docs = {};
   if (includeDocContents) {
     const cap = (s, max = 4500) => (s && s.length > max ? s.slice(0, max) + '\n... [truncated]' : (s || ''));
-    for (const name of ['northstar.md', 'manifesto.md', 'geometry.md', 'DECISIONS.md']) {
+    for (const name of ['northstar.md', 'manifesto.md', 'geometry.md', 'DECISIONS.md', 'COMMISSIONER_NOTES.md']) {
       try {
         const res = await getProjectDocContent(env, projectSlug, name);
         if (res?.content) docs[`projects/${projectSlug}/${name}`] = cap(res.content);
@@ -683,7 +683,7 @@ const STANDUP_MCP_TOOL_DEF = {
       },
       files: {
         type: 'array',
-        description: 'List of Markdown files to create or update (shorthand paths like "northstar.md", "manifesto.md", "geometry.md", or "crews/<crew>/charter.md" are automatically scoped to the bound project).',
+        description: 'List of Markdown files to create or update (shorthand paths like "northstar.md", "manifesto.md", "geometry.md", "DECISIONS.md", "COMMISSIONER_NOTES.md", or "crews/<crew>/charter.md" are automatically scoped to the bound project).',
         items: {
           type: 'object',
           properties: {
@@ -2903,7 +2903,7 @@ function renderStandupImportHtml(env) {
 
       const warnings = [];
       for (const f of files) {
-        const okPath = /^(projects\\/[a-z0-9][a-z0-9-]{0,62}\\/(northstar|manifesto|geometry)\\.md|projects\\/[a-z0-9][a-z0-9-]{0,62}\\/crews\\/[a-z0-9][a-z0-9-]{0,62}\\/(charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\\.md|projects\\/[a-z0-9][a-z0-9-]{0,62}\\/crews\\/[a-z0-9][a-z0-9-]{0,62}\\/notes\\/[a-z0-9][a-z0-9._-]{0,62}\\.md|crews\\/[a-z0-9][a-z0-9-]{0,62}\\/(northstar|manifesto|charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\\.md|crews\\/[a-z0-9][a-z0-9-]{0,62}\\/notes\\/[a-z0-9][a-z0-9._-]{0,62}\\.md)$/.test(f.path);
+        const okPath = /^(projects\\/[a-z0-9][a-z0-9-]{0,62}\\/(northstar|manifesto|geometry|DECISIONS|COMMISSIONER_NOTES)\\.md|projects\\/[a-z0-9][a-z0-9-]{0,62}\\/crews\\/[a-z0-9][a-z0-9-]{0,62}\\/(charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\\.md|projects\\/[a-z0-9][a-z0-9-]{0,62}\\/crews\\/[a-z0-9][a-z0-9-]{0,62}\\/notes\\/[a-z0-9][a-z0-9._-]{0,62}\\.md|crews\\/[a-z0-9][a-z0-9-]{0,62}\\/(northstar|manifesto|charter|BRIEF|PLAYBOOK_local|HANDOFF|DECISIONS)\\.md|crews\\/[a-z0-9][a-z0-9-]{0,62}\\/notes\\/[a-z0-9][a-z0-9._-]{0,62}\\.md)$/.test(f.path);
         const span = document.createElement('span');
         span.className = 'chip' + (okPath ? '' : ' bad');
         span.textContent = (okPath ? '✓ ' : '✗ ') + f.path + ' (' + Math.max(1, Math.round(f.content.length / 102.4) / 10) + ' KB)';
