@@ -1833,7 +1833,7 @@ SUPER_TEST_DIR="$(mktemp -d)"
 trap 'rm -rf "${SUPER_TEST_DIR}"' EXIT
 git init --bare -b main "${SUPER_TEST_DIR}/remote.git" >/dev/null 2>&1
 git clone "${SUPER_TEST_DIR}/remote.git" "${SUPER_TEST_DIR}/seed" >/dev/null 2>&1
-cp -R templates/super-docs-skeleton/. "${SUPER_TEST_DIR}/seed/"
+cp -R templates/cc-dispatch-super-docs-skeleton/. "${SUPER_TEST_DIR}/seed/"
 mkdir -p "${SUPER_TEST_DIR}/seed/crews"
 touch "${SUPER_TEST_DIR}/seed/crews/.gitkeep"
 git -C "${SUPER_TEST_DIR}/seed" config user.name "Test"
@@ -4998,7 +4998,7 @@ const worker = workerMod.default;
 // 1. Skill files, skeleton, sync-cc-super, and Super awareness checks
 assert.ok(fs.existsSync('./.agents/skills/cc-super-guidebook/SKILL.md'));
 assert.ok(fs.existsSync('./.agents/skills/cc-super-guidebook/references/guidebook-template-format.md'));
-assert.ok(fs.existsSync('./templates/super-docs-skeleton/guidebooks/README.md'));
+assert.ok(fs.existsSync('./templates/cc-dispatch-super-docs-skeleton/guidebooks/README.md'));
 assert.ok(fs.readFileSync('./scripts/sync-cc-super.sh', 'utf8').includes('cc-super-guidebook'));
 assert.ok(fs.readFileSync('./.agents/skills/cc-super-docs/SKILL.md', 'utf8').includes('cc-super-guidebook'));
 assert.ok(fs.readFileSync('./.agents/skills/cc-super-drive/references/roadwork-engagement.md', 'utf8').includes('/api/guidebook-templates'));
@@ -7851,7 +7851,7 @@ const gbFound = await discoverWorksGuidebookTemplatesRepo(
 );
 assert.equal(gbFound, 'https://github.com/acme-org/cc-dispatch-guidebooks');
 const initReposSh = fs.readFileSync('./scripts/init-works-repos.sh', 'utf8');
-assert.ok(initReposSh.includes('templates/super-docs-skeleton') && initReposSh.includes('cc-dispatch-super-docs') && initReposSh.includes('cc-dispatch-guidebooks'), 'init-works-repos.sh must seed cc-dispatch-super-docs from local templates/super-docs-skeleton and create cc-dispatch-guidebooks');
+assert.ok(initReposSh.includes('templates/cc-dispatch-super-docs-skeleton') && initReposSh.includes('cc-dispatch-super-docs') && initReposSh.includes('cc-dispatch-guidebooks'), 'init-works-repos.sh must seed cc-dispatch-super-docs from local templates/cc-dispatch-super-docs-skeleton and create cc-dispatch-guidebooks');
 NODE_EOF
 echo "Shared CF Access Bypass isolation, fail-closed GSM single-key update, & Service Token format tests passed!"
 

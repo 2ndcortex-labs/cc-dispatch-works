@@ -418,8 +418,8 @@ NODE_EOF
 
 resolve_template_dir() {
   local tpl="${WORK_DIR}/shared/templates"
-  if [ ! -d "${tpl}" ] && [ -d "${REPO_ROOT}/templates/super-docs-skeleton/shared/templates" ]; then
-    tpl="${REPO_ROOT}/templates/super-docs-skeleton/shared/templates"
+  if [ ! -d "${tpl}" ] && [ -d "${REPO_ROOT}/templates/cc-dispatch-super-docs-skeleton/shared/templates" ]; then
+    tpl="${REPO_ROOT}/templates/cc-dispatch-super-docs-skeleton/shared/templates"
   fi
   printf '%s' "${tpl}"
 }
@@ -435,8 +435,8 @@ scaffold_project_files() {
     if [ ! -f "${proj_dir}/${fname}" ]; then
       if [ -f "${tpl_dir}/${fname}" ]; then
         sed -e "s/<project>/${proj}/g" -e "s/<slug>/${proj}/g" "${tpl_dir}/${fname}" > "${proj_dir}/${fname}"
-      elif [ -f "${REPO_ROOT}/templates/super-docs-skeleton/shared/templates/${fname}" ]; then
-        sed -e "s/<project>/${proj}/g" -e "s/<slug>/${proj}/g" "${REPO_ROOT}/templates/super-docs-skeleton/shared/templates/${fname}" > "${proj_dir}/${fname}"
+      elif [ -f "${REPO_ROOT}/templates/cc-dispatch-super-docs-skeleton/shared/templates/${fname}" ]; then
+        sed -e "s/<project>/${proj}/g" -e "s/<slug>/${proj}/g" "${REPO_ROOT}/templates/cc-dispatch-super-docs-skeleton/shared/templates/${fname}" > "${proj_dir}/${fname}"
       fi
     fi
   done
@@ -675,8 +675,8 @@ NODE_EOF
       exit 1
     fi
     validate_guidebook_file "${GB_FILE}" "${GUIDEBOOK_ARG}"
-    if [ ! -f "${WORK_DIR}/guidebooks/README.md" ] && [ -f "${REPO_ROOT}/templates/super-docs-skeleton/guidebooks/README.md" ]; then
-      cp "${REPO_ROOT}/templates/super-docs-skeleton/guidebooks/README.md" "${WORK_DIR}/guidebooks/README.md"
+    if [ ! -f "${WORK_DIR}/guidebooks/README.md" ] && [ -f "${REPO_ROOT}/templates/cc-dispatch-super-docs-skeleton/guidebooks/README.md" ]; then
+      cp "${REPO_ROOT}/templates/cc-dispatch-super-docs-skeleton/guidebooks/README.md" "${WORK_DIR}/guidebooks/README.md"
       git -C "${WORK_DIR}" add -- "guidebooks/README.md" >/dev/null 2>&1 || true
     fi
     scan_docs_secrets "guidebooks"
@@ -1105,7 +1105,7 @@ NODE_EOF
     [ -f "${TARGET_DIR}/notes/.gitkeep" ] || touch "${TARGET_DIR}/notes/.gitkeep"
 
     TPL_DIR="$(resolve_template_dir)"
-    FALLBACK_TPL="${REPO_ROOT}/templates/super-docs-skeleton/shared/templates"
+    FALLBACK_TPL="${REPO_ROOT}/templates/cc-dispatch-super-docs-skeleton/shared/templates"
 
     if [ -n "${DETECTED_PROJ}" ]; then
       scaffold_project_files "${DETECTED_PROJ}"

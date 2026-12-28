@@ -93,7 +93,7 @@ echo "--- Existing Works profiles ---"
         - **Contents:** **Read and write**
       - Click **Generate token** and copy it.
 
-   *(No need to create GitHub repos manually or run `gh auth login` — `works-setup-gsm.sh` uses this token right after prompt `3` to automatically create and seed `<gh-org>/cc-dispatch-super-docs` from `templates/super-docs-skeleton/` and create `<gh-org>/cc-dispatch-guidebooks`.)*
+   *(No need to create GitHub repos manually or run `gh auth login` — `works-setup-gsm.sh` uses this token right after prompt `3` to automatically create and seed `<gh-org>/cc-dispatch-super-docs` from `templates/cc-dispatch-super-docs-skeleton/` and create `<gh-org>/cc-dispatch-guidebooks`.)*
 
    Then tell the operator clearly **how to run it** (do **not** mention `--advanced` or internal flags):
    - Open your computer's **Terminal** app (outside this chat), paste the 1-line command below, and press **Enter**.

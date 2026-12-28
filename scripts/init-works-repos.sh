@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Idempotently create and seed a Works' two core GitHub repos on <gh-org>:
-#   1. <gh-org>/cc-dispatch-super-docs  (seeded from templates/super-docs-skeleton/)
+#   1. <gh-org>/cc-dispatch-super-docs  (seeded from templates/cc-dispatch-super-docs-skeleton/)
 #   2. <gh-org>/cc-dispatch-guidebooks  (reusable Guidebook Templates store)
 #
 # Uses GITHUB_TOKEN / SCL_GITHUB_ADMIN_TOKEN via GitHub REST API directly when set
@@ -12,7 +12,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-SKELETON_DIR="${REPO_ROOT}/templates/super-docs-skeleton"
+SKELETON_DIR="${REPO_ROOT}/templates/cc-dispatch-super-docs-skeleton"
 
 GH_ORG=""
 WORKS=""
@@ -144,7 +144,7 @@ git_authed() {
   fi
 }
 
-# 1. Create & seed <gh-org>/cc-dispatch-super-docs from local templates/super-docs-skeleton/
+# 1. Create & seed <gh-org>/cc-dispatch-super-docs from local templates/cc-dispatch-super-docs-skeleton/
 DOCS_DESC="CC Dispatch Works Super-side documentation & playbooks${WORKS:+ (${WORKS})}"
 if [ "${USE_API}" = "1" ]; then
   if api_repo_exists "${DOCS_FULL}"; then
@@ -177,7 +177,7 @@ fi
 
 if [ "${CLONE_OK}" = "1" ]; then
   if [ ! -f "${DOCS_WORK}/shared/PLAYBOOK.md" ]; then
-    echo "[init-works-repos] Seeding '${DOCS_FULL}' from templates/super-docs-skeleton/..."
+    echo "[init-works-repos] Seeding '${DOCS_FULL}' from templates/cc-dispatch-super-docs-skeleton/..."
     (cd "${SKELETON_DIR}" && find . -mindepth 1 -maxdepth 4 -type d | while IFS= read -r d; do mkdir -p "${DOCS_WORK}/${d}"; done)
     (cd "${SKELETON_DIR}" && find . -mindepth 1 -type f | while IFS= read -r f; do
       if [ ! -f "${DOCS_WORK}/${f}" ] || [ "${f}" = "./README.md" ]; then
@@ -191,9 +191,9 @@ if [ "${CLONE_OK}" = "1" ]; then
       if ! git config user.email >/dev/null 2>&1; then git config user.email "cc-dispatch@users.noreply.github.com"; fi
       git add -A
       if ! git diff --cached --quiet; then
-        git commit -m "Seed ${SUPER_DOCS_NAME} from templates/super-docs-skeleton" >/dev/null
+        git commit -m "Seed ${SUPER_DOCS_NAME} from templates/cc-dispatch-super-docs-skeleton" >/dev/null
         git_authed push -u origin main >/dev/null
-        echo "[init-works-repos] [OK] Seeded '${DOCS_FULL}' with super-docs-skeleton (shared/PLAYBOOK.md, shared/templates/, guidebooks/)."
+        echo "[init-works-repos] [OK] Seeded '${DOCS_FULL}' with cc-dispatch-super-docs-skeleton (shared/PLAYBOOK.md, shared/templates/, guidebooks/)."
       else
         echo "[init-works-repos] [OK] '${DOCS_FULL}' already contains skeleton files."
       fi
