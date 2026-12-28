@@ -129,28 +129,30 @@ A **Works Project Commissioner** is a voice-first project partner designed for *
 
 ---
 
-## Setup Guide (Gemini App — Syncs Automatically to Your Phone)
+## Setup Guide (Gemini App & Codex App)
 
-There are **two interactive connections** (Gemini calls them *Cloud MCP connectors*), plus **one Skill**:
-1. **Commissioner Specs connection + Skill** *(once per Gemini account — not per Works, not per Project)*: gives Gemini the live Commissioner templates and checklists so your Skill never goes stale.
-2. **Your Works interactive connection** *(once per deployed Works)*: connects Gemini directly to your live Works so a Commissioner can read project progress, save updated docs straight to your repo, and queue Work Orders.
+There are **two interactive connections** — called **Connectors** on Gemini's **Customize** page (and **Connected apps** once connected), or **Custom MCP servers** in **Codex** — plus **one Skill**:
+1. **Commissioner Specs connection + Skill** *(one-time setup in your Gemini app and/or Codex app — set up once for all Works)*: gives your assistant the live Commissioner templates and checklists so your Skill never goes stale.
+2. **Your Works interactive connection** *(once per deployed Works)*: connects directly to your live Works so a Commissioner can read project progress, save updated docs straight to your repo, and queue Work Orders.
 
-### Step 1: Add the Commissioner Specs Connection *(Once Per Gemini Account)*
+### Step 1: Add the Commissioner Specs Connection *(One-Time Setup for All Works)*
 
-Do this **once** in your Gemini account (you never need to repeat it for additional Works or Projects):
+Do this **once** in your Gemini app and/or Codex app (you never need to repeat it for additional Works or Projects):
 
-1. Open **Gemini** at https://gemini.google.com and go to **Customize → Connectors** (https://gemini.google.com/customize/connectors).
-2. Choose **`+ Custom` → Cloud MCP** *(not Local MCP)*.
-3. Enter:
-   ```text
-   https://commissioners.cc-dispatch.app/mcp
-   ```
-4. Choose **Next**, review the permissions, acknowledge the risks and choose **Connect**, then choose **Connect** again to save the prefilled app.
-5. No authentication is needed. You'll find it at the bottom of **Connectors** under **Custom apps**.
+- **Gemini app:**
+  1. Open **Gemini** at https://gemini.google.com and go to **Customize → Connectors** (https://gemini.google.com/customize/connectors).
+  2. Choose **`+ Custom`** (Cloud, not Local).
+  3. Enter:
+     ```text
+     https://commissioners.cc-dispatch.app/mcp
+     ```
+  4. Choose **Next**, review the permissions, acknowledge the risks and choose **Connect**, then choose **Connect** again to save the prefilled app.
+  5. No authentication is needed. Once connected, you'll find it under **Connected apps**.
+- **Codex app:** Add a **Custom MCP server** pointing to `https://commissioners.cc-dispatch.app/mcp` (no authentication needed).
 
 *(This connection streams `SKILL.md`, `constitution.md`, and `GUIDEBOOK_SKILL.md` live from this repository via `get_commissioner_spec` so your Skill always stays current.)*
 
-### Step 2: Add the Works Project Commissioner Skill *(Once Per Gemini Account)*
+### Step 2: Add the Works Project Commissioner Skill *(One-Time Setup for All Works)*
 
 1. In Gemini, go to **Customize → Skills** (https://gemini.google.com/customize/skills) and choose **Create → Create manually**.
 2. Fill in the three fields below and choose **Create**:
@@ -187,15 +189,17 @@ Do this **once** in your Gemini account (you never need to repeat it for additio
 
 ### Step 3: Add Your Works Interactive Connection *(Once Per Deployed Works)*
 
-Once you have a live Works deployed (you can skip this step if you only want standalone brainstorming for now), connect Gemini to that Works so your Commissioner can read and update live projects:
+Once you have a live Works deployed (you can skip this step if you only want standalone brainstorming for now), connect your Gemini app and/or Codex app to that Works so your Commissioner can read and update live projects:
 
-1. In Gemini, go to **Customize → Connectors** → **`+ Custom` → Cloud MCP** *(not Local MCP)*.
-2. Enter your Works interactive connection URL:
-   ```text
-   https://<your-works-host>/mcp/project
-   ```
-   *(For example: `https://cc-dispatch-works.<your-domain>/mcp/project`.)*
-3. Choose **Next**, review and choose **Connect**, then choose **Connect** again to save. No authentication is needed here either.
+- **Gemini app:**
+  1. Go to **Customize → Connectors** → **`+ Custom`** (Cloud, not Local).
+  2. Enter your Works interactive connection URL:
+     ```text
+     https://<your-works-host>/mcp/project
+     ```
+     *(For example: `https://cc-dispatch-works.<your-domain>/mcp/project`.)*
+  3. Choose **Next**, review and choose **Connect**, then choose **Connect** again to save. No authentication is needed; once connected, it appears under **Connected apps**.
+- **Codex app:** Add a **Custom MCP server** pointing to `https://<your-works-host>/mcp/project` (no authentication needed).
 
 **How security & project tokens work:**
 - The connector itself has no login screen so Gemini can reach it cleanly — instead, **every action is locked to a single project using a dedicated 1-year session token** (`su_...`).

@@ -2,28 +2,28 @@
 
 Phone-first voice (or typed) **Works Project Commissioner** designed for **initiating new Projects** and **working on them on an ongoing basis** (scoping, refining docs and reusable guidebooks, checking progress, and queuing work) — especially hands-free via **Gemini Live** (ChatGPT and Claude may also work, but the Gemini app is preferred). You can set this up right away or let it wait and create projects directly from your Works Dashboard first.
 
-Uses a **true single source of truth**: the public **`Works Project Commissioner Specs`** interactive connection (Cloud MCP at `https://commissioners.cc-dispatch.app/mcp`) streams `SKILL.md`, `constitution.md`, and `GUIDEBOOK_SKILL.md` live from `2ndcortex-labs/cc-dispatch-commissioners` so your Skill never goes stale.
+Uses a **true single source of truth**: the public **`Works Project Commissioner Specs`** interactive connection (`https://commissioners.cc-dispatch.app/mcp`) streams `SKILL.md`, `constitution.md`, and `GUIDEBOOK_SKILL.md` live from `2ndcortex-labs/cc-dispatch-commissioners` so your Skill never goes stale.
 
 ## Pre-Commissioner Setup (Two Distinct Scopes)
 
-### 1. Once Per Gemini Account *(NOT per Works, NOT per Project)*
-Do this **once** for your Gemini account — it syncs automatically to your phone and works across all brainstorms, all Projects, and all Works you ever create:
+### 1. One-Time Setup in Your Gemini App and/or Codex App *(Set Up Once for All Works)*
+Do this **once** — it works across all brainstorms, all Projects, and all Works you ever create:
 
 1. **Add the Commissioner Specs connection:**
-   - In **Customize → Connectors** (https://gemini.google.com/customize/connectors), choose **`+ Custom` → Cloud MCP** *(not Local MCP)*.
-   - Enter `https://commissioners.cc-dispatch.app/mcp` and choose **Next**.
-   - Review the permissions, acknowledge the risks and **Connect**; then **Connect** again to save the prefilled app. No authentication is needed. Find it at the bottom of Connectors under **Custom apps**.
+   - **Gemini app:** In **Customize → Connectors** (https://gemini.google.com/customize/connectors), choose **`+ Custom`** (Cloud, not Local), enter `https://commissioners.cc-dispatch.app/mcp`, choose **Next** → review & **Connect** → **Connect** again (no authentication needed; once connected, it appears under **Connected apps**).
+   - **Codex app:** Add a **Custom MCP server** pointing to `https://commissioners.cc-dispatch.app/mcp` (no authentication needed).
 2. **Add the Works Project Commissioner Skill:**
    - In **Customize → Skills** (https://gemini.google.com/customize/skills), choose **Create → Create manually**.
    - Set **Name** to `works-project-commissioner` (exact slug only — no extra words or slashes).
-   - Copy the **Description** and **Instructions** from https://github.com/2ndcortex-labs/cc-dispatch-commissioners#step-2-add-the-works-project-commissioner-skill-once-per-gemini-account, then choose **Create**.
+   - Copy the **Description** and **Instructions** from https://github.com/2ndcortex-labs/cc-dispatch-commissioners#step-2-add-the-works-project-commissioner-skill-one-time-setup-for-all-works, then choose **Create**.
 
 ### 2. Once Per Deployed Works *(For Live Read/Write & Ongoing Reviews)*
 Each deployed Works exposes its own interactive connection at:
 
 `https://<works-host>/mcp/project` *(e.g. `https://cc-dispatch-works.<your-domain>/mcp/project`)*
 
-- **In Gemini:** Go to **Customize → Connectors** → **`+ Custom` → Cloud MCP** *(not Local MCP)*, enter `https://<works-host>/mcp/project`, choose **Next** → **Connect** → **Connect** again (no authentication needed). It auto-identifies itself as **`Works Project MCP (<works>)`**.
+- **Gemini app:** Go to **Customize → Connectors** → **`+ Custom`** (Cloud, not Local), enter `https://<works-host>/mcp/project`, choose **Next** → **Connect** → **Connect** again (no authentication needed; appears under **Connected apps**).
+- **Codex app:** Add a **Custom MCP server** pointing to `https://<works-host>/mcp/project` (no authentication needed).
 - **How security & project tokens work:** The connector has no login screen so Gemini can reach it cleanly — instead, every action requires a dedicated 1-year project session token (`su_...`, revocable in 1 click from **`🔗 Active Links`**). You never type it manually: clicking **`🏛️ + Commissioner`** or **`🏛️ Commissioner`** on your Dashboard generates a ready-to-paste kickoff prompt containing `/works-project-commissioner` and that project's token.
 
 ## Use (Launch from CC Dispatch Works or Standalone)

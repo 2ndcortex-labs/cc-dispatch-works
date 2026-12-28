@@ -59,12 +59,15 @@ Once the GCP Project ID is ready:
    - `/mcp/project`, `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates`, `/api/guidebook-templates/*`, and `/api/llm/*`.
 4. Confirm the live Dashboard opens at `https://<subdomain>.<SCL_CF_DOMAIN>`, then present this clear **Next Steps** block (labeled **Next Steps**, never "Optional" — and explicitly explaining this happens in the **Gemini app**, not Antigravity, because Gemini Live provides hands-free voice conversation):
    > **Next Steps: Connect the Gemini App (Not Antigravity)**
-   > *A **Works Project Commissioner** is designed for initiating projects and working on them on an ongoing basis — especially hands-free by voice. Set this up at `gemini.google.com` (it syncs automatically to your phone) — **ChatGPT and Claude may also work, but the Gemini app is preferred** for **Gemini Live** voice. (You can also do this later and create your first project directly from the Dashboard.)*
-   > 1. **First time ever in your Gemini account *(skip if already done for another Works)*:**
-   >    - **Gemini connector:** In **Customize → Connectors** (https://gemini.google.com/customize/connectors), choose **`+ Custom` → Cloud MCP** *(not Local MCP)*. Enter `https://commissioners.cc-dispatch.app/mcp` and choose **Next**. Review the permissions, acknowledge the risks and **Connect**; then **Connect** again to save the prefilled app. No authentication is needed. Find it at the bottom of Connectors under **Custom apps**.
+   > *A **Works Project Commissioner** is designed for initiating projects and working on them on an ongoing basis — especially hands-free by voice. Set this up at `gemini.google.com` (it syncs automatically to your phone) — **Codex, ChatGPT, and Claude may also work, but the Gemini app is preferred** for **Gemini Live** voice. (You can also do this later and create your first project directly from the Dashboard.)*
+   > 1. **One-time setup in your Gemini app and/or Codex app *(set up once for all Works)*:**
+   >    - **Connector / Custom MCP server:**
+   >      - **Gemini app:** Open **Customize → Connectors** (https://gemini.google.com/customize/connectors) → **`+ Custom`** (Cloud, not Local) → enter `https://commissioners.cc-dispatch.app/mcp` → **Next** → review & **Connect** → **Connect** again (no authentication needed; once connected it appears under **Connected apps**).
+   >      - **Codex app:** Add a **Custom MCP server** pointing to `https://commissioners.cc-dispatch.app/mcp` (no authentication needed).
    >    - **Gemini Skill:** In **Customize → Skills** (https://gemini.google.com/customize/skills), choose **Create → Create manually**. Set **Name** to `works-project-commissioner` (exact slug only). Copy the **Description** and **Instructions** from the README at https://github.com/2ndcortex-labs/cc-dispatch-commissioners, then choose **Create**. Invoke it as `/works-project-commissioner`.
    > 2. **Once for this Works (`<works>`):**
-   >    - In **Customize → Connectors**, choose **`+ Custom` → Cloud MCP** *(not Local MCP)*, enter `https://<subdomain>.<SCL_CF_DOMAIN>/mcp/project`, choose **Next** → review & **Connect** → **Connect** again (no authentication needed).
+   >    - **Gemini app:** In **Customize → Connectors**, choose **`+ Custom`** (Cloud, not Local), enter `https://<subdomain>.<SCL_CF_DOMAIN>/mcp/project`, choose **Next** → review & **Connect** → **Connect** again (no authentication needed; appears under **Connected apps**).
+   >    - **Codex app:** Add a **Custom MCP server** pointing to `https://<subdomain>.<SCL_CF_DOMAIN>/mcp/project` (no authentication needed).
    > 3. **Commission your first Project:**
    >    - Open `https://<subdomain>.<SCL_CF_DOMAIN>`, click **`🏛️ + Commissioner`**, copy the kickoff prompt (it includes `/works-project-commissioner` and a 1-year project token), paste it into a new Gemini chat, and tap **Gemini Live** to talk hands-free.
 5. Then offer to:
