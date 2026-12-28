@@ -1,10 +1,10 @@
 # Roadwork Guidebook Template — Exact Fixed Form Reference
 
-Every file in `<works>/super-docs/guidebooks/<slug>.md` MUST match Roadwork's exact fixed form (verified identically by `corhub`'s `roadwork-guidebook/scripts/guidebooks.mjs`, `templates.mjs`, and `./scripts/super-docs.sh guidebook-check`).
+Every file in `<gh-org>/cc-dispatch-super-docs/guidebooks/<slug>.md` MUST match Roadwork's exact fixed form (verified identically by `corhub`'s `roadwork-guidebook/scripts/guidebooks.mjs`, `templates.mjs`, and `./scripts/super-docs.sh guidebook-check`).
 
 ## Filename Rules
 
-- Must sit directly at `<works>/super-docs/guidebooks/<slug>.md` (no subdirectories).
+- Must sit directly at `<gh-org>/cc-dispatch-super-docs/guidebooks/<slug>.md` (no subdirectories).
 - `<slug>` MUST be kebab-case matching `^[a-z0-9]+(-[a-z0-9]+)*$` (lowercase letters, digits, single hyphens).
 - Never end with `.source.md`. Never use uppercase names like `README.md` for a template (`README.md` is ignored by the store indexer).
 

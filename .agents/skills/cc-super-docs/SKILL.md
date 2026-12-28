@@ -1,6 +1,6 @@
 ---
 name: cc-super-docs
-description: Formalized 2-tier voice-interactive router for creating, auditing, and updating super-docs in <works>/super-docs. Orchestrates Works-wide Guidebook Templates (cc-super-guidebook in guidebooks/), Project-level docs (cc-super-manifesto -> cc-super-geometry in projects/<project>/), and per-Crew docs (cc-super-charter -> cc-super-brief -> cc-super-playbook in projects/<project>/crews/<crew-slug>/ or standalone crews/<slug>/).
+description: Formalized 2-tier voice-interactive router for creating, auditing, and updating super-docs in <gh-org>/cc-dispatch-super-docs. Orchestrates Works-wide Guidebook Templates (cc-super-guidebook in guidebooks/), Project-level docs (cc-super-manifesto -> cc-super-geometry in projects/<project>/), and per-Crew docs (cc-super-charter -> cc-super-brief -> cc-super-playbook in projects/<project>/crews/<crew-slug>/ or standalone crews/<slug>/).
 ---
 
 # Skill: Super Docs Router (`cc-super-docs`)
@@ -16,7 +16,7 @@ Use this skill inside a **Super session** (Antigravity, Codex, or Claude Code ru
 
 ## 0. Two-System, Two-Tier Architecture
 
-All Orchestration-System docs live in the Works' private **`<works>/super-docs`** GitHub repo — strictly separate from every Crew's Build System (`/workspace` or `corhub/nexus/`):
+All Orchestration-System docs live in the Works' private **`<gh-org>/cc-dispatch-super-docs`** GitHub repo — strictly separate from every Crew's Build System (`/workspace` or `corhub/nexus/`):
 
 ```text
 super-docs/

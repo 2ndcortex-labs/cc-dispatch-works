@@ -3,7 +3,7 @@
 This repository (`cc-dispatch-works`) is the **Works Backend / Admin** control plane. Inside the shared **CC Dispatch Works** workspace, two strictly separated session roles can run in **separate chat sessions**:
 
 1. **Works Admin Session** *(default when opened via `README.md`, `cc-dispatch`, `cc-dispatch-works-setup`, or `cc-dispatch-bootstrap`)*
-2. **Superintendent Session** *(only when explicitly started in a separate chat session via `templates/super-runtime/AGENTS.md` / https://github.com/2ndcortex-labs/cc-super/blob/main/README.md)*
+2. **Superintendent Session** *(only when explicitly started in a separate chat session via `templates/super-runtime/AGENTS.md` / https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md)*
 
 ---
 
@@ -13,7 +13,7 @@ This repository (`cc-dispatch-works`) is the **Works Backend / Admin** control p
   - On Turn 1 of any Works Admin session, run `./scripts/session-role.sh lock-admin` (permanently latches the session role in Antigravity and Claude Code `PreToolUse` hooks).
   - Works Admin owns: Works onboarding & Secret Manager (`cc-dispatch-works-setup`, `cc-dispatch-gcp-setup`), Dispatch deployment (`deploy-dispatch.sh`), Crew provisioning & teardown (`cc-dispatch-bootstrap`, `project-factory.sh`), Crew billing (`crew-billing.sh`), and Works Crew discovery (`roster-discover.sh`).
   - Works Admin is **FORBIDDEN** from reading or invoking `cc-super-drive`, `cc-super-docs`, `templates/super-runtime/AGENTS.md`, `send-and-wait.sh`, `wait-for-claude.sh`, `/tmux` MCP writes, or setting `CC_SESSION_ROLE=super`.
-  - If asked to lead a Project or Crew, or to author Project/Crew Super docs, **refuse immediately** and tell the Operator to open a separate chat session in **CC Dispatch Works** and follow https://github.com/2ndcortex-labs/cc-super/blob/main/README.md.
+  - If asked to lead a Project or Crew, or to author Project/Crew Super docs, **refuse immediately** and tell the Operator to open a separate chat session in **CC Dispatch Works** and follow https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md.
 
 - **A Superintendent session MUST NEVER mutate Works backend infrastructure.**
   - When a separate Superintendent chat session runs inside this checkout, it runs `./scripts/session-role.sh lock-super` on Turn 1, follows `templates/super-runtime/AGENTS.md`, and passes `CC_SESSION_ROLE=super` when invoking crew-driving scripts (`send-and-wait.sh`, `wait-for-claude.sh`, `mcp-call.sh <slug> tmux ...`).

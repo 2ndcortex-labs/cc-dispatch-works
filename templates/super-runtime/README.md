@@ -1,4 +1,4 @@
-# CC Dispatch Works — Superintendent (`cc-super`)
+# CC Dispatch Works — Superintendent (`cc-dispatch-super`)
 
 Lightweight, runtime-only workspace for running **Superintendent** sessions in **CC Dispatch Works** (skills, bootloader, and crew-driving scripts — no backend infrastructure or admin credentials).
 
@@ -21,7 +21,7 @@ Start a Superintendent session in this project. Read templates/super-runtime/AGE
 3. Paste this prompt into the chat:
 
 ```text
-Set up this workspace as a Superintendent: clone https://github.com/2ndcortex-labs/cc-super.git into this project folder (walk me through GitHub sign-in first if needed). Once ready, read AGENTS.md, run ./scripts/super-preflight.sh to walk me through any missing machine setup, and then guide me step by step to set up or lead a Project and its Crews.
+Set up this workspace as a Superintendent: clone https://github.com/2ndcortex-labs/cc-dispatch-super.git into this project folder (walk me through GitHub sign-in first if needed). Once ready, read AGENTS.md, run ./scripts/super-preflight.sh to walk me through any missing machine setup, and then guide me step by step to set up or lead a Project and its Crews.
 ```
 
 Run one Superintendent session per Project inside **CC Dispatch Works** — that session orchestrates all of the Project's Crews.

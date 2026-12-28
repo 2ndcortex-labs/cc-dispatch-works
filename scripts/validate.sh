@@ -2389,7 +2389,7 @@ try {
   assert.equal(stData.lastSessionId, 'sess-abc-123');
   assert.equal(stData.orgMeta.orgName, 'demo-org');
   assert.equal(stData.orgMeta.gcpProject, 'demo-gcp-proj');
-  assert.equal(stData.orgMeta.superRuntimeRepoUrl, 'https://github.com/demo-org/cc-super');
+  assert.equal(stData.orgMeta.superRuntimeRepoUrl, 'https://github.com/demo-org/cc-dispatch-super');
   assert.equal(stData.terminal.needsResumeChecks, false, 'uninitialized nexus should show Get On Road, not needsResumeChecks');
   assert.ok(stData.preview && Array.isArray(stData.preview.files), '/terminal/status should include preview summary');
   assert.ok(stData.preview.files.some((f) => f.name === 'demo.html' && f.urlPath === '/__files/demo.html'), '/terminal/status should list files in /workspace/preview/');

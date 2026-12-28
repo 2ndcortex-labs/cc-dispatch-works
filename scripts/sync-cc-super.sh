@@ -6,7 +6,7 @@
 #   ./scripts/sync-cc-super.sh [--target <owner/repo|url>] [--dry-run]
 set -euo pipefail
 
-TARGET_REPO="${CC_SUPER_TARGET_REPO:-2ndcortex-labs/cc-super}"
+TARGET_REPO="${CC_SUPER_TARGET_REPO:-2ndcortex-labs/cc-dispatch-super}"
 DRY_RUN=0
 
 while [ $# -gt 0 ]; do

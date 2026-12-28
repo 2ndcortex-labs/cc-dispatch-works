@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const SUPER_README_URL = 'https://github.com/2ndcortex-labs/cc-super/blob/main/README.md';
+const SUPER_README_URL = 'https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md';
 const ROLE_DIR = process.env.CC_SESSION_ROLE_DIR || path.join(os.tmpdir(), 'cc-session-roles');
 
 function readStdin() {

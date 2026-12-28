@@ -242,7 +242,7 @@ async function timingSafeEqualStr(a = '', b = '') {
 
 function buildSuperKickoffPrompt(env = {}, { projectSlug = '', machine = 'same', superId = '' } = {}) {
   const rosterName = String(env.ROSTER_NAME || env.ORG_NAME || '').trim();
-  const rawRepo = String(env.SUPER_RUNTIME_REPO || (rosterName ? `${rosterName}/cc-super` : '2ndcortex-labs/cc-super')).trim();
+  const rawRepo = String(env.SUPER_RUNTIME_REPO || (rosterName ? `${rosterName}/cc-dispatch-super` : '2ndcortex-labs/cc-dispatch-super')).trim();
   const cleanRepo = rawRepo.replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
   const runtimeRepoUrl = /^https?:\/\//i.test(rawRepo) ? rawRepo.replace(/\.git$/i, '').replace(/\/+$/, '') : `https://github.com/${cleanRepo}`;
   const cloneUrl = runtimeRepoUrl.endsWith('.git') ? runtimeRepoUrl : `${runtimeRepoUrl}.git`;
@@ -251,7 +251,7 @@ function buildSuperKickoffPrompt(env = {}, { projectSlug = '', machine = 'same',
 
   if (machine === 'other') {
     return {
-      stepsHint: `Create a new empty project named cc-super → new chat renamed to ${projectSlug} → paste:`,
+      stepsHint: `Create a new empty project named cc-dispatch-super → new chat renamed to ${projectSlug} → paste:`,
       kickoffPrompt:
         `Set up this workspace as a Superintendent: clone ${cloneUrl} into this project folder (walk me through GitHub sign-in first if needed). `
         + `Once ready, read AGENTS.md, run ./scripts/super-preflight.sh to walk me through any missing machine setup, and then guide me step by step to set up or lead ${targetText}.${idNote}`,
@@ -3422,7 +3422,7 @@ function renderDashboardHtml(env) {
   const domain = cleanDomain(env.CF_DOMAIN) || 'mytunnels.fyi';
   const org = String(env.ROSTER_NAME || env.ORG_NAME || '').trim();
   const gcpProjectId = String(env.GCP_PROJECT_ID || '').trim();
-  const rawRuntimeRepo = String(env.SUPER_RUNTIME_REPO || (org ? `${org}/cc-super` : '')).trim();
+  const rawRuntimeRepo = String(env.SUPER_RUNTIME_REPO || (org ? `${org}/cc-dispatch-super` : '')).trim();
   const cleanRuntimeRepo = rawRuntimeRepo.replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
   const superRuntimeRepoUrl = cleanRuntimeRepo
     ? (/^https?:\/\//i.test(rawRuntimeRepo) ? rawRuntimeRepo.replace(/\.git$/i, '') : `https://github.com/${cleanRuntimeRepo}`)
@@ -7431,7 +7431,7 @@ function renderDashboardHtml(env) {
         ? latestData.workers.find((item) => item.slug === slug)
         : null;
       const cleanSlug = (w && w.slug) || slug || '<slug>';
-      const repo = (w && w.docs && w.docs.repo) || (latestData && latestData.superDocsRepo) || '<works>/super-docs';
+      const repo = (w && w.docs && w.docs.repo) || (latestData && latestData.superDocsRepo) || '<gh-org>/cc-dispatch-super-docs';
       const rootDir = (w && w.docs && w.docs.rootDir) || 'crews';
       const docsUrl = (w && w.urls && w.urls.docs) || ('https://github.com/' + repo + '/tree/main/' + rootDir + '/' + encodeURIComponent(cleanSlug));
       if (docsHelpTitleEl) docsHelpTitleEl.textContent = '📄 Super Docs Guide — ' + cleanSlug;
@@ -8558,13 +8558,13 @@ function renderDashboardHtml(env) {
 
     function buildNewSuperPromptText(proj, machine, superId = '') {
       const rosterName = String(DISPATCH_META.rosterName || DISPATCH_META.orgName || '').trim();
-      const runtimeRepoUrl = String(DISPATCH_META.superRuntimeRepoUrl || 'https://github.com/2ndcortex-labs/cc-super').trim().replace(new RegExp('/+$'), '');
+      const runtimeRepoUrl = String(DISPATCH_META.superRuntimeRepoUrl || 'https://github.com/2ndcortex-labs/cc-dispatch-super').trim().replace(new RegExp('/+$'), '');
       const cloneUrl = runtimeRepoUrl.endsWith('.git') ? runtimeRepoUrl : (runtimeRepoUrl + '.git');
       const targetText = 'Road Project "' + proj + '"' + (rosterName ? ' (Works: ' + rosterName + ')' : '') + ' and its Crews';
       const idNote = superId ? (' Use source_id "' + superId + '" for any Super-to-Super Dispatch orders.') : '';
       if (machine === 'other') {
         if (nsStepsLabel) {
-          nsStepsLabel.innerHTML = 'Create a new empty project named <strong>cc-super</strong> → new chat renamed to <strong>' + esc(proj) + '</strong> → paste:';
+          nsStepsLabel.innerHTML = 'Create a new empty project named <strong>cc-dispatch-super</strong> → new chat renamed to <strong>' + esc(proj) + '</strong> → paste:';
         }
         return (
           'Set up this workspace as a Superintendent: clone ' + cloneUrl + ' into this project folder (walk me through GitHub sign-in first if needed). '
@@ -8718,7 +8718,7 @@ function renderDashboardHtml(env) {
           ['Crews Online / Working', 'Live count of online, working, and idle Crews across all Road Projects in this Works.'],
           ['🚂 Railway Spend', 'Aggregated live Railway compute spend (current billing period + estimated monthly run rate) across all provisioned Crew containers.'],
           ['Turns & Orders', 'Rolling fleet turn activity and open Dispatch Work Order counts across the Works.'],
-          ['📚 Guidebooks', 'Works-wide reusable <strong>Guidebook Templates</strong> (<code>super-docs/guidebooks/</code> plus any auto-discovered <code>roadwork-guidebook-templates</code> repo in the Works GitHub org) that guide planning and build agents across projects.'],
+          ['📚 Guidebooks', 'Works-wide reusable <strong>Guidebook Templates</strong> (<code>cc-dispatch-super-docs/guidebooks/</code> plus your Works&rsquo; <code>cc-dispatch-guidebooks</code> repo) that guide planning and build agents across projects.'],
           ['📖 Playbook', 'The Works-wide <strong>Shared Super Playbook</strong> (<code>shared/PLAYBOOK.md</code>) defining default Superintendent governance, safety invariants, and the 6-step Decision Rubric. Click to preview (Cmd/Ctrl-click for GitHub).'],
           ['👥 Access', 'Native per-Works <strong>Cloudflare Zero Trust Access</strong> manager. Grant email One-Time PIN access (<strong>Operator</strong> = Dashboard + Terminals + Previews, or <strong>Preview Only</strong> = Crew Previews only) scoped strictly to this Works&rsquo; hostnames &mdash; never exposing other Works or personal tunnels.'],
         ],

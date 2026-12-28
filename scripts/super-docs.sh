@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Per-slug / per-project sparse-checkout manager for the Works-owned <works>/super-docs repo.
+# Per-slug / per-project sparse-checkout manager for the Works-owned <gh-org>/cc-dispatch-super-docs repo.
 # Supports both:
 #   - 2-tier multi-crew Projects: projects/<project>/{northstar,manifesto,geometry}.md
 #                                 projects/<project>/crews/<crew>/{charter,BRIEF,PLAYBOOK_local,HANDOFF,DECISIONS}.md

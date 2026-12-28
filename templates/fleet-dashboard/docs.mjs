@@ -1467,7 +1467,7 @@ export async function discoverWorksGuidebookTemplatesRepo(env, { apiBase = GITHU
 /**
  * List existing organization guidebook template slugs from:
  *  1) The Works GH org's discovered `roadwork-guidebook-templates` repository (root `*.md` kebab-case files), and
- *  2) `<works>/super-docs/guidebooks/` (if configured).
+ *  2) `<gh-org>/cc-dispatch-super-docs/guidebooks/` (if configured).
  * Returns `{ repoUrl, slugs }` (always non-fatal).
  */
 export async function listOrgGuidebookTemplateSlugs(env, { apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}) {

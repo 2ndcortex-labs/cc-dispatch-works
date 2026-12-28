@@ -97,7 +97,7 @@ An **Atlas** (`atlases/<atlas-slug>/`) is the highest-order container above dest
 ## Phase 3 — Answer Guidebook Offer & Activate the Atlas
 
 1. **Answer the Guidebook Offer explicitly *(silence is never a skip!)*:**
-   - **Check Works Guidebook Templates first:** Your `super-docs.sh hydrate` output already lists every template in `<works>/super-docs/guidebooks/` (and `BRIEF.md` notes which ones apply to this Crew). Never answer `skip` blindly or reinvent org standards from scratch when a matching Works template exists!
+   - **Check Works Guidebook Templates first:** Your `super-docs.sh hydrate` output already lists every template in `<gh-org>/cc-dispatch-super-docs/guidebooks/` (and `BRIEF.md` notes which ones apply to this Crew). Never answer `skip` blindly or reinvent org standards from scratch when a matching Works template exists!
    - Pull each applicable Works template natively: `/roadwork-guidebook <guidebook-slug> template: <template-name>` (complete Chief's short adaptation interview grounded in `BRIEF.md` / `geometry.md`, confirm, and attach it), **OR**
    - Make a project-specific guidebook from scratch: `/roadwork-guidebook <guidebook-slug> <description>` (hosts, MCPs, coding standards, SOPs, stack), **OR**
    - Name existing held guidebooks: `/roadwork-atlas <atlas-slug> guidebooks <slug> [...]`, **OR**
@@ -150,7 +150,7 @@ An **Atlas** (`atlases/<atlas-slug>/`) is the highest-order container above dest
    - `corhub` **never** pushes a Target Repo without explicit Operator instruction (`nexus/` pushes happen automatically at task boundaries).
    - **Unless `PLAYBOOK_local.md` explicitly delegates Target Repo push authority:** Pause directly in Operator chat (attaching test/gate results and any `/workspace/preview/` link) before instructing Chief to push the Target Repo.
 5. **Feed Durable Org Lessons Back Into Works Guidebook Templates:**
-   - Whenever a shift uncovers a reusable cross-project SOP, host setup, MCP quirk, vendor ruling, or coding standard — or whenever Chief writes an outgoing template to `nexus/roadwork/guidebooks/outgoing/<name>.md` via `/roadwork-guidebook convert <slug> to template` — record it in `DECISIONS.md` / `HANDOFF.md` and offer to promote or merge it into `<works>/super-docs/guidebooks/` via **`cc-super-guidebook`** (remember: never mention `super-docs` or `cc-super-guidebook` inside prompts sent to Chief!).
+   - Whenever a shift uncovers a reusable cross-project SOP, host setup, MCP quirk, vendor ruling, or coding standard — or whenever Chief writes an outgoing template to `nexus/roadwork/guidebooks/outgoing/<name>.md` via `/roadwork-guidebook convert <slug> to template` — record it in `DECISIONS.md` / `HANDOFF.md` and offer to promote or merge it into `<gh-org>/cc-dispatch-super-docs/guidebooks/` via **`cc-super-guidebook`** (remember: never mention `super-docs` or `cc-super-guidebook` inside prompts sent to Chief!).
 
 ---
 

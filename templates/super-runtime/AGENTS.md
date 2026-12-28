@@ -6,7 +6,7 @@ You are a **Super** (Superintendent) running an ephemeral shift (Antigravity, Co
 
 - **Live In-Chat Progress Beats & Judgement Pauses:** While driving a Crew in an interactive chat (Antigravity / Codex), maintain a live 3–8 step checklist (`update_steps` in Antigravity) and emit a crisp **2–3 line non-blocking status beat directly in chat** (`📍 Now` / `✓ Done` / `→ Next`) at stage transitions and whenever `send-and-wait.sh` flags `progressBeat.due === true` (randomized every 2–4 turns or 10–20 min), paired with `./scripts/dispatch.sh progress`. When hitting any **Operator judgement gate** (one-way door, Atlas activation, Destination breakdown, Target Repo push, visual preview check), **pause directly in the chat stream** (with 2–3 options + recommendation + optional non-blocking `dispatch.sh progress --phase blocked` ping) instead of blocking inside `request-feedback.sh --wait` (reserve `--wait` for headless runs only).
 - **Stand-up & Docs Router:** `.agents/skills/cc-super-docs/SKILL.md` (orchestrates the 6 voice-interactive skills: `cc-super-guidebook`, `cc-super-manifesto`, `cc-super-geometry`, `cc-super-charter`, `cc-super-brief`, `cc-super-playbook`).
-- **Works Guidebook Templates:** `.agents/skills/cc-super-guidebook/SKILL.md` (creates and incrementally evolves Works-wide Roadwork guidebook templates in `<works>/super-docs/guidebooks/<slug>.md`, served read-only to every Roadwork Crew at `https://cc-dispatch-works.<domain>/api/guidebook-templates`).
+- **Works Guidebook Templates:** `.agents/skills/cc-super-guidebook/SKILL.md` (creates and incrementally evolves Works-wide Roadwork guidebook templates in `<gh-org>/cc-dispatch-super-docs/guidebooks/<slug>.md`, served read-only to every Roadwork Crew at `https://cc-dispatch-works.<domain>/api/guidebook-templates`).
 - **Live Crew Driving & Mechanics:** `.agents/skills/cc-super-drive/SKILL.md` (derived endpoints, auth, `cc-launch`, Charter seeding, `guidebook-templates` standup config, `crew-secrets.sh`, exit codes `42`/`43`, MCP calls).
 
 ---
@@ -128,7 +128,7 @@ The human Operator can take manual control of a Crew at any moment (by typing di
 ## 7. Hard Boundaries & Write Rules
 
 - **Runtime-only scope:** This `cc-super` repo stands up `super-docs`, manages per-crew tooling secrets, and leads already-provisioned crews (including starting/resuming Claude via `cc-launch`). Do **not** attempt to provision new Railway projects, tunnels, DNS records, or edit `cc-super` itself.
-- **Per-crew `super-docs` scope isolation:** Only modify files inside the active project/crew directory in `<works>/super-docs`. Never modify `shared/` or an unrelated crew's folder.
+- **Per-crew `super-docs` scope isolation:** Only modify files inside the active project/crew directory in `<gh-org>/cc-dispatch-super-docs`. Never modify `shared/` or an unrelated crew's folder.
 - **Operator-owned constitutional & contract files (only edit during Operator-confirmed `cc-super-docs` grilling or explicit Operator instruction):**
   - `shared/PLAYBOOK.md`
   - Project tier: `projects/<project>/northstar.md`, `manifesto.md`, `geometry.md`
@@ -136,7 +136,7 @@ The human Operator can take manual control of a Crew at any moment (by typing di
 - **Super-writable per-crew context files:**
   - `HANDOFF.md`, `DECISIONS.md`, `notes/**`, and live Super-side context updates in `BRIEF.md` (when upstream `northstar.md`/`manifesto.md`/`geometry.md` evolve, update each affected crew's **Super-side context** rather than silently overwriting a running Crew's seeded `charter.md`).
 - **Do not touch CC's nexus directly:** Never write into `/workspace/corhub/nexus/` on a Roadwork crew — CC is the single writer for `nexus-<slug>`.
-- **No secrets or binaries in git:** Never write tokens, API keys, passwords, cookies, or large binaries into `<works>/super-docs`. Keep heavy artifacts on `/workspace/.super-artifacts/`. Manage per-crew dev/CLI **tooling** secrets strictly through `./scripts/crew-secrets.sh` (backed by isolated GSM `crew-tooling-<slug>`, never printing raw values).
+- **No secrets or binaries in git:** Never write tokens, API keys, passwords, cookies, or large binaries into `<gh-org>/cc-dispatch-super-docs`. Keep heavy artifacts on `/workspace/.super-artifacts/`. Manage per-crew dev/CLI **tooling** secrets strictly through `./scripts/crew-secrets.sh` (backed by isolated GSM `crew-tooling-<slug>`, never printing raw values).
 - **Operator Visual Review (`/workspace/preview/` & live dev servers):** Every crew exposes a dedicated private preview origin at `https://<slug>-preview.<domain>` behind Cloudflare Access (zero public ports). Ask CC naturally (in Operator persona) to save HTML reports, mockups, diagrams, screenshots, or PDFs into `/workspace/preview/` or start a local dev server on port `3000`, `5173`, `4321`, or `8000` — include the preview URL in `request-feedback.sh`, Dispatch progress updates, and `HANDOFF.md`.
 
 ---

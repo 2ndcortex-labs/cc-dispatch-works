@@ -10,7 +10,7 @@ cc_require_super_session() {
   local role="${CC_SESSION_ROLE:-}"
 
   if [ "${role}" = "admin" ]; then
-    echo "ERROR [session-role-guard]: Superintendent crew-driving commands are blocked in a Works Admin session. Open a separate Superintendent chat session in CC Dispatch Works (https://github.com/2ndcortex-labs/cc-super/blob/main/README.md)." >&2
+    echo "ERROR [session-role-guard]: Superintendent crew-driving commands are blocked in a Works Admin session. Open a separate Superintendent chat session in CC Dispatch Works (https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md)." >&2
     exit 44
   fi
 
@@ -18,7 +18,7 @@ cc_require_super_session() {
   # callers must explicitly declare CC_SESSION_ROLE=super (set only by Superintendent sessions).
   # Inside the lightweight cc-super runtime repo (no deploy-dispatch.sh), all calls are Super by default.
   if [ -f "${script_dir}/deploy-dispatch.sh" ] && [ "${role}" != "super" ]; then
-    echo "ERROR [session-role-guard]: Refusing to drive a Crew from the Works Admin checkout without CC_SESSION_ROLE=super. If you are in a Works Admin session, stop and open a separate Superintendent chat session (https://github.com/2ndcortex-labs/cc-super/blob/main/README.md)." >&2
+    echo "ERROR [session-role-guard]: Refusing to drive a Crew from the Works Admin checkout without CC_SESSION_ROLE=super. If you are in a Works Admin session, stop and open a separate Superintendent chat session (https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md)." >&2
     exit 44
   fi
 }

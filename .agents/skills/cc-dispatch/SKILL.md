@@ -10,7 +10,7 @@ description: Interactive Works Admin entry-point router for CC Dispatch Works ba
 This skill is strictly for **Works backend administration**.
 - **NEVER run a Superintendent shift in this session.**
 - **NEVER read or run** `cc-super-drive`, `cc-super-docs`, `templates/super-runtime/AGENTS.md`, `send-and-wait.sh`, `wait-for-claude.sh`, `/tmux` MCP writes, or `CC_SESSION_ROLE=super`.
-- If the user asks to lead a Project or Crew (or author Project/Crew Super docs), **refuse** and tell them to open a separate chat session in **CC Dispatch Works** and follow https://github.com/2ndcortex-labs/cc-super/blob/main/README.md.
+- If the user asks to lead a Project or Crew (or author Project/Crew Super docs), **refuse** and tell them to open a separate chat session in **CC Dispatch Works** and follow https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md.
 
 ---
 
@@ -36,7 +36,7 @@ This skill is strictly for **Works backend administration**.
 > 2. **Provision a New Crew or Project (`bootstrap <crew-slug>` / `project-factory`)** — Provision a Cloudflare Tunnel (`cc-<crew-slug>`), DNS CNAME, and standalone Railway Crew (`Roadwork` or `Utility`) with its own persistent `/workspace` volume, or batch-provision all planes from a Project's `geometry.md`.
 > 3. **Works Crew Discovery & Billing (`list`)** — Query CC Dispatch Works (`./scripts/roster-discover.sh`) to list active Crews, live health, queued orders, and manage Crew billing (`./scripts/crew-billing.sh`).
 >
-> *(To lead a Project and its Crews as a Superintendent, open a separate chat session in **CC Dispatch Works** and follow https://github.com/2ndcortex-labs/cc-super/blob/main/README.md.)*
+> *(To lead a Project and its Crews as a Superintendent, open a separate chat session in **CC Dispatch Works** and follow https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md.)*
 >
 > *Reply with **1**, **2**, or **3** (plus `<crew-slug>` or `<project-slug>` if choosing **2**).*
 
@@ -70,7 +70,7 @@ Ensure the Railway CLI path and secrets (`SCL_*` from Google Secret Manager or s
      Check authenticated GitHub access (`gh auth status`, connected GitHub MCP, or `git credential fill` verified against `https://api.github.com/user` — never print tokens):
      - **If GitHub access IS available:** Ask whether to create a private `nexus-<crew-slug>` repo initialized with **only `README.md`** on `main` (no `.gitignore`, no licence, since `corhub` refuses empty repos), or ask for the existing repo URL.
      - **If GitHub access is NOT available:** Inform the user and ask for the repo URL for `nexus-<crew-slug>`.
-  3. Proceed with **`.agents/skills/cc-dispatch-bootstrap/SKILL.md`** through `/health` + pre-launch GitHub/Claude auth + `super-docs` stub scaffolding, then **STOP** and hand the Crew over to a separate **Superintendent** chat session (`https://github.com/2ndcortex-labs/cc-super/blob/main/README.md`).
+  3. Proceed with **`.agents/skills/cc-dispatch-bootstrap/SKILL.md`** through `/health` + pre-launch GitHub/Claude auth + `super-docs` stub scaffolding, then **STOP** and hand the Crew over to a separate **Superintendent** chat session (`https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md`).
 
 ---
 
@@ -85,4 +85,4 @@ Ensure the Railway CLI path and secrets (`SCL_*` from Google Secret Manager or s
          RAILWAY_API_TOKEN="${SCL_RAILWAY_API_TOKEN}" railway list || true
        fi
 
-2. Present the table of discovered Crews, health, billing mode, and queued orders. Remind the user that any live Project/Crew driving happens in a separate **Superintendent** session (`https://github.com/2ndcortex-labs/cc-super/blob/main/README.md`).
+2. Present the table of discovered Crews, health, billing mode, and queued orders. Remind the user that any live Project/Crew driving happens in a separate **Superintendent** session (`https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md`).

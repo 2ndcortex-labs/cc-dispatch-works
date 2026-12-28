@@ -9,7 +9,7 @@ Control plane and infrastructure for **CC Dispatch Works** — an isolated multi
 ### Hierarchy & Relationships (Where Everything Lives)
 - **Works** *(1 per org/environment — Preferred SOP: `1 GitHub Org → 1 Works → 1 dedicated Railway Workspace` + 1 isolated GCP Secret Manager vault + 1 Cloudflare Worker/D1 Dashboard)*
   - **Master Works Admin session** *(1 per Works — lives in your `cc-dispatch-<works>` desktop workspace in Antigravity/Codex/Claude)* — administers the Works backend (vault, Dashboard deploy, Crew provisioning & billing). Never runs Superintendent shifts.
-  - **Works Project** *(1..N per Works — docs in `super-docs/projects/<project>/`, state in the Works Dashboard)*
+  - **Works Project** *(1..N per Works — docs in `cc-dispatch-super-docs/projects/<project>/`, state in the Works Dashboard)*
     - **Works Project Commissioner session** *(1:1 per Project — lives in the Gemini app for phone voice, or Claude/ChatGPT)* — brainstorms, commissions Project docs & reusable guidebooks, and runs Day 30+ reviews; reads/writes live Project state via `Works Project MCP (<works>)`.
     - **Superintendent session** *(1:1 per Project — lives as a separate chat session in `cc-dispatch-<works>`, or in a Supervision-Only workspace on another machine without Works Admin)* — leads the Project day-to-day, steers its Crews, reviews previews, and manages Work Orders & handoffs.
     - **Crew** *(1..N per Project, one per plane — each lives in its own isolated Railway container + persistent `/workspace` volume + Cloudflare Tunnel `/terminal` & `-preview` endpoints)* — containerized Claude Code execution unit (`Roadwork` or `Utility`) that builds and commits versioned work product into assigned Target repos.
@@ -27,7 +27,7 @@ Control plane and infrastructure for **CC Dispatch Works** — an isolated multi
 - **Per Works Project:** **1 Superintendent session** (desktop) + **1 Commissioner session** (phone/voice) — a strict **1:1** relationship for each Project.
 - **Desktop Workspace Topologies:**
   - **Primary Operator Machine (`cc-dispatch-<works>` workspace):** Hosts **both** your **Master Works Admin session** and all of your **Superintendent sessions** (each in its own dedicated chat session inside that same workspace — never run a Superintendent shift inside the Works Admin chat).
-  - **Supervision-Only Machine *(optional — second laptop or teammate)*:** You can also set up a **Supervision-Only workspace** on a completely different machine (using [`cc-super`](https://github.com/2ndcortex-labs/cc-super/blob/main/README.md) with read-only Works credentials and **no** Master Works Admin session) strictly for running Superintendent sessions.
+  - **Supervision-Only Machine *(optional — second laptop or teammate)*:** You can also set up a **Supervision-Only workspace** on a completely different machine (using [`cc-dispatch-super`](https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md) with read-only Works credentials and **no** Master Works Admin session) strictly for running Superintendent sessions.
 - **Phone / Voice Commissioner MCPs (Two Distinct Scopes):**
   - **`Works Project Commissioner Specs MCP`** (`https://commissioners.cc-dispatch.app/mcp`) — added **once per Gemini / Claude / ChatGPT account (NOT per Works, NOT per Project)** alongside the `/works-project-commissioner` Skill.
   - **`Works Project MCP (<works>)`** (`https://<works-host>/mcp/project`) — added **once per deployed Works** for live read/write Project context, doc commits, and Work Orders (secured per call by that Project's dedicated 1-year, revocable `su_...` session prompt minted from **`🏛️ + Commissioner`** / **`🏛️ Commissioner`** on the Dashboard).
@@ -69,12 +69,12 @@ Set up this workspace as Works Admin for the Works slug above (if WORKS_SLUG is 
 "Will I be mastering a new Works or taking over an existing Works?" (referencing that Works slug).
 - If I say new Works, read .agents/skills/new-works/SKILL.md and guide me step by step (using that slug as the default and confirming it with me).
 - If I say existing Works, read .agents/skills/cc-dispatch/SKILL.md and show me the Works Admin options.
-Never run a Superintendent shift in this session — if asked to lead a Project or Crew, refuse and tell me to open a separate Superintendent session in this workspace (or on a Supervision-Only machine) following https://github.com/2ndcortex-labs/cc-super/blob/main/README.md.
+Never run a Superintendent shift in this session — if asked to lead a Project or Crew, refuse and tell me to open a separate Superintendent session in this workspace (or on a Supervision-Only machine) following https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md.
 ```
 
-Use this **Master Works Admin** session for all ongoing Works-level administration. When you are ready to supervise a Project, open a **separate Superintendent chat session** inside this same `cc-dispatch-<works>` workspace (or on a separate Supervision-Only machine) following [`cc-super`](https://github.com/2ndcortex-labs/cc-super/blob/main/README.md).
+Use this **Master Works Admin** session for all ongoing Works-level administration. When you are ready to supervise a Project, open a **separate Superintendent chat session** inside this same `cc-dispatch-<works>` workspace (or on a separate Supervision-Only machine) following [`cc-dispatch-super`](https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md).
 
 ## Related Guides
 
 - **Works Project Commissioner** *(one-time-per-Gemini MCP + Skill setup)*: https://github.com/2ndcortex-labs/cc-dispatch-commissioners
-- **Superintendent (`cc-super`):** https://github.com/2ndcortex-labs/cc-super/blob/main/README.md
+- **Superintendent (`cc-dispatch-super`):** https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md

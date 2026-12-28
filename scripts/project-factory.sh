@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Project Crew Factory: reads <works>/super-docs/projects/<project>/geometry.md and
+# Project Crew Factory: reads <gh-org>/cc-dispatch-super-docs/projects/<project>/geometry.md and
 # plans, scaffolds, or batch-provisions every Plane (= Crew) with its exact Crew Type
 # (Roadwork vs Utility) via CC Dispatch Works' POST /api/workers/provision.
 #

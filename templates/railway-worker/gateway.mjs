@@ -932,7 +932,7 @@ function renderControlPage() {
           <label for="cs-machine">Where will this Super run?</label>
           <select id="cs-machine">
             <option value="same">Same machine (CC Dispatch Works already set up)</option>
-            <option value="other">Different / new machine (fresh cc-super setup)</option>
+            <option value="other">Different / new machine (fresh cc-dispatch-super setup)</option>
           </select>
         </div>
         <div class="field">
@@ -1824,7 +1824,7 @@ export function readOrgMeta() {
   const rawRuntimeRepo = String(
     process.env.SUPER_RUNTIME_REPO
       || process.env.SCL_SUPER_RUNTIME_REPO
-      || (orgName ? `${orgName}/cc-super` : '')
+      || (orgName ? `${orgName}/cc-dispatch-super` : '')
   ).trim();
   const cleanRepo = rawRuntimeRepo.replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
   const superRuntimeRepoUrl = cleanRepo
@@ -3407,8 +3407,8 @@ function renderTerminalWrapperPage(initialLaunch = null) {
       const lines = [];
       lines.push('Super, take the lead on crew "' + SLUG + '"' + (rosterName ? ' (roster: ' + rosterName + ')' : '') + '.');
       lines.push('');
-      lines.push('If this machine is not set up for cc-super yet:');
-      lines.push('1. Open an existing local clone of cc-super, or clone ' + (runtimeRepoUrl || "your roster's cc-super repo") + '.');
+      lines.push('If this machine is not set up for cc-dispatch-super yet:');
+      lines.push('1. Open an existing local clone of cc-dispatch-super, or clone ' + (runtimeRepoUrl || "your roster's cc-dispatch-super repo") + '.');
       lines.push('2. Read its AGENTS.md and .agents/skills/cc-super-drive/SKILL.md.');
       const preflightParts = ['./scripts/super-preflight.sh'];
       if (rosterName) preflightParts.push('--roster ' + rosterName);

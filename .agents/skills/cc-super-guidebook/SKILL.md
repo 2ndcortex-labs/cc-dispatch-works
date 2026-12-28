@@ -1,11 +1,11 @@
 ---
 name: cc-super-guidebook
-description: Voice-interactive interview skill to create and incrementally evolve Works-wide Roadwork Guidebook Templates inside <works>/super-docs/guidebooks/<slug>.md. Produces membrane-pure, Roadwork-compliant templates (hosts, MCPs, coding standards, SOPs, best practices, stack, vendors, judgements) served to every Roadwork Crew via CC Dispatch Works' token-gated /api/guidebook-templates store.
+description: Voice-interactive interview skill to create and incrementally evolve Works-wide Roadwork Guidebook Templates inside <gh-org>/cc-dispatch-super-docs/guidebooks/<slug>.md. Produces membrane-pure, Roadwork-compliant templates (hosts, MCPs, coding standards, SOPs, best practices, stack, vendors, judgements) served to every Roadwork Crew via CC Dispatch Works' token-gated /api/guidebook-templates store.
 ---
 
 # Skill: Works Guidebook Template Author & Curator (`cc-super-guidebook`)
 
-Create and incrementally evolve **Works-wide Guidebook Templates** inside **`<works>/super-docs/guidebooks/<slug>.md`**.
+Create and incrementally evolve **Works-wide Guidebook Templates** inside **`<gh-org>/cc-dispatch-super-docs/guidebooks/<slug>.md`**.
 
 A **Guidebook Template** is an organization-wide, reusable building block for architecture and execution — capturing how this Works handles **standards, preferred stack, vendors, human judgements, hosts, MCPs, coding standards per language, SOPs, and best practices**. Every Roadwork Crew references the Works' org-wide template store (`https://cc-dispatch-works.<domain>/api/guidebook-templates` with Bearer auth), pulls relevant templates natively via `/roadwork-guidebook`, and adapts them to its own project.
 
@@ -27,7 +27,7 @@ Because knowledge compounds over time, this skill is designed for **both**:
 
 ## Core Boundaries (Non-Negotiable)
 
-1. **Canonical Works-wide location:** Write strictly to `$(./scripts/super-docs.sh guidebook-path)/<slug>.md` (which maps to `<works>/super-docs/guidebooks/<slug>.md`). Never write inside `projects/`, `crews/`, `shared/`, or a Crew's `/workspace/corhub/nexus/`.
+1. **Canonical Works-wide location:** Write strictly to `$(./scripts/super-docs.sh guidebook-path)/<slug>.md` (which maps to `<gh-org>/cc-dispatch-super-docs/guidebooks/<slug>.md`). Never write inside `projects/`, `crews/`, `shared/`, or a Crew's `/workspace/corhub/nexus/`.
 2. **Exact kebab-case slug:** Filenames MUST match `^[a-z0-9]+(-[a-z0-9]+)*\.md$` (e.g., `cloudflare-workers.md`, `python-backend.md`, `internal-sops.md`). Never create `*.source.md`, uppercase names, or subdirectories inside `guidebooks/`.
 3. **Exact Roadwork Fixed Form (`kind: template`):** Every file MUST pass `./scripts/super-docs.sh guidebook-check <slug>` (which enforces the exact YAML frontmatter `kind: template`, `atlas: ""`, `destination: ""`, `# Guidebook: <Title>`, `**Architectures:**`, exact heading order `## Standards`, optional `## Stack`, `## Vendors`, `## Judgements`, optional item parts strictly between `## Judgements` and `## Sources`, then `## Sources` and `## Changelog`).
 4. **Strict Membrane & Org-Generality Purity:** Guidebook Templates cross the membrane into Roadwork Build Systems via `/api/guidebook-templates`. They MUST contain:
@@ -143,14 +143,14 @@ Once all open questions are settled:
    ```
 
    - If `guidebook-check` reports any fault (bad heading order, missing header key, Super-side membrane leak, raw secret), fix the draft, tell the Operator what changed, and re-confirm before saving.
-3. Commit and push to `<works>/super-docs`:
+3. Commit and push to `<gh-org>/cc-dispatch-super-docs`:
 
    ```bash
    ./scripts/super-docs.sh guidebook-save "<slug>" "<concise summary, e.g. Create cloudflare-workers template or Add D1 migration SOP>"
    ```
 
 4. Confirm to the Operator briefly:
-   - Saved & pushed at `guidebooks/<slug>.md` in `<works>/super-docs`.
+   - Saved & pushed at `guidebooks/<slug>.md` in `<gh-org>/cc-dispatch-super-docs`.
    - Live immediately on the Works org-wide template store (`https://cc-dispatch-works.<domain>/api/guidebook-templates`) for every Roadwork Crew configured with `/roadwork-config guidebook-templates`.
    - Ask if they want to add to another guidebook, create a second one, or mention which active Roadwork Crews should pull this template on their next shift.
 

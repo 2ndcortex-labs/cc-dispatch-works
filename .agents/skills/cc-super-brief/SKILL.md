@@ -1,11 +1,11 @@
 ---
 name: cc-super-brief
-description: Voice-interactive grilling skill to create or revise a crew's Super-side BRIEF.md (and optional notes/*.md specs) inside <works>/super-docs/projects/<project>/crews/<crew-slug>/ (or standalone crews/<slug>/). Captures concrete per-crew operational reality — Crew Type (Roadwork vs Utility), repositories, environments, current horizon, tooling secret key names, and hard constraints — strictly separated from timeless manifesto philosophy, Build-System charter, and playbook policing.
+description: Voice-interactive grilling skill to create or revise a crew's Super-side BRIEF.md (and optional notes/*.md specs) inside <gh-org>/cc-dispatch-super-docs/projects/<project>/crews/<crew-slug>/ (or standalone crews/<slug>/). Captures concrete per-crew operational reality — Crew Type (Roadwork vs Utility), repositories, environments, current horizon, tooling secret key names, and hard constraints — strictly separated from timeless manifesto philosophy, Build-System charter, and playbook policing.
 ---
 
 # Skill: Super Crew Context Brief (`cc-super-brief`)
 
-Create and evolve the **Super-side per-crew context (`BRIEF.md` and optional `notes/*.md`)** inside **`<works>/super-docs/projects/<project>/crews/<crew-slug>/`** (or standalone `crews/<slug>/`). While `northstar.md`, `manifesto.md`, and `geometry.md` govern the Project and `charter.md` seeds the Build System, `BRIEF.md` gives every ephemeral **Super** immediate concrete grounding on *what exists right now for this specific Crew, where its repos and live environments are, what tooling secret keys it requires, and what the current horizon is* — and is the living Super-side context you update whenever upstream project docs evolve.
+Create and evolve the **Super-side per-crew context (`BRIEF.md` and optional `notes/*.md`)** inside **`<gh-org>/cc-dispatch-super-docs/projects/<project>/crews/<crew-slug>/`** (or standalone `crews/<slug>/`). While `northstar.md`, `manifesto.md`, and `geometry.md` govern the Project and `charter.md` seeds the Build System, `BRIEF.md` gives every ephemeral **Super** immediate concrete grounding on *what exists right now for this specific Crew, where its repos and live environments are, what tooling secret keys it requires, and what the current horizon is* — and is the living Super-side context you update whenever upstream project docs evolve.
 
 > **Always read and follow** `../cc-super-docs/references/standup-constitution.md` (single source of truth for Plane A/B secrets boundary & `BRIEF.md` spec) and `../cc-super-docs/references/voice-grill-protocol.md` (1-question-per-turn, voice-interactive grilling cadence).
 
@@ -79,7 +79,7 @@ Write scannable, concrete Markdown into `"${DOCS_DIR}/BRIEF.md"`:
 - **Overview:** Crew slug, Crew Type (`Roadwork` or `Utility`), one-line primary purpose, current phase.
 - **Repositories & Workspace Topology:** Exact repo list (`nexus-<slug>` if Roadwork, Target Repos, Reference Repos, or Utility `/workspace` layout) with clear read/write vs read-only roles.
 - **Stack, Dependencies & Environments:** Concise bullet list of stack/medium, external services, and non-secret URLs/environments (flagging production / live surfaces clearly).
-- **Applicable Works Guidebook Templates:** Exact kebab-case `<slug>` names from `<works>/super-docs/guidebooks/` that apply to this Crew (and Roadwork's org-wide store URL `https://cc-dispatch-works.<domain>/api/guidebook-templates`).
+- **Applicable Works Guidebook Templates:** Exact kebab-case `<slug>` names from `<gh-org>/cc-dispatch-super-docs/guidebooks/` that apply to this Crew (and Roadwork's org-wide store URL `https://cc-dispatch-works.<domain>/api/guidebook-templates`).
 - **Current Horizon & Immediate Deliverables:** What the Crew is focused on right now (updated cleanly as phases evolve).
 - **Hard External Constraints:** Fixed boundaries imposed from outside (deadlines, compliance, compatibility, external limits).
 - **Tooling Secret Manifest (Plane A — Names Only, Zero Values):** Extra per-crew dev/preview/CLI tooling secret key names and purposes to inject into `crew-tooling-<slug>` (excluding GitHub repo FGTs, LLM Broker keys, and MCP auth already managed by `cc-dispatch`), plus an explicit **Prod-Only / Off-Limits (Plane B)** note listing runtime secrets that must never enter the Crew container.

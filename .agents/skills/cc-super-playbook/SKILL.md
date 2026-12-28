@@ -1,11 +1,11 @@
 ---
 name: cc-super-playbook
-description: Voice-interactive grilling skill to create or revise a crew's PLAYBOOK_local.md inside <works>/super-docs/projects/<project>/crews/<crew-slug>/ (or standalone crews/<slug>/). Captures Super-only overrides to shared/PLAYBOOK.md — Super autonomy vs Operator escalation, verification & visual preview gates, Roadwork vs Utility workflow alignment, and Dispatch work-order pacing.
+description: Voice-interactive grilling skill to create or revise a crew's PLAYBOOK_local.md inside <gh-org>/cc-dispatch-super-docs/projects/<project>/crews/<crew-slug>/ (or standalone crews/<slug>/). Captures Super-only overrides to shared/PLAYBOOK.md — Super autonomy vs Operator escalation, verification & visual preview gates, Roadwork vs Utility workflow alignment, and Dispatch work-order pacing.
 ---
 
 # Skill: Super Local Playbook (`cc-super-playbook`)
 
-Create and evolve **`PLAYBOOK_local.md`** inside **`<works>/super-docs/projects/<project>/crews/<crew-slug>/`**. While `northstar.md`, `manifesto.md`, and `geometry.md` govern the Road Project, `charter.md` governs the Crew's Build System, and `BRIEF.md` captures live operational facts, `PLAYBOOK_local.md` defines **plane-specific governance overrides** applied by the Project's Superintendent (Super) when leading `<crew-slug>` — extending or overriding `shared/PLAYBOOK.md` only where this Crew plane needs tighter gates, higher autonomy, or custom verification. *(Claude Code never reads `PLAYBOOK_local.md`.)*
+Create and evolve **`PLAYBOOK_local.md`** inside **`<gh-org>/cc-dispatch-super-docs/projects/<project>/crews/<crew-slug>/`**. While `northstar.md`, `manifesto.md`, and `geometry.md` govern the Road Project, `charter.md` governs the Crew's Build System, and `BRIEF.md` captures live operational facts, `PLAYBOOK_local.md` defines **plane-specific governance overrides** applied by the Project's Superintendent (Super) when leading `<crew-slug>` — extending or overriding `shared/PLAYBOOK.md` only where this Crew plane needs tighter gates, higher autonomy, or custom verification. *(Claude Code never reads `PLAYBOOK_local.md`.)*
 
 > **Always read and follow** `../cc-super-docs/references/standup-constitution.md` (single source of truth for Plane A/B secrets escalation & `PLAYBOOK_local.md` spec) and `../cc-super-docs/references/voice-grill-protocol.md` (1-question-per-turn, voice-interactive grilling cadence).
 
