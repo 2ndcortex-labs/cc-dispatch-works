@@ -4440,13 +4440,11 @@ try {
   globalThis.fetch = origFetch;
 }
 
-// 9. Test StreamableHTTP remote Works Project MCP endpoint (/mcp/project primary + /mcp/standup legacy alias) end-to-end
+// 9. Test StreamableHTTP remote Works Project MCP endpoint (/mcp/project) end-to-end
 const mcpUrl = 'https://cc-dispatch-works.mytunnels.fyi/mcp/project';
 const rOpt = await worker.fetch(new Request(mcpUrl, { method: 'OPTIONS' }), env);
 assert.equal(rOpt.status, 204);
 assert.equal(rOpt.headers.get('access-control-allow-origin'), '*');
-const rLegacyAlias = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', { method: 'OPTIONS' }), env);
-assert.equal(rLegacyAlias.status, 204);
 
 const rGetMcp = await worker.fetch(new Request(mcpUrl, { method: 'GET' }), env);
 assert.equal(rGetMcp.status, 405);
@@ -4743,7 +4741,7 @@ const ttlDiffDays = (Date.parse(followUpSess.expires_at) - Date.parse(followUpSe
 assert.ok(ttlDiffDays > 364.9 && ttlDiffDays < 365.1, `expected ~365d TTL, got ${ttlDiffDays}`);
 await recProg(db, 'api-crew', { phase: 'done', summary: 'Shipped v1 API milestone', author: 'super' });
 
-const rMcpList = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
+const rMcpList = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/project', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
@@ -4754,7 +4752,7 @@ const mcpToolNames = (mcpListJson.result?.tools || []).map((t) => t.name);
 assert.ok(mcpToolNames.includes('get_project_standup_context'), 'MCP tools/list must include get_project_standup_context');
 assert.ok(mcpToolNames.includes('post_standup_docs'), 'MCP tools/list must include post_standup_docs');
 
-const rCtx = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
+const rCtx = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/project', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -4772,7 +4770,7 @@ assert.equal(ctxData.project_slug, 'highway-one');
 assert.ok(ctxData.recent_progress.some((p) => p.summary.includes('Shipped v1 API milestone')));
 
 // Post a revised charter.md and verify active Super notification includes charter guard
-const rCharterPost = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
+const rCharterPost = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/project', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -4793,7 +4791,7 @@ const advList = await listAdv(db, { workerSlug: 'api-crew', status: 'open', limi
 assert.ok(advList.some((a) => String(a.judgement || '').includes('Stand-Up updated super-docs') && String(a.judgement || '').includes('do NOT silently overwrite')), 'active Super must be notified with charter guard');
 
 // Test Commissioner create_project_work_order (valid crew vs cross-project crew rejection)
-const rOrderOk = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
+const rOrderOk = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/project', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -4810,7 +4808,7 @@ const orderOkJson = await rOrderOk.json();
 assert.equal(orderOkJson.result?.isError, undefined);
 assert.equal(orderOkJson.result?.structuredContent?.crew_slug, 'api-crew');
 
-const rOrderBad = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
+const rOrderBad = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/project', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -4828,7 +4826,7 @@ assert.equal(orderBadJson.result?.isError, true, 'must reject crew not assigned 
 
 // Force expiry on followUpSess and verify rejection
 await db.prepare('UPDATE standup_sessions SET expires_at = ? WHERE token = ?').bind('2020-01-01T00:00:00.000Z', followUpSess.token).run();
-const rExpiredCtx = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/standup', {
+const rExpiredCtx = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/project', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({

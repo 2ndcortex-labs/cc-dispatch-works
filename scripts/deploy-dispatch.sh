@@ -361,7 +361,6 @@ const hostLower = hostname.toLowerCase();
 const appName = `CC Dispatch Works (${hostname}) — Token-Gated Public Endpoints`;
 const domains = [
   `${hostname}/mcp/project`,
-  `${hostname}/mcp/standup`,
   `${hostname}/api/standup/ingest/*`,
   `${hostname}/api/orders/ingest`,
   `${hostname}/api/ideas/ingest`,

@@ -30,7 +30,7 @@ Control plane and infrastructure for **CC Dispatch Works** — an isolated multi
   - **Supervision-Only Machine *(optional — second laptop or teammate)*:** You can also set up a **Supervision-Only workspace** on a completely different machine (using [`cc-super`](https://github.com/2ndcortex-labs/cc-super/blob/main/README.md) with read-only Works credentials and **no** Master Works Admin session) strictly for running Superintendent sessions.
 - **Phone / Voice Commissioner MCPs (Two Distinct Scopes):**
   - **`Works Project Commissioner Specs MCP`** (`https://commissioners.cc-dispatch.app/mcp`) — added **once per Gemini / Claude / ChatGPT account (NOT per Works, NOT per Project)** alongside the `/works-project-commissioner` Skill.
-  - **`Works Project MCP (<works>)`** (`https://<works-host>/mcp/project`) — optional, added **once per deployed Works** for live read/write Project context, doc commits, and Work Orders (secured per call by that Project's dedicated 1-year, revocable `su_...` session prompt minted from **`🏛️ + Commissioner`** / **`🏛️ Commissioner`** on the Dashboard).
+  - **`Works Project MCP (<works>)`** (`https://<works-host>/mcp/project`) — added **once per deployed Works** for live read/write Project context, doc commits, and Work Orders (secured per call by that Project's dedicated 1-year, revocable `su_...` session prompt minted from **`🏛️ + Commissioner`** / **`🏛️ Commissioner`** on the Dashboard).
 
 ## What Gets Created (Dashboard & Crew Terminals)
 

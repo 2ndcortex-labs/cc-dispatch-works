@@ -56,7 +56,7 @@ Once the GCP Project ID is ready:
      ./scripts/deploy-dispatch.sh --works <works> --multi-works
      ```
 3. Confirm the Cloudflare Access path-scoped Bypass app includes:
-   - `/mcp/project` (plus legacy `/mcp/standup`), `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates`, `/api/guidebook-templates/*`, and `/api/llm/*`.
+   - `/mcp/project`, `/api/standup/ingest/*`, `/api/orders/ingest`, `/api/ideas/ingest`, `/api/guidebook-templates`, `/api/guidebook-templates/*`, and `/api/llm/*`.
 4. Confirm the live Dashboard opens at `https://<subdomain>.<SCL_CF_DOMAIN>`, then present this clear **Next Steps** block (labeled **Next Steps**, never "Optional" — and explicitly explaining this happens in the **Gemini app**, not Antigravity, because Gemini Live provides hands-free voice conversation):
    > **Next Steps: Connect the Gemini App (Not Antigravity)**
    > *A **Works Project Commissioner** is designed for initiating projects and working on them on an ongoing basis — especially hands-free by voice. Set this up at `gemini.google.com` (it syncs automatically to your phone) — **ChatGPT and Claude may also work, but the Gemini app is preferred** for **Gemini Live** voice. (You can also do this later and create your first project directly from the Dashboard.)*

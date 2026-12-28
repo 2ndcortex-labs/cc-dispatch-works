@@ -10450,10 +10450,9 @@ export default {
     }
 
     // Remote StreamableHTTP MCP server for Voice Stand-Up clients (Gemini Connected Apps, Claude, ChatGPT).
-    // Safe behind a path-scoped Cloudflare Access Bypass on /mcp/project (and legacy /mcp/standup) with "No authentication" because
+    // Safe behind a path-scoped Cloudflare Access Bypass on /mcp/project with "No authentication" because
     // every tool call validates a 128-bit random `su_...` token in D1 `standup_sessions` and strictly pins access to `projects/<bound-project>/`.
-    // Works Project MCP endpoint (/mcp/project primary, /mcp/standup legacy alias)
-    if (url.pathname === '/mcp/project' || url.pathname === '/mcp/project/' || url.pathname === '/mcp/standup' || url.pathname === '/mcp/standup/') {
+    if (url.pathname === '/mcp/project' || url.pathname === '/mcp/project/') {
       return handleStandupMcpRequest(request, env);
     }
 
