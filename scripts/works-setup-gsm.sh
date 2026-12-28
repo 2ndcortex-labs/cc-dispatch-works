@@ -651,20 +651,34 @@ if [ -z "${RAILWAY_WS_ID}" ] && [ "${ADVANCED_MODE}" = "1" ]; then
   RAILWAY_WS_ID="$(prompt_plain "    Railway Workspace ID" "" "1")"
 fi
 
-# 3. GitHub Org & cc-dispatch-super-docs Token
+# 3. GitHub Org & Works API Token (All repos: Administration + Contents R/W)
+# Used to auto-create cc-dispatch-super-docs, cc-dispatch-guidebooks, and per-Crew nexus-* repos,
+# plus grant Commissioners R/W on docs/guidebooks and RO on project nexus-* repos.
 GITHUB_ORG="${ARG_GITHUB_ORG:-${ORG}}"
 if [ "${ADVANCED_MODE}" = "1" ] && [ -z "${ARG_GITHUB_ORG}" ]; then
-  GITHUB_ORG="$(prompt_plain "    GitHub Organization for cc-dispatch-super-docs" "${ORG}")"
+  GITHUB_ORG="$(prompt_plain "    GitHub Organization for Works repos" "${ORG}")"
 fi
 DEFAULT_SUPER_DOCS_REPO="${GITHUB_ORG}/cc-dispatch-super-docs"
 if [ "${ADVANCED_MODE}" = "1" ]; then
   SUPER_DOCS_REPO="$(prompt_plain "    Super docs repo (<gh-org>/cc-dispatch-super-docs)" "${DEFAULT_SUPER_DOCS_REPO}")"
 else
   SUPER_DOCS_REPO="${DEFAULT_SUPER_DOCS_REPO}"
-  echo "  [OK] Using GitHub Org '${GITHUB_ORG}' (super-docs repo: ${SUPER_DOCS_REPO})."
+  echo "  [OK] Using GitHub Org '${GITHUB_ORG}' (will auto-create/verify ${SUPER_DOCS_REPO} and ${GITHUB_ORG}/cc-dispatch-guidebooks)."
 fi
 SUPER_DOCS_REPO="$(printf '%s' "${SUPER_DOCS_REPO}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
-SUPER_DOCS_RW_TOK="$(prompt_secret "3.  GitHub cc-dispatch-super-docs Token (${SUPER_DOCS_REPO})")"
+SUPER_DOCS_RW_TOK="$(prompt_secret "3.  GitHub Works API Token for '${GITHUB_ORG}' (All repos: Administration + Contents R/W)")"
+GITHUB_ADMIN_TOK="${SUPER_DOCS_RW_TOK}"
+
+if [ -n "${GITHUB_ADMIN_TOK}" ] && [ -x "${SCRIPT_DIR}/init-works-repos.sh" ]; then
+  echo ""
+  echo "  Ensuring '${SUPER_DOCS_REPO}' and '${GITHUB_ORG}/cc-dispatch-guidebooks' exist on GitHub..."
+  if ! GITHUB_TOKEN="${GITHUB_ADMIN_TOK}" "${SCRIPT_DIR}/init-works-repos.sh" \
+    --github-org "${GITHUB_ORG}" \
+    --works "${ORG}" \
+    --super-docs-repo "${SUPER_DOCS_REPO#*/}"; then
+    echo "  [WARN] Auto-creating/seeding Works GitHub repos failed — check token permissions (Administration + Contents: Read and write on '${GITHUB_ORG}'). Continuing GSM setup..." >&2
+  fi
+fi
 
 MCP_BASE=""
 INGEST_TOK=""
@@ -674,7 +688,6 @@ HIPPO_TOK=""
 CLAUDE_TOK=""
 ANTHROPIC_KEY=""
 OPENROUTER_KEY=""
-GITHUB_ADMIN_TOK=""
 SUPER_DOCS_RO_TOK=""
 
 if [ "${ADVANCED_MODE}" = "1" ]; then
@@ -692,7 +705,11 @@ if [ "${ADVANCED_MODE}" = "1" ]; then
   if [ -z "${SUPER_DOCS_RW_TOK}" ]; then
     SUPER_DOCS_RO_TOK="$(prompt_secret "SCL_SUPER_DOCS_RO_TOKEN (Enter to skip)" "1")"
   fi
-  GITHUB_ADMIN_TOK="$(prompt_secret "SCL_GITHUB_ADMIN_TOKEN (Enter to skip)" "1")"
+  ADV_GH_ADMIN_TOK="$(prompt_secret "Override SCL_GITHUB_ADMIN_TOKEN (Enter to reuse prompt 3 token)" "1")"
+  if [ -n "${ADV_GH_ADMIN_TOK}" ]; then
+    GITHUB_ADMIN_TOK="${ADV_GH_ADMIN_TOK}"
+  fi
+  unset ADV_GH_ADMIN_TOK
 fi
 
 [ -z "${MCP_BASE}" ] && MCP_BASE="$(openssl rand -hex 32)"

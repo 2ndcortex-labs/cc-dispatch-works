@@ -3,8 +3,11 @@
 #   1. <gh-org>/cc-dispatch-super-docs  (seeded from templates/super-docs-skeleton/)
 #   2. <gh-org>/cc-dispatch-guidebooks  (reusable Guidebook Templates store)
 #
+# Uses GITHUB_TOKEN / SCL_GITHUB_ADMIN_TOKEN via GitHub REST API directly when set
+# (no `gh` CLI required); falls back to `gh` CLI if no token is provided.
+#
 # Usage:
-#   ./scripts/init-works-repos.sh --github-org <gh-org> [--works <works>] [--super-docs-repo <name>] [--guidebooks-repo <name>]
+#   GITHUB_TOKEN=<pat> ./scripts/init-works-repos.sh --github-org <gh-org> [--works <works>] [--super-docs-repo <name>] [--guidebooks-repo <name>]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,6 +18,7 @@ GH_ORG=""
 WORKS=""
 SUPER_DOCS_NAME="cc-dispatch-super-docs"
 GUIDEBOOKS_NAME="cc-dispatch-guidebooks"
+GH_API_BASE="${GITHUB_API_BASE:-https://api.github.com}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -35,7 +39,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     -h|--help)
-      echo "Usage: ./scripts/init-works-repos.sh --github-org <gh-org> [--works <works>] [--super-docs-repo <name>] [--guidebooks-repo <name>]"
+      echo "Usage: GITHUB_TOKEN=<pat> ./scripts/init-works-repos.sh --github-org <gh-org> [--works <works>] [--super-docs-repo <name>] [--guidebooks-repo <name>]"
       exit 0
       ;;
     *)
@@ -56,14 +60,19 @@ if [ ! -d "${SKELETON_DIR}" ]; then
   exit 1
 fi
 
-if ! command -v gh >/dev/null 2>&1; then
-  echo "ERROR: 'gh' CLI is required (install via 'brew install gh' and run 'gh auth login')." >&2
-  exit 1
-fi
-
-if ! gh auth status >/dev/null 2>&1; then
-  echo "ERROR: 'gh' CLI is not authenticated. Run 'gh auth login' first." >&2
-  exit 1
+TOKEN="${GITHUB_TOKEN:-${SCL_GITHUB_ADMIN_TOKEN:-}}"
+USE_API=0
+if [ -n "${TOKEN}" ]; then
+  USE_API=1
+else
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "ERROR: Set GITHUB_TOKEN (Fine-Grained PAT with Administration + Contents R/W) or install/login with 'gh' CLI." >&2
+    exit 1
+  fi
+  if ! gh auth status >/dev/null 2>&1; then
+    echo "ERROR: 'gh' CLI is not authenticated and GITHUB_TOKEN is unset." >&2
+    exit 1
+  fi
 fi
 
 DOCS_FULL="${GH_ORG}/${SUPER_DOCS_NAME}"
@@ -72,20 +81,103 @@ GB_FULL="${GH_ORG}/${GUIDEBOOKS_NAME}"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
+# Create a private repo via GitHub REST API (org endpoint with personal-account fallback)
+api_repo_exists() {
+  local full="$1"
+  local code=""
+  code="$(curl -s -o /dev/null -w '%{http_code}' \
+    -H "Authorization: Bearer ${TOKEN}" \
+    -H "Accept: application/vnd.github+json" \
+    -H "X-GitHub-Api-Version: 2022-11-28" \
+    "${GH_API_BASE%/}/repos/${full}")"
+  [ "${code}" = "200" ]
+}
+
+api_create_private_repo() {
+  local repo_name="$1"
+  local desc="$2"
+  local auto_init="${3:-false}"
+  local payload=""
+  payload="$(printf '{"name":"%s","description":"%s","private":true,"auto_init":%s}' \
+    "${repo_name}" "${desc}" "${auto_init}")"
+  local resp_file="${TMP_DIR}/gh-create-resp.json"
+  local code=""
+  code="$(curl -s -o "${resp_file}" -w '%{http_code}' \
+    -X POST \
+    -H "Authorization: Bearer ${TOKEN}" \
+    -H "Accept: application/vnd.github+json" \
+    -H "X-GitHub-Api-Version: 2022-11-28" \
+    -H "Content-Type: application/json" \
+    -d "${payload}" \
+    "${GH_API_BASE%/}/orgs/${GH_ORG}/repos")"
+  if [ "${code}" = "404" ]; then
+    # Personal GitHub account (not an Organization)
+    code="$(curl -s -o "${resp_file}" -w '%{http_code}' \
+      -X POST \
+      -H "Authorization: Bearer ${TOKEN}" \
+      -H "Accept: application/vnd.github+json" \
+      -H "X-GitHub-Api-Version: 2022-11-28" \
+      -H "Content-Type: application/json" \
+      -d "${payload}" \
+      "${GH_API_BASE%/}/user/repos")"
+  fi
+  if [ "${code}" != "201" ] && [ "${code}" != "200" ] && [ "${code}" != "422" ]; then
+    echo "ERROR: Failed to create '${GH_ORG}/${repo_name}' via GitHub API (HTTP ${code}). Ensure your GitHub token has Repository Administration: Read and write on '${GH_ORG}'." >&2
+    cat "${resp_file}" >&2 || true
+    return 1
+  fi
+  return 0
+}
+
+# Helper for authenticated git commands without leaking token into remote URL or logs
+AUTH_HEADER=""
+if [ "${USE_API}" = "1" ]; then
+  AUTH_B64="$(printf 'x-access-token:%s' "${TOKEN}" | base64 | tr -d '\r\n')"
+  AUTH_HEADER="AUTHORIZATION: basic ${AUTH_B64}"
+fi
+
+git_authed() {
+  if [ "${USE_API}" = "1" ]; then
+    git -c "http.https://github.com/.extraHeader=${AUTH_HEADER}" "$@"
+  else
+    git "$@"
+  fi
+}
+
 # 1. Create & seed <gh-org>/cc-dispatch-super-docs from local templates/super-docs-skeleton/
-if gh repo view "${DOCS_FULL}" >/dev/null 2>&1; then
-  echo "[init-works-repos] Repo '${DOCS_FULL}' already exists — checking skeleton seed..."
+DOCS_DESC="CC Dispatch Works Super-side documentation & playbooks${WORKS:+ (${WORKS})}"
+if [ "${USE_API}" = "1" ]; then
+  if api_repo_exists "${DOCS_FULL}"; then
+    echo "[init-works-repos] Repo '${DOCS_FULL}' already exists — checking skeleton seed..."
+  else
+    echo "[init-works-repos] Creating private repo '${DOCS_FULL}' via GitHub API..."
+    api_create_private_repo "${SUPER_DOCS_NAME}" "${DOCS_DESC}" "false"
+    sleep 1
+  fi
 else
-  echo "[init-works-repos] Creating private repo '${DOCS_FULL}'..."
-  gh repo create "${DOCS_FULL}" --private --description "CC Dispatch Works Super-side documentation & playbooks${WORKS:+ (${WORKS})}" >/dev/null
+  if gh repo view "${DOCS_FULL}" >/dev/null 2>&1; then
+    echo "[init-works-repos] Repo '${DOCS_FULL}' already exists — checking skeleton seed..."
+  else
+    echo "[init-works-repos] Creating private repo '${DOCS_FULL}'..."
+    gh repo create "${DOCS_FULL}" --private --description "${DOCS_DESC}" >/dev/null
+  fi
 fi
 
 DOCS_WORK="${TMP_DIR}/super-docs"
-if gh repo clone "${DOCS_FULL}" "${DOCS_WORK}" >/dev/null 2>&1; then
-  # Empty repo clone succeeds with no commits yet; detect whether shared/PLAYBOOK.md exists
+CLONE_OK=0
+if [ "${USE_API}" = "1" ]; then
+  if git_authed clone "https://github.com/${DOCS_FULL}.git" "${DOCS_WORK}" >/dev/null 2>&1; then
+    CLONE_OK=1
+  fi
+else
+  if gh repo clone "${DOCS_FULL}" "${DOCS_WORK}" >/dev/null 2>&1; then
+    CLONE_OK=1
+  fi
+fi
+
+if [ "${CLONE_OK}" = "1" ]; then
   if [ ! -f "${DOCS_WORK}/shared/PLAYBOOK.md" ]; then
     echo "[init-works-repos] Seeding '${DOCS_FULL}' from templates/super-docs-skeleton/..."
-    # Copy skeleton files without overwriting any existing files (e.g. existing README.md if non-default)
     (cd "${SKELETON_DIR}" && find . -mindepth 1 -maxdepth 4 -type d | while IFS= read -r d; do mkdir -p "${DOCS_WORK}/${d}"; done)
     (cd "${SKELETON_DIR}" && find . -mindepth 1 -type f | while IFS= read -r f; do
       if [ ! -f "${DOCS_WORK}/${f}" ] || [ "${f}" = "./README.md" ]; then
@@ -100,7 +192,7 @@ if gh repo clone "${DOCS_FULL}" "${DOCS_WORK}" >/dev/null 2>&1; then
       git add -A
       if ! git diff --cached --quiet; then
         git commit -m "Seed ${SUPER_DOCS_NAME} from templates/super-docs-skeleton" >/dev/null
-        git push -u origin main >/dev/null
+        git_authed push -u origin main >/dev/null
         echo "[init-works-repos] [OK] Seeded '${DOCS_FULL}' with super-docs-skeleton (shared/PLAYBOOK.md, shared/templates/, guidebooks/)."
       else
         echo "[init-works-repos] [OK] '${DOCS_FULL}' already contains skeleton files."
@@ -110,17 +202,28 @@ if gh repo clone "${DOCS_FULL}" "${DOCS_WORK}" >/dev/null 2>&1; then
     echo "[init-works-repos] [OK] '${DOCS_FULL}' already seeded (shared/PLAYBOOK.md present)."
   fi
 else
-  echo "ERROR: Could not clone '${DOCS_FULL}' to seed skeleton." >&2
+  echo "ERROR: Could not clone '${DOCS_FULL}' to seed skeleton. Ensure your GitHub token has Contents: Read and write on '${GH_ORG}'." >&2
   exit 1
 fi
 
 # 2. Create & initialize <gh-org>/cc-dispatch-guidebooks
-if gh repo view "${GB_FULL}" >/dev/null 2>&1; then
-  echo "[init-works-repos] [OK] Repo '${GB_FULL}' already exists."
+GB_DESC="Reusable Guidebook Templates (<slug>.md) for CC Dispatch Works${WORKS:+ (${WORKS})}"
+if [ "${USE_API}" = "1" ]; then
+  if api_repo_exists "${GB_FULL}"; then
+    echo "[init-works-repos] [OK] Repo '${GB_FULL}' already exists."
+  else
+    echo "[init-works-repos] Creating private repo '${GB_FULL}' via GitHub API..."
+    api_create_private_repo "${GUIDEBOOKS_NAME}" "${GB_DESC}" "true"
+    echo "[init-works-repos] [OK] Created '${GB_FULL}'."
+  fi
 else
-  echo "[init-works-repos] Creating private repo '${GB_FULL}'..."
-  gh repo create "${GB_FULL}" --private --add-readme --description "Reusable Guidebook Templates (<slug>.md) for CC Dispatch Works${WORKS:+ (${WORKS})}" >/dev/null
-  echo "[init-works-repos] [OK] Created '${GB_FULL}'."
+  if gh repo view "${GB_FULL}" >/dev/null 2>&1; then
+    echo "[init-works-repos] [OK] Repo '${GB_FULL}' already exists."
+  else
+    echo "[init-works-repos] Creating private repo '${GB_FULL}'..."
+    gh repo create "${GB_FULL}" --private --add-readme --description "${GB_DESC}" >/dev/null
+    echo "[init-works-repos] [OK] Created '${GB_FULL}'."
+  fi
 fi
 
 echo "[init-works-repos] Done! Both '${DOCS_FULL}' and '${GB_FULL}' are ready."

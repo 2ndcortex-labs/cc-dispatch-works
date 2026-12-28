@@ -4474,10 +4474,13 @@ assert.equal(rNotif.status, 202);
 
 const rTools = await mcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
 assert.equal(rTools.status, 200);
-assert.equal(rTools.json.result.tools.length, 3);
+assert.equal(rTools.json.result.tools.length, 6);
 assert.ok(rTools.json.result.tools.some((t) => t.name === 'get_project_standup_context'));
 assert.ok(rTools.json.result.tools.some((t) => t.name === 'post_standup_docs'));
 assert.ok(rTools.json.result.tools.some((t) => t.name === 'create_project_work_order'));
+assert.ok(rTools.json.result.tools.some((t) => t.name === 'get_works_guidebook'));
+assert.ok(rTools.json.result.tools.some((t) => t.name === 'upsert_works_guidebook'));
+assert.ok(rTools.json.result.tools.some((t) => t.name === 'read_project_nexus'));
 
 // Mint a dedicated stand-up session for MCP testing
 const rMcpLaunch = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/launch', {
@@ -4823,6 +4826,124 @@ const rOrderBad = await worker.fetch(new Request('https://cc-dispatch-works.mytu
 }), env);
 const orderBadJson = await rOrderBad.json();
 assert.equal(orderBadJson.result?.isError, true, 'must reject crew not assigned to bound project');
+
+// Test Commissioner Guidebooks R/W (get_works_guidebook, upsert_works_guidebook) & Project Nexus RO (read_project_nexus)
+assert.ok(mcpToolNames.includes('get_works_guidebook'), 'MCP tools/list must include get_works_guidebook');
+assert.ok(mcpToolNames.includes('upsert_works_guidebook'), 'MCP tools/list must include upsert_works_guidebook');
+assert.ok(mcpToolNames.includes('read_project_nexus'), 'MCP tools/list must include read_project_nexus');
+
+{
+  const origFetch = globalThis.fetch;
+  const gbFiles = new Map();
+  const envWithGh = { ...env, GITHUB_ORG: 'acme-works', ROSTER_NAME: 'acme-works', ORG_NAME: 'acme-works', GITHUB_ADMIN_TOKEN: 'ghp_mock_works_token' };
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    const method = String(init.method || 'GET').toUpperCase();
+    if (u === 'https://api.github.com/repos/acme-works/cc-dispatch-guidebooks' && method === 'GET') {
+      return new Response(JSON.stringify({ name: 'cc-dispatch-guidebooks', html_url: 'https://github.com/acme-works/cc-dispatch-guidebooks', archived: false }), { status: 200 });
+    }
+    const gbFileMatch = u.match(/^https:\/\/api\.github\.com\/repos\/acme-works\/cc-dispatch-guidebooks\/contents\/([^/?]+)$/);
+    if (gbFileMatch) {
+      const fname = decodeURIComponent(gbFileMatch[1]);
+      if (method === 'PUT') {
+        const body = JSON.parse(String(init.body || '{}'));
+        const decoded = Buffer.from(String(body.content || ''), 'base64').toString('utf8');
+        gbFiles.set(fname, decoded);
+        return new Response(JSON.stringify({
+          content: { path: fname, html_url: `https://github.com/acme-works/cc-dispatch-guidebooks/blob/main/${fname}` },
+          commit: { sha: 'abc1234567890abcdef' },
+        }), { status: 201 });
+      }
+      if (method === 'GET') {
+        if (!gbFiles.has(fname)) return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+        const accept = String(init.headers?.Accept || init.headers?.accept || '');
+        if (accept.includes('raw')) return new Response(gbFiles.get(fname), { status: 200 });
+        return new Response(JSON.stringify({ sha: 'oldsha123', content: Buffer.from(gbFiles.get(fname)).toString('base64'), encoding: 'base64' }), { status: 200 });
+      }
+    }
+    if (u === 'https://api.github.com/repos/acme-works/nexus-api-crew/contents/roadwork/charter.md' && method === 'GET') {
+      return new Response(JSON.stringify({
+        type: 'file',
+        path: 'roadwork/charter.md',
+        size: 32,
+        encoding: 'base64',
+        content: Buffer.from('# Nexus Charter for api-crew\n').toString('base64'),
+        html_url: 'https://github.com/acme-works/nexus-api-crew/blob/main/roadwork/charter.md',
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+  };
+  try {
+    const rGbPut = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/project', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 41,
+        method: 'tools/call',
+        params: {
+          name: 'upsert_works_guidebook',
+          arguments: { standup_token: followUpSess.token, slug: 'cloudflare-workers', content: '# Cloudflare Workers Guidebook\nUse D1 + strict CSP.' },
+        },
+      }),
+    }), envWithGh);
+    const gbPutJson = await rGbPut.json();
+    assert.equal(gbPutJson.result?.isError, undefined, 'upsert_works_guidebook must succeed');
+    assert.equal(gbPutJson.result?.structuredContent?.repo, 'acme-works/cc-dispatch-guidebooks');
+
+    const rGbGet = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/project', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 42,
+        method: 'tools/call',
+        params: {
+          name: 'get_works_guidebook',
+          arguments: { standup_token: followUpSess.token, slug: 'cloudflare-workers' },
+        },
+      }),
+    }), envWithGh);
+    const gbGetJson = await rGbGet.json();
+    assert.equal(gbGetJson.result?.isError, undefined, 'get_works_guidebook must succeed');
+    assert.ok(String(gbGetJson.result?.structuredContent?.content || '').includes('Use D1 + strict CSP.'));
+
+    const rNexusOk = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/project', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 43,
+        method: 'tools/call',
+        params: {
+          name: 'read_project_nexus',
+          arguments: { standup_token: followUpSess.token, crew_slug: 'api-crew', path: 'roadwork/charter.md' },
+        },
+      }),
+    }), envWithGh);
+    const nexusOkJson = await rNexusOk.json();
+    assert.equal(nexusOkJson.result?.isError, undefined, 'read_project_nexus must succeed for crew in bound project');
+    assert.ok(String(nexusOkJson.result?.structuredContent?.content || '').includes('# Nexus Charter for api-crew'));
+
+    const rNexusBad = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/project', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 44,
+        method: 'tools/call',
+        params: {
+          name: 'read_project_nexus',
+          arguments: { standup_token: followUpSess.token, crew_slug: 'other-project-crew', path: 'roadwork/charter.md' },
+        },
+      }),
+    }), envWithGh);
+    const nexusBadJson = await rNexusBad.json();
+    assert.equal(nexusBadJson.result?.isError, true, 'read_project_nexus must reject crew from another project');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+}
 
 // Force expiry on followUpSess and verify rejection
 await db.prepare('UPDATE standup_sessions SET expires_at = ? WHERE token = ?').bind('2020-01-01T00:00:00.000Z', followUpSess.token).run();

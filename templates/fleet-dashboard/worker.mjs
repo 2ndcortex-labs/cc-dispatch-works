@@ -120,8 +120,11 @@ import {
   listGuidebookTemplates,
   parseGeometryPlanes,
   parseGitHubRepoInput,
+  readCrewNexusRepo,
+  readWorksGuidebookTemplate,
   resolveGitHubOwner,
   resolveNexusRepoPrefix,
+  writeWorksGuidebookTemplate,
 } from './docs.mjs';
 import {
   getHippocampusMeta,
@@ -501,6 +504,18 @@ async function buildProjectStandupContext(env, rawToken, { includeDocContents = 
 
   const guidebookInfo = await listOrgGuidebookTemplateSlugs(env).catch(() => ({ repoUrl: '', slugs: [] }));
 
+  const ghOwner = resolveGitHubOwner(env);
+  const nexusPrefix = resolveNexusRepoPrefix(env);
+  const resolveCrewNexusRepo = (c) => {
+    const slug = c?.slug || c?.crew_slug || '';
+    const raw = String(c?.nexus_git_remote || c?.nexus_repo || '').trim();
+    if (raw) {
+      const parsed = parseGitHubRepoInput(raw, ghOwner);
+      if (parsed) return parsed.fullName;
+    }
+    return ghOwner && slug ? `${ghOwner}/${nexusPrefix}${slug}` : '';
+  };
+
   return {
     project_slug: projectSlug,
     project_status: rp?.status || 'briefing',
@@ -509,8 +524,13 @@ async function buildProjectStandupContext(env, rawToken, { includeDocContents = 
     guidebook_templates_repo: guidebookInfo.repoUrl || '',
     guidebook_templates: Array.isArray(guidebookInfo.slugs) ? guidebookInfo.slugs : [],
     crews: Array.isArray(rp?.crews)
-      ? rp.crews.map((c) => ({ slug: c.slug || c.crew_slug, crew_type: c.crew_type || c.flavor || '', status: c.status || '' }))
-      : crewSlugs.map((s) => ({ slug: s })),
+      ? rp.crews.map((c) => ({
+          slug: c.slug || c.crew_slug,
+          crew_type: c.crew_type || c.flavor || '',
+          status: c.status || '',
+          nexus_repo: resolveCrewNexusRepo(c),
+        }))
+      : crewSlugs.map((s) => ({ slug: s, nexus_repo: resolveCrewNexusRepo({ slug: s }) })),
     recent_progress: progressUpdates.slice(0, 15),
     recent_work_orders: workOrders.slice(0, 15),
     open_external_waits: externalWaits.slice(0, 12),
@@ -774,6 +794,166 @@ const STANDUP_CREATE_ORDER_TOOL_DEF = {
   },
 };
 
+const STANDUP_GET_GUIDEBOOK_TOOL_DEF = {
+  name: 'get_works_guidebook',
+  title: 'Get Works Guidebook Template',
+  description:
+    'Read a reusable Works Guidebook Template (<slug>.md) from the Works cc-dispatch-guidebooks store (or list all available guidebook slugs when slug is omitted). Requires a valid standup_token (su_...).',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      standup_token: {
+        type: 'string',
+        description: 'Unique Commissioner session token (su_...) from Turn 1.',
+      },
+      standup_post_url: {
+        type: 'string',
+        description: 'Optional full STANDUP_POST_URL; token is extracted automatically if standup_token is omitted.',
+      },
+      slug: {
+        type: 'string',
+        description: 'Optional lowercase kebab-case guidebook slug (e.g. "cloudflare-workers"). Omit to list all available guidebooks.',
+      },
+    },
+  },
+  annotations: {
+    title: 'Get Works Guidebook Template',
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+};
+
+const STANDUP_UPSERT_GUIDEBOOK_TOOL_DEF = {
+  name: 'upsert_works_guidebook',
+  title: 'Create or Update Works Guidebook Template',
+  description:
+    'Create or update a reusable Works Guidebook Template (<slug>.md) in the Works cc-dispatch-guidebooks repository. Requires a valid standup_token (su_...). Never include raw secrets — key names only.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      standup_token: {
+        type: 'string',
+        description: 'Unique Commissioner session token (su_...) from Turn 1.',
+      },
+      standup_post_url: {
+        type: 'string',
+        description: 'Optional full STANDUP_POST_URL; token is extracted automatically if standup_token is omitted.',
+      },
+      slug: {
+        type: 'string',
+        description: 'Lowercase kebab-case guidebook slug (e.g. "cloudflare-workers", "railway-deploys").',
+      },
+      content: {
+        type: 'string',
+        description: 'Full Markdown content for <slug>.md (never include secret values).',
+      },
+      commit_message: {
+        type: 'string',
+        description: 'Optional short commit message summarizing the guidebook addition or update.',
+      },
+    },
+    required: ['slug', 'content'],
+  },
+  annotations: {
+    title: 'Create or Update Works Guidebook Template',
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+};
+
+const STANDUP_READ_NEXUS_TOOL_DEF = {
+  name: 'read_project_nexus',
+  title: 'Read Project Crew Nexus Repo (Read-Only)',
+  description:
+    'Strictly read-only inspection of a Crew\'s nexus-* repository (list directory or read a file such as roadwork/charter.md, roadwork/atlas.md, or roadwork/progress.md) strictly for a Crew belonging to the single Project bound to standup_token (su_...).',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      standup_token: {
+        type: 'string',
+        description: 'Unique Commissioner session token (su_...) from Turn 1.',
+      },
+      standup_post_url: {
+        type: 'string',
+        description: 'Optional full STANDUP_POST_URL; token is extracted automatically if standup_token is omitted.',
+      },
+      crew_slug: {
+        type: 'string',
+        description: 'Crew slug belonging to this Project.',
+      },
+      path: {
+        type: 'string',
+        description: 'Optional relative path inside the crew\'s nexus-* repo (e.g. "" for root, "roadwork", or "roadwork/charter.md").',
+      },
+    },
+    required: ['crew_slug'],
+  },
+  annotations: {
+    title: 'Read Project Crew Nexus Repo (Read-Only)',
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+};
+
+async function verifyStandupSessionOrThrow(env, rawToken) {
+  if (!env.DB) {
+    const err = new Error('D1 database binding (DB) not configured');
+    err.status = 503;
+    throw err;
+  }
+  const token = String(rawToken || '').trim();
+  const session = await getStandupSession(env.DB, token, { includeRevoked: false, includeExpired: false });
+  if (!session) {
+    const err = new Error('Forbidden: Invalid, expired, or revoked Stand-Up token.');
+    err.status = 403;
+    throw err;
+  }
+  return session;
+}
+
+async function readStandupProjectNexus(env, rawToken, args = {}) {
+  const session = await verifyStandupSessionOrThrow(env, rawToken);
+  const projectSlug = session.project_slug;
+  const crewSlug = String(args.crew_slug || args.crewSlug || session.crew_slug || '').trim().toLowerCase();
+  if (!crewSlug || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(crewSlug)) {
+    const err = new Error('Missing or invalid crew_slug.');
+    err.status = 400;
+    throw err;
+  }
+  const rp = await getRoadProject(env.DB, projectSlug).catch(() => null);
+  const projectCrews = Array.isArray(rp?.crews) ? rp.crews : [];
+  const matchedCrew = projectCrews.find((c) => (c.slug || c.crew_slug) === crewSlug);
+  const allowed = Boolean(matchedCrew) || session.crew_slug === crewSlug;
+  if (!allowed) {
+    const err = new Error(`Forbidden: Crew "${crewSlug}" is not assigned to Project "${projectSlug}".`);
+    err.status = 403;
+    throw err;
+  }
+  const ghOwner = resolveGitHubOwner(env);
+  const nexusPrefix = resolveNexusRepoPrefix(env);
+  const rawNexus = String(matchedCrew?.nexus_git_remote || matchedCrew?.nexus_repo || '').trim()
+    || (ghOwner ? `${ghOwner}/${nexusPrefix}${crewSlug}` : '');
+  if (!rawNexus) {
+    const err = new Error(`Cannot determine nexus repository for crew "${crewSlug}".`);
+    err.status = 404;
+    throw err;
+  }
+  const relPath = String(args.path || '').trim();
+  const res = await readCrewNexusRepo(env, rawNexus, relPath);
+  if (!res.ok) {
+    const err = new Error(res.error || 'Failed to read nexus repository.');
+    err.status = res.status || 502;
+    throw err;
+  }
+  return { ...res, project_slug: projectSlug, crew_slug: crewSlug };
+}
+
 async function createStandupProjectWorkOrder(env, rawToken, args = {}) {
   if (!env.DB) {
     const err = new Error('D1 database binding (DB) not configured');
@@ -898,6 +1078,8 @@ async function dispatchStandupMcpMessage(msg, env, requestUrl = '') {
           'You are the Commissioner for this Project. For follow-up reviews, call get_project_standup_context with the standup_token (su_...) ' +
           'from Turn 1 to read current docs, recent progress, work orders, open blockers, and Suggestion Box ideas. ' +
           'Call post_standup_docs whenever Project/Workstream docs are ready or revised (prior docs are preserved as .r1.md/.r2.md), ' +
+          'call get_works_guidebook / upsert_works_guidebook to read or create/update Works-wide guidebook templates in cc-dispatch-guidebooks, ' +
+          'call read_project_nexus for read-only inspection of a Project Crew\'s nexus-* repo, ' +
           'and call create_project_work_order to queue a Work Order or route a Suggestion Box idea to a Crew in this Project.',
       },
     };
@@ -906,7 +1088,16 @@ async function dispatchStandupMcpMessage(msg, env, requestUrl = '') {
     return {
       jsonrpc: '2.0',
       id: msg.id,
-      result: { tools: [STANDUP_GET_CONTEXT_TOOL_DEF, STANDUP_MCP_TOOL_DEF, STANDUP_CREATE_ORDER_TOOL_DEF] },
+      result: {
+        tools: [
+          STANDUP_GET_CONTEXT_TOOL_DEF,
+          STANDUP_MCP_TOOL_DEF,
+          STANDUP_CREATE_ORDER_TOOL_DEF,
+          STANDUP_GET_GUIDEBOOK_TOOL_DEF,
+          STANDUP_UPSERT_GUIDEBOOK_TOOL_DEF,
+          STANDUP_READ_NEXUS_TOOL_DEF,
+        ],
+      },
     };
   }
   if (method === 'resources/list') {
@@ -918,11 +1109,19 @@ async function dispatchStandupMcpMessage(msg, env, requestUrl = '') {
   if (method === 'tools/call') {
     const toolName = String(params.name || '').trim();
     const args = (params.arguments && typeof params.arguments === 'object') ? params.arguments : {};
-    if (toolName !== 'post_standup_docs' && toolName !== 'get_project_standup_context' && toolName !== 'create_project_work_order') {
+    const knownTools = new Set([
+      'post_standup_docs',
+      'get_project_standup_context',
+      'create_project_work_order',
+      'get_works_guidebook',
+      'upsert_works_guidebook',
+      'read_project_nexus',
+    ]);
+    if (!knownTools.has(toolName)) {
       return {
         jsonrpc: '2.0',
         id: msg.id,
-        error: { code: -32602, message: `Unknown tool "${toolName}". Available tools: get_project_standup_context, post_standup_docs, create_project_work_order` },
+        error: { code: -32602, message: `Unknown tool "${toolName}". Available tools: ${Array.from(knownTools).join(', ')}` },
       };
     }
     const token = extractStandupTokenFromArgs(args);
@@ -935,6 +1134,100 @@ async function dispatchStandupMcpMessage(msg, env, requestUrl = '') {
           content: [{ type: 'text', text: 'Error: Missing or invalid standup_token (expected su_... token from Turn 1).' }],
         },
       };
+    }
+    if (toolName === 'get_works_guidebook') {
+      try {
+        await verifyStandupSessionOrThrow(env, token);
+        const slug = String(args.slug || '').trim();
+        if (!slug) {
+          const list = await listOrgGuidebookTemplateSlugs(env);
+          const payload = { ok: true, repo_url: list.repoUrl || '', slugs: list.slugs || [] };
+          return {
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: {
+              content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+              structuredContent: payload,
+            },
+          };
+        }
+        const gb = await readWorksGuidebookTemplate(env, slug);
+        if (!gb.ok) {
+          return {
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: {
+              isError: true,
+              content: [{ type: 'text', text: `Error: ${gb.error || 'Guidebook not found.'}` }],
+            },
+          };
+        }
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            content: [{ type: 'text', text: gb.content }],
+            structuredContent: gb,
+          },
+        };
+      } catch (err) {
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }],
+          },
+        };
+      }
+    }
+    if (toolName === 'upsert_works_guidebook') {
+      try {
+        await verifyStandupSessionOrThrow(env, token);
+        const res = await writeWorksGuidebookTemplate(env, args.slug, args.content, {
+          message: args.commit_message || args.message || '',
+        });
+        const verb = res.created ? 'Created' : 'Updated';
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            content: [{ type: 'text', text: `${verb} Works guidebook "${res.slug}" in ${res.repo} (${res.path}, commit ${res.shortSha || 'ok'}).` }],
+            structuredContent: res,
+          },
+        };
+      } catch (err) {
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }],
+          },
+        };
+      }
+    }
+    if (toolName === 'read_project_nexus') {
+      try {
+        const res = await readStandupProjectNexus(env, token, args);
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            content: [{ type: 'text', text: res.type === 'file' ? res.content : JSON.stringify(res, null, 2) }],
+            structuredContent: res,
+          },
+        };
+      } catch (err) {
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }],
+          },
+        };
+      }
     }
     if (toolName === 'create_project_work_order') {
       try {

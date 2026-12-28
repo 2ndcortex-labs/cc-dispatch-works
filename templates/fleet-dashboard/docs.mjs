@@ -57,11 +57,11 @@ function resolveDocsRepoCandidates(env = {}) {
 }
 
 function resolveDocsToken(env = {}) {
-  return cleanToken(env.SUPER_DOCS_RO_TOKEN || env.SUPER_DOCS_RW_TOKEN);
+  return cleanToken(env.SUPER_DOCS_RO_TOKEN || env.SUPER_DOCS_RW_TOKEN || env.GITHUB_ADMIN_TOKEN);
 }
 
 function resolveDocsWriteToken(env = {}) {
-  return cleanToken(env.SUPER_DOCS_RW_TOKEN);
+  return cleanToken(env.SUPER_DOCS_RW_TOKEN || env.GITHUB_ADMIN_TOKEN);
 }
 
 export function canWriteSuperDocs(env = {}) {
@@ -1517,4 +1517,295 @@ export async function listOrgGuidebookTemplateSlugs(env, { apiBase = GITHUB_API_
     repoUrl,
     slugs: Array.from(slugSet).sort(),
   };
+}
+
+const GUIDEBOOK_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function encodeUtf8ToBase64(text) {
+  const bytes = new TextEncoder().encode(String(text || ''));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
+function decodeBase64ToUtf8(b64) {
+  const clean = String(b64 || '').replace(/\s+/g, '');
+  if (!clean) return '';
+  const bin = atob(clean);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+}
+
+/**
+ * Read a single Works Guidebook Template (`<slug>.md`) from the Works' discovered
+ * `cc-dispatch-guidebooks` repository, falling back to `cc-dispatch-super-docs/guidebooks/<slug>.md`.
+ */
+export async function readWorksGuidebookTemplate(env = {}, rawSlug = '', { apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}) {
+  const slug = String(rawSlug || '').trim().toLowerCase().replace(/\.md$/i, '');
+  if (!slug || slug.length > 80 || !GUIDEBOOK_SLUG_RE.test(slug)) {
+    return { ok: false, status: 400, error: 'Invalid guidebook slug (expected lowercase kebab-case, e.g. "cloudflare-workers").' };
+  }
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  const token = cleanToken(env.GITHUB_ADMIN_TOKEN || env.SUPER_DOCS_RW_TOKEN || env.SUPER_DOCS_RO_TOKEN || '');
+  const rawHeaders = token
+    ? githubHeaders(token, 'application/vnd.github.raw+json')
+    : { Accept: 'application/vnd.github.raw+json', 'User-Agent': 'cc-dispatch-works' };
+
+  try {
+    const repoUrl = await discoverWorksGuidebookTemplatesRepo(env, { apiBase: base, fetchImpl });
+    if (repoUrl) {
+      const m = repoUrl.match(/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i);
+      if (m) {
+        const owner = m[1];
+        const repo = m[2];
+        const path = `${slug}.md`;
+        const res = await fetchImpl(`${base}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodePathSegments(path)}`, {
+          method: 'GET',
+          headers: rawHeaders,
+        });
+        if (res.ok) {
+          const content = await res.text();
+          return {
+            ok: true,
+            slug,
+            repo: `${owner}/${repo}`,
+            path,
+            htmlUrl: `https://github.com/${owner}/${repo}/blob/main/${path}`,
+            content,
+          };
+        }
+      }
+    }
+  } catch {}
+
+  // Fallback to cc-dispatch-super-docs/guidebooks/<slug>.md
+  try {
+    const fallback = await getGuidebookTemplate(env, slug, { forceFresh: true });
+    if (fallback && fallback.content) {
+      return {
+        ok: true,
+        slug,
+        repo: fallback.repo || cleanDocsRepo(env.SUPER_DOCS_REPO),
+        path: fallback.path || `guidebooks/${slug}.md`,
+        htmlUrl: fallback.htmlUrl || '',
+        content: fallback.content,
+      };
+    }
+  } catch {}
+
+  return { ok: false, status: 404, error: `Guidebook "${slug}" not found in Works guidebooks store.` };
+}
+
+/**
+ * Create or update a Works Guidebook Template (`<slug>.md`) in the Works' `cc-dispatch-guidebooks`
+ * repository (auto-creating `<owner>/cc-dispatch-guidebooks` if missing and GITHUB_ADMIN_TOKEN is set).
+ */
+export async function writeWorksGuidebookTemplate(
+  env = {},
+  rawSlug = '',
+  rawContent = '',
+  { message = '', apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}
+) {
+  const slug = String(rawSlug || '').trim().toLowerCase().replace(/\.md$/i, '');
+  if (!slug || slug.length > 80 || !GUIDEBOOK_SLUG_RE.test(slug)) {
+    const err = new Error('Invalid guidebook slug (expected lowercase kebab-case, e.g. "cloudflare-workers").');
+    err.status = 400;
+    throw err;
+  }
+  const content = String(rawContent || '');
+  if (!content.trim()) {
+    const err = new Error('Guidebook content must be non-empty Markdown.');
+    err.status = 400;
+    throw err;
+  }
+  const secretLeakRe = /\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:ant-|or-v1-)?[A-Za-z0-9_-]{20,}|cfast_[A-Za-z0-9_-]{20,})\b/;
+  if (secretLeakRe.test(content)) {
+    const err = new Error('Refusing to commit guidebook: detected raw secret/token value. Use key names only.');
+    err.status = 400;
+    throw err;
+  }
+
+  const token = cleanToken(env.GITHUB_ADMIN_TOKEN || env.SUPER_DOCS_RW_TOKEN || '');
+  if (!token) {
+    const err = new Error('GitHub write token (GITHUB_ADMIN_TOKEN / SUPER_DOCS_RW_TOKEN) is not configured on this Works.');
+    err.status = 503;
+    throw err;
+  }
+
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  let owner = '';
+  let repo = '';
+
+  const discoveredUrl = await discoverWorksGuidebookTemplatesRepo(env, { apiBase: base, fetchImpl }).catch(() => '');
+  if (discoveredUrl) {
+    const m = discoveredUrl.match(/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i);
+    if (m) {
+      owner = m[1];
+      repo = m[2];
+    }
+  }
+
+  if (!owner || !repo) {
+    owner = resolveGitHubOwner(env);
+    repo = 'cc-dispatch-guidebooks';
+    if (!owner) {
+      const err = new Error('Cannot resolve Works GitHub organization for cc-dispatch-guidebooks.');
+      err.status = 503;
+      throw err;
+    }
+    // Attempt to auto-create private cc-dispatch-guidebooks repo if missing
+    const createPayload = JSON.stringify({
+      name: repo,
+      description: 'Reusable Guidebook Templates (<slug>.md) for CC Dispatch Works',
+      private: true,
+      auto_init: true,
+    });
+    const createHeaders = { ...githubHeaders(token), 'Content-Type': 'application/json' };
+    let createRes = await fetchImpl(`${base}/orgs/${encodeURIComponent(owner)}/repos`, {
+      method: 'POST',
+      headers: createHeaders,
+      body: createPayload,
+    });
+    if (createRes.status === 404) {
+      createRes = await fetchImpl(`${base}/user/repos`, {
+        method: 'POST',
+        headers: createHeaders,
+        body: createPayload,
+      });
+    }
+    if (!createRes.ok && createRes.status !== 422) {
+      const errBody = await createRes.json().catch(() => ({}));
+      const err = new Error(`Failed to create ${owner}/${repo} (HTTP ${createRes.status}): ${errBody.message || 'check GITHUB_ADMIN_TOKEN permissions'}`);
+      err.status = createRes.status;
+      throw err;
+    }
+  }
+
+  const path = `${slug}.md`;
+  const fileUrl = `${base}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodePathSegments(path)}`;
+
+  // Check if file already exists to obtain its SHA for updates
+  let existingSha = '';
+  try {
+    const getRes = await fetchImpl(fileUrl, { method: 'GET', headers: githubHeaders(token) });
+    if (getRes.ok) {
+      const existing = await getRes.json().catch(() => ({}));
+      if (existing && typeof existing.sha === 'string') existingSha = existing.sha;
+    }
+  } catch {}
+
+  const commitMsg = String(message || '').trim() || `guidebooks(${slug}): ${existingSha ? 'update' : 'create'} guidebook template`;
+  const putBody = {
+    message: commitMsg,
+    content: encodeUtf8ToBase64(content.endsWith('\n') ? content : `${content}\n`),
+    ...(existingSha ? { sha: existingSha } : {}),
+  };
+
+  const putRes = await fetchImpl(fileUrl, {
+    method: 'PUT',
+    headers: { ...githubHeaders(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify(putBody),
+  });
+  if (!putRes.ok) {
+    const errBody = await putRes.json().catch(() => ({}));
+    const err = new Error(`Failed to write ${owner}/${repo}/${path} (HTTP ${putRes.status}): ${errBody.message || 'check GitHub token Contents: Read & Write permission'}`);
+    err.status = putRes.status;
+    throw err;
+  }
+  const putJson = await putRes.json().catch(() => ({}));
+  const commitSha = String(putJson?.commit?.sha || '');
+  return {
+    ok: true,
+    slug,
+    repo: `${owner}/${repo}`,
+    path,
+    created: !existingSha,
+    commitSha,
+    shortSha: commitSha ? commitSha.slice(0, 7) : '',
+    htmlUrl: String(putJson?.content?.html_url || `https://github.com/${owner}/${repo}/blob/main/${path}`),
+  };
+}
+
+/**
+ * Strictly READ-ONLY inspection of a Crew's `nexus-*` repository (directory listing or file read).
+ * Callers MUST verify that the requested crew belongs to the session's bound Project before calling.
+ */
+export async function readCrewNexusRepo(
+  env = {},
+  rawRepo = '',
+  rawPath = '',
+  { maxChars = 12000, apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}
+) {
+  const parsed = parseGitHubRepoInput(rawRepo, resolveGitHubOwner(env));
+  if (!parsed) {
+    return { ok: false, status: 400, error: 'Invalid or missing nexus repository identifier.' };
+  }
+  const cleanPath = String(rawPath || '').trim().replace(/^\/+|\/+$/g, '');
+  if (cleanPath.includes('..') || cleanPath.includes('\\') || cleanPath.includes('//')) {
+    return { ok: false, status: 400, error: 'Invalid path inside nexus repository.' };
+  }
+
+  const token = cleanToken(env.GITHUB_ADMIN_TOKEN || env.SUPER_DOCS_RW_TOKEN || env.SUPER_DOCS_RO_TOKEN || '');
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  const headers = token
+    ? githubHeaders(token)
+    : { Accept: 'application/vnd.github+json', 'User-Agent': 'cc-dispatch-works' };
+
+  const suffix = cleanPath ? `/${encodePathSegments(cleanPath)}` : '';
+  const url = `${base}/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repoName)}/contents${suffix}`;
+  const res = await fetchImpl(url, { method: 'GET', headers });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    return {
+      ok: false,
+      status: res.status,
+      repo: parsed.fullName,
+      path: cleanPath,
+      error: res.status === 404
+        ? `Path "${cleanPath || '/'}" not found in ${parsed.fullName}.`
+        : `GitHub read failed for ${parsed.fullName} (HTTP ${res.status}): ${errBody.message || 'check token permissions'}`,
+    };
+  }
+  const data = await res.json().catch(() => null);
+  if (Array.isArray(data)) {
+    return {
+      ok: true,
+      type: 'dir',
+      repo: parsed.fullName,
+      path: cleanPath || '/',
+      entries: data
+        .map((item) => ({
+          name: String(item.name || ''),
+          path: String(item.path || ''),
+          type: String(item.type || ''),
+          size: Number(item.size || 0),
+        }))
+        .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1)),
+    };
+  }
+  if (data && data.type === 'file') {
+    let content = '';
+    if (data.encoding === 'base64' && typeof data.content === 'string') {
+      content = decodeBase64ToUtf8(data.content);
+    } else if (typeof data.content === 'string') {
+      content = data.content;
+    }
+    const truncated = content.length > maxChars;
+    return {
+      ok: true,
+      type: 'file',
+      repo: parsed.fullName,
+      path: String(data.path || cleanPath),
+      size: Number(data.size || content.length),
+      htmlUrl: String(data.html_url || `https://github.com/${parsed.fullName}/blob/main/${cleanPath}`),
+      truncated,
+      content: truncated ? content.slice(0, maxChars) + '\n... [truncated]' : content,
+    };
+  }
+  return { ok: false, status: 500, repo: parsed.fullName, path: cleanPath, error: 'Unexpected GitHub contents response.' };
 }

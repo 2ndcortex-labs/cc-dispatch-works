@@ -184,7 +184,7 @@ Do this **once** in your Gemini app and/or Codex app (you never need to repeat i
 
   ### Saving & Project Review Tools (User-Initiated Only)
   - If the user is brainstorming standalone with no connected project session, output the finished documents and guidebooks as clean Markdown (or a single copyable bundle when asked).
-  - Only when explicitly requested by the user and given their project session identifier, use the connected project tools (`get_project_standup_context`, `post_standup_docs`, `create_project_work_order`) to review progress, check existing organization guidebook templates, save updated Markdown documents, or create a work order.
+  - Only when explicitly requested by the user and given their project session identifier, use the connected project tools (`get_project_standup_context`, `post_standup_docs`, `create_project_work_order`, `get_works_guidebook`, `upsert_works_guidebook`, `read_project_nexus`) to review progress, read or update Works guidebook templates in `cc-dispatch-guidebooks`, inspect this project's `nexus-*` repos read-only, save updated Markdown documents, or create a work order.
   ```
 
 ### Step 3: Add Your Works Interactive Connection *(Once Per Deployed Works)*
