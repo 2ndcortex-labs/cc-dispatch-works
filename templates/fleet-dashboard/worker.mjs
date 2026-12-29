@@ -2671,29 +2671,56 @@ async function handleCrewLlmBrokerProxy(request, env, crewSlug, subPath) {
 
   const requestedModel = String(parsedBody?.model || '').trim();
   const route = await resolveCrewLlmRoute(env.DB, cleanCrew, requestedModel);
-  if (!route.ok) {
+
+  const aigAccountId = String(env.CF_ACCOUNT_ID || '').trim();
+  const aigGatewayId = String(env.CF_AI_GATEWAY_ID || '').trim();
+  const aigToken = String(env.CF_AIG_TOKEN || env.CF_API_TOKEN || '').trim();
+  const worksAigReady = Boolean(aigAccountId && aigGatewayId && aigToken);
+  const useAigByok = (route.ok && route.provider?.auth_scheme === 'cf-aig-byok') || (!route.ok && worksAigReady);
+
+  if (!route.ok && !useAigByok) {
     return jsonResponse({ type: 'error', error: { type: 'api_error', message: route.error || 'No API provider configured.' } }, route.status || 503);
   }
 
-  const vaultSecret = resolveRepoVaultSecret(env);
   let upstreamApiKey = '';
-  try {
-    upstreamApiKey = await decryptVaultToken(vaultSecret, route.provider._apiKeyEnc);
-  } catch {
-    return jsonResponse({ type: 'error', error: { type: 'api_error', message: 'Failed to decrypt project provider API key.' } }, 500);
-  }
-  if (!upstreamApiKey) {
-    return jsonResponse({ type: 'error', error: { type: 'api_error', message: 'Configured provider has an empty API key.' } }, 503);
+  if (!useAigByok) {
+    const vaultSecret = resolveRepoVaultSecret(env);
+    try {
+      upstreamApiKey = await decryptVaultToken(vaultSecret, route.provider._apiKeyEnc);
+    } catch {
+      return jsonResponse({ type: 'error', error: { type: 'api_error', message: 'Failed to decrypt project provider API key.' } }, 500);
+    }
+    if (!upstreamApiKey) {
+      return jsonResponse({ type: 'error', error: { type: 'api_error', message: 'Configured provider has an empty API key.' } }, 503);
+    }
+  } else if (!worksAigReady) {
+    return jsonResponse({ type: 'error', error: { type: 'api_error', message: 'Cloudflare AI Gateway (CF_AI_GATEWAY_ID / CF_ACCOUNT_ID / CF_AIG_TOKEN) is not configured on this Works.' } }, 503);
   }
 
   let outgoingBody = rawBodyText;
-  if (parsedBody && typeof parsedBody === 'object' && route.upstreamModel && route.upstreamModel !== requestedModel) {
+  const resolvedTier = route.ok ? route.tier : (requestedModel.toLowerCase().includes('haiku') ? 'haiku' : requestedModel.toLowerCase().includes('opus') ? 'opus' : 'sonnet');
+  const resolvedModel = (route.ok && route.upstreamModel) ? route.upstreamModel : requestedModel;
+  if (parsedBody && typeof parsedBody === 'object' && route.ok && route.upstreamModel && route.upstreamModel !== requestedModel) {
     parsedBody.model = route.upstreamModel;
     outgoingBody = JSON.stringify(parsedBody);
   }
 
   const cleanSubPath = subPath.startsWith('/') ? subPath : `/${subPath}`;
-  const upstreamUrl = `${route.provider.base_url.replace(/\/+$/, '')}${cleanSubPath}`;
+  let upstreamUrl = '';
+  let resolvedProviderSlug = route.ok ? route.provider.provider_slug : 'anthropic-aig-byok';
+  if (useAigByok) {
+    if (route.ok && route.provider?.base_url) {
+      upstreamUrl = `${route.provider.base_url.replace(/\/+$/, '')}${cleanSubPath}`;
+    } else {
+      const aigProvider = (route.ok && route.provider?.provider_slug && route.provider.provider_slug !== 'cf-aig-byok')
+        ? route.provider.provider_slug
+        : 'anthropic';
+      upstreamUrl = `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(aigAccountId)}/${encodeURIComponent(aigGatewayId)}/${encodeURIComponent(aigProvider)}${cleanSubPath}`;
+    }
+  } else {
+    upstreamUrl = `${route.provider.base_url.replace(/\/+$/, '')}${cleanSubPath}`;
+  }
+
   const upstreamHeaders = new Headers();
   for (const hName of ['content-type', 'accept', 'anthropic-version', 'anthropic-beta', 'anthropic-dangerous-direct-browser-access']) {
     const val = request.headers.get(hName);
@@ -2705,7 +2732,16 @@ async function handleCrewLlmBrokerProxy(request, env, crewSlug, subPath) {
   if (!upstreamHeaders.has('anthropic-version')) {
     upstreamHeaders.set('anthropic-version', '2023-06-01');
   }
-  if (route.provider.auth_scheme === 'x-api-key') {
+  if (useAigByok) {
+    // Cloudflare AI Gateway BYOK injects the stored provider key at the edge; never send a raw provider key
+    upstreamHeaders.set('cf-aig-authorization', `Bearer ${aigToken}`);
+    upstreamHeaders.set('cf-aig-metadata', JSON.stringify({
+      works: String(env.ROSTER_NAME || env.ORG_NAME || '').trim(),
+      project: String(route.projectSlug || '').trim(),
+      crew: cleanCrew,
+      tier: resolvedTier,
+    }));
+  } else if (route.provider.auth_scheme === 'x-api-key') {
     upstreamHeaders.set('x-api-key', upstreamApiKey);
   } else {
     upstreamHeaders.set('Authorization', `Bearer ${upstreamApiKey}`);
@@ -2722,9 +2758,12 @@ async function handleCrewLlmBrokerProxy(request, env, crewSlug, subPath) {
     const val = upstreamRes.headers.get(hName);
     if (val) respHeaders.set(hName, val);
   }
-  respHeaders.set('x-cc-broker-provider', route.provider.provider_slug);
-  respHeaders.set('x-cc-broker-tier', route.tier);
-  respHeaders.set('x-cc-broker-model', route.upstreamModel || requestedModel);
+  respHeaders.set('x-cc-broker-provider', resolvedProviderSlug);
+  respHeaders.set('x-cc-broker-tier', resolvedTier);
+  respHeaders.set('x-cc-broker-model', resolvedModel);
+  if (useAigByok) {
+    respHeaders.set('x-cc-broker-gateway', aigGatewayId);
+  }
 
   return new Response(upstreamRes.body, {
     status: upstreamRes.status,
@@ -5344,8 +5383,13 @@ function renderDashboardHtml(env) {
         <button type="button" data-close-modal="rp-providers-modal">✕</button>
       </div>
       <div style="font-size:12px;color:#8b949e;line-height:1.45">
-        Store optional project-wide Anthropic-compatible API keys (encrypted at rest with AES-256-GCM in D1). Crews in <strong>Project Broker</strong> mode never receive raw provider keys — Dispatch authenticates each Crew and routes Chief's <code>opus</code> / <code>sonnet</code> / <code>haiku</code> requests to the mapped provider &amp; model.
+        Store optional project-wide Anthropic-compatible API keys (encrypted at rest with AES-256-GCM in D1), or rely on this Works&rsquo; 1:1 <strong>Cloudflare AI Gateway (BYOK)</strong>. Crews in <strong>Project Broker</strong> mode never receive raw provider keys — Dispatch authenticates each Crew and routes Chief&rsquo;s <code>opus</code> / <code>sonnet</code> / <code>haiku</code> requests to the mapped provider &amp; model.
       </div>
+      ${env.CF_AI_GATEWAY_ID && env.CF_ACCOUNT_ID ? `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 12px;border-radius:8px;background:#0d1a2d;border:1px solid #1f6feb66;font-size:12px;color:#c9d1d9">
+        <div><strong>☁️ Works AI Gateway (BYOK):</strong> <code>${escapeHtml(String(env.CF_AI_GATEWAY_ID))}</code> — default upstream when no per-Project override key is configured below.</div>
+        <a href="https://dash.cloudflare.com/${encodeURIComponent(String(env.CF_ACCOUNT_ID))}/ai/ai-gateway/gateways/${encodeURIComponent(String(env.CF_AI_GATEWAY_ID))}" target="_blank" rel="noopener noreferrer" class="btn" style="font-size:11.5px;white-space:nowrap">Manage BYOK Keys &amp; Logs ↗</a>
+      </div>` : ''}
       <div id="rpp-status" class="nw-status" role="status"></div>
 
       <div style="display:flex;flex-direction:column;gap:8px">

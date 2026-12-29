@@ -7386,6 +7386,49 @@ assert.ok(dHtml.includes("billingTopHtml +\n            '<div class=\"card-head\
 const dScript = dHtml.match(/<script>([\s\S]*?)<\/script>/);
 assert.ok(dScript);
 new Function(dScript[1]);
+
+// 6. 1:1 Works Cloudflare AI Gateway (BYOK) default upstream when no per-Project D1 provider key is configured
+{
+  const aigEnv = {
+    ...env,
+    CF_ACCOUNT_ID: 'acct1234567890abcdef1234567890ab',
+    CF_AI_GATEWAY_ID: 'cc-dispatch-demo',
+    CF_AIG_TOKEN: 'cf_aig_secret_tok',
+  };
+  const aigDashRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/', {
+    headers: { 'Cf-Access-Jwt-Assertion': 'fake' },
+  }), aigEnv);
+  const aigDashHtml = await aigDashRes.text();
+  assert.ok(aigDashHtml.includes('Works AI Gateway (BYOK)') && aigDashHtml.includes('cc-dispatch-demo'));
+
+  const unconfiguredCrewTok = await deriveWorkerToken(aigEnv.MCP_BASE_SECRET, 'aig-crew');
+  let capturedAigReq = null;
+  const origFetchAig = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    capturedAigReq = { url: String(url), headers: new Headers(init.headers || {}) };
+    return new Response(JSON.stringify({ id: 'msg_aig', content: [{ type: 'text', text: 'ok' }] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  try {
+    const aigRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/llm/aig-crew/v1/messages', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${unconfiguredCrewTok}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 16, messages: [{ role: 'user', content: 'hi' }] }),
+    }), aigEnv);
+    assert.equal(aigRes.status, 200);
+    assert.equal(aigRes.headers.get('x-cc-broker-gateway'), 'cc-dispatch-demo');
+    assert.equal(capturedAigReq.url, 'https://gateway.ai.cloudflare.com/v1/acct1234567890abcdef1234567890ab/cc-dispatch-demo/anthropic/v1/messages');
+    assert.equal(capturedAigReq.headers.get('cf-aig-authorization'), 'Bearer cf_aig_secret_tok');
+    assert.equal(capturedAigReq.headers.get('x-api-key'), null, 'must never send raw x-api-key in BYOK mode');
+    const meta = JSON.parse(capturedAigReq.headers.get('cf-aig-metadata') || '{}');
+    assert.equal(meta.crew, 'aig-crew');
+    assert.equal(meta.tier, 'sonnet');
+  } finally {
+    globalThis.fetch = origFetchAig;
+  }
+}
 NODE_EOF
 echo "Project API Provider Vault & 3-Tier Chief LLM Broker Proxy tests passed!"
 

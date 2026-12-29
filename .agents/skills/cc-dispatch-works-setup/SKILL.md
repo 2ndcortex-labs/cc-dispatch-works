@@ -76,6 +76,7 @@ echo "--- Existing Works profiles ---"
         - **Policy 1 (Account policy):** At the top of the policy, select **Account** and choose your account from the dropdown, then add:
           - **Cloudflare One / Zero Trust → Cloudflare One Connectors: Edit**
           - **Cloudflare One / Zero Trust → Access: Apps and Policies: Edit**
+          - **AI → AI Gateway: Edit** and **AI → AI Gateway: Run** *(auto-provisions your Works' 1:1 Cloudflare AI Gateway for BYOK LLM keys)*
         - **Policy 2 (Zone policy):** Click **+ Add policy**, select **Zone / Specified Domains** at the top and choose **`<domain>`** from the domain dropdown, then add:
           - **DNS & Zones → DNS: Edit**
         - Set **TTL / Expiration** to **1 year** (Cloudflare defaults to no expiration), review both policies on the summary screen, then click **Create Token** and copy it.
@@ -159,6 +160,8 @@ Once the user confirms the setup script completed:
      >    - **Codex app:** Add a **Custom MCP server** pointing to `https://<hostname>/mcp/project` (no authentication needed).
      > 3. **Commission your first Project:**
      >    - Open `https://<hostname>`, click **`🏛️ + Commissioner`**, copy the kickoff prompt (it includes `/works-project-commissioner` and a 1-year project token), paste it into a new Gemini chat, and tap **Gemini Live** to talk hands-free.
+     > 4. **When ready for Metered API Crews (1:1 Works AI Gateway BYOK):**
+     >    - Add your Anthropic / OpenRouter API key once under **Cloudflare Dashboard → AI → AI Gateway → `cc-dispatch-<works>` → Provider Keys (BYOK)** — raw LLM keys stay at Cloudflare's edge and never enter GSM, D1, or Crew containers.
    - **Post-Deploy Verification (Honest Scope — Check Each Layer Separately):**
      - Check the `deploy-dispatch.sh` **Deployment Summary** (`Worker & D1`, `Access Gate`, and `Access Bypass` are reported separately — never treat Worker deploy success as proof that Access succeeded).
      - **Service Token check:** Verify GSM → Dashboard root returns `HTTP 200` using `CF-Access-Client-Id` + `CF-Access-Client-Secret` (proves the Service Token in GSM authenticates against the primary Access app; true **Worker → Crew** outbound auth is verified once the first Crew exists).

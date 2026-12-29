@@ -252,9 +252,15 @@ if [ -z "${D1_ID}" ]; then
 fi
 echo "[deploy-dispatch] Using D1 database '${D1_NAME}' (${D1_ID})."
 
-node - "${STAGE_DIR}/wrangler.jsonc" "${SUBDOMAIN}" "${ACCOUNT_ID}" "${CLEAN_DOMAIN}" "${HOSTNAME}" "${ORG_LABEL}" "${D1_NAME}" "${D1_ID}" "${CLEAN_SUPER_DOCS_REPO}" "${GCP_PROJECT_LABEL}" "${SUPER_RUNTIME_REPO_LABEL}" "${ZONE_ID}" "${WORKER_IMAGE_LABEL}" "${RAILWAY_WORKSPACE_LABEL}" "${HIPPOCAMPUS_URL_LABEL}" "${HIPPOCAMPUS_NS_LABEL}" "${GH_ORG_LABEL}" "${NEXUS_PREFIX_LABEL}" << 'NODE_EOF'
+AI_GATEWAY_ID_LABEL="${SCL_CF_AI_GATEWAY_ID:-}"
+if [ -z "${AI_GATEWAY_ID_LABEL}" ] && [ -n "${ORG_LABEL}" ]; then
+  AI_GATEWAY_ID_LABEL="$(printf 'cc-dispatch-%s' "${ORG_LABEL}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9-]+/-/g; s/-+/-/g; s/^-+|-+$//g')"
+fi
+CF_AIG_TOKEN_VAL="${SCL_CF_AIG_TOKEN:-}"
+
+node - "${STAGE_DIR}/wrangler.jsonc" "${SUBDOMAIN}" "${ACCOUNT_ID}" "${CLEAN_DOMAIN}" "${HOSTNAME}" "${ORG_LABEL}" "${D1_NAME}" "${D1_ID}" "${CLEAN_SUPER_DOCS_REPO}" "${GCP_PROJECT_LABEL}" "${SUPER_RUNTIME_REPO_LABEL}" "${ZONE_ID}" "${WORKER_IMAGE_LABEL}" "${RAILWAY_WORKSPACE_LABEL}" "${HIPPOCAMPUS_URL_LABEL}" "${HIPPOCAMPUS_NS_LABEL}" "${GH_ORG_LABEL}" "${NEXUS_PREFIX_LABEL}" "${AI_GATEWAY_ID_LABEL}" << 'NODE_EOF'
 const fs = require('node:fs');
-const [outPath, name, accountId, domain, hostname, orgName, d1Name, d1Id, superDocsRepo, gcpProjectId, superRuntimeRepo, zoneId, workerImage, railwayWorkspaceId, hippocampusUrl, hippocampusNs, githubOrg, nexusRepoPrefix] = process.argv.slice(2);
+const [outPath, name, accountId, domain, hostname, orgName, d1Name, d1Id, superDocsRepo, gcpProjectId, superRuntimeRepo, zoneId, workerImage, railwayWorkspaceId, hippocampusUrl, hippocampusNs, githubOrg, nexusRepoPrefix, aiGatewayId] = process.argv.slice(2);
 const cfg = {
   name,
   main: 'worker.mjs',
@@ -293,6 +299,7 @@ const cfg = {
     ...(railwayWorkspaceId ? { RAILWAY_WORKSPACE_ID: railwayWorkspaceId } : {}),
     ...(hippocampusUrl ? { HIPPOCAMPUS_URL: hippocampusUrl } : {}),
     ...(hippocampusNs ? { HIPPOCAMPUS_NAMESPACE: hippocampusNs } : {}),
+    ...(aiGatewayId ? { CF_AI_GATEWAY_ID: aiGatewayId } : {}),
   },
 };
 fs.writeFileSync(outPath, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
@@ -305,8 +312,8 @@ echo "[deploy-dispatch] Deploying Cloudflare Worker '${SUBDOMAIN}' to https://${
 (cd "${STAGE_DIR}" && npx -y wrangler deploy --config "${STAGE_DIR}/wrangler.jsonc")
 
 echo "[deploy-dispatch] Syncing encrypted Worker secrets in memory (never written to disk)..."
-SECRETS_JSON="$(node - "${CLEAN_CF_API_TOKEN}" "${SCL_CF_ACCESS_CLIENT_ID:?SCL_CF_ACCESS_CLIENT_ID required}" "${SCL_CF_ACCESS_CLIENT_SECRET:?SCL_CF_ACCESS_CLIENT_SECRET required}" "${SCL_MCP_BASE_SECRET:-}" "${SCL_ORDERBOOK_INGEST_TOKEN:-}" "${SCL_GUIDEBOOK_TEMPLATES_TOKEN:-}" "${SCL_HIPPOCAMPUS_TOKEN:-}" "${SCL_RAILWAY_API_TOKEN:-}" "${SCL_GHCR_TOKEN:-}" "${SCL_GHCR_USERNAME:-}" "${SUPER_DOCS_RO_TOKEN_VAL}" "${SUPER_DOCS_RW_TOKEN_VAL}" "${GITHUB_ADMIN_TOKEN_VAL}" "${LITE_MODE}" << 'NODE_EOF'
-const [cfToken, cid, csec, baseSecret, ingestTok, gbTemplatesTok, hippoTok, railwayTok, ghcrTok, ghcrUser, docsRoTok, docsRwTok, ghAdminTok, liteRaw] = process.argv.slice(2);
+SECRETS_JSON="$(node - "${CLEAN_CF_API_TOKEN}" "${SCL_CF_ACCESS_CLIENT_ID:?SCL_CF_ACCESS_CLIENT_ID required}" "${SCL_CF_ACCESS_CLIENT_SECRET:?SCL_CF_ACCESS_CLIENT_SECRET required}" "${SCL_MCP_BASE_SECRET:-}" "${SCL_ORDERBOOK_INGEST_TOKEN:-}" "${SCL_GUIDEBOOK_TEMPLATES_TOKEN:-}" "${SCL_HIPPOCAMPUS_TOKEN:-}" "${SCL_RAILWAY_API_TOKEN:-}" "${SCL_GHCR_TOKEN:-}" "${SCL_GHCR_USERNAME:-}" "${SUPER_DOCS_RO_TOKEN_VAL}" "${SUPER_DOCS_RW_TOKEN_VAL}" "${GITHUB_ADMIN_TOKEN_VAL}" "${CF_AIG_TOKEN_VAL}" "${LITE_MODE}" << 'NODE_EOF'
+const [cfToken, cid, csec, baseSecret, ingestTok, gbTemplatesTok, hippoTok, railwayTok, ghcrTok, ghcrUser, docsRoTok, docsRwTok, ghAdminTok, aigTok, liteRaw] = process.argv.slice(2);
 const payload = {
   CF_API_TOKEN: cfToken,
   CF_ACCESS_CLIENT_ID: cid,
@@ -341,6 +348,9 @@ if (docsRwTok) {
 }
 if (ghAdminTok) {
   payload.GITHUB_ADMIN_TOKEN = ghAdminTok;
+}
+if (aigTok) {
+  payload.CF_AIG_TOKEN = aigTok;
 }
 process.stdout.write(JSON.stringify(payload));
 NODE_EOF
@@ -498,10 +508,68 @@ NODE_EOF
 printf '%s\n' "${ACCESS_BYPASS_OUT}" | grep -v '^BYPASS_STATUS=' || true
 ACCESS_BYPASS_STATUS="$(printf '%s\n' "${ACCESS_BYPASS_OUT}" | grep '^BYPASS_STATUS=' | tail -n 1 | cut -d= -f2- || echo "UNKNOWN")"
 
-unset SECRETS_JSON CLEAN_CF_API_TOKEN SUPER_DOCS_RO_TOKEN_VAL SUPER_DOCS_RW_TOKEN_VAL GITHUB_ADMIN_TOKEN_VAL
+echo "[deploy-dispatch] Ensuring 1:1 Cloudflare AI Gateway (${AI_GATEWAY_ID_LABEL:-none}) with authentication enabled..."
+AI_GATEWAY_OUT="$(CF_API_TOKEN_ENV="${CLEAN_CF_API_TOKEN}" node - "${ACCOUNT_ID}" "${AI_GATEWAY_ID_LABEL}" << 'NODE_EOF' || true
+const [accountId, gwId] = process.argv.slice(2);
+const token = String(process.env.CF_API_TOKEN_ENV || '').trim();
+if (!accountId || !gwId || !token) {
+  console.log('AIG_STATUS=SKIPPED');
+  process.exit(0);
+}
+async function cfReq(method, path, body) {
+  const res = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok && data.success !== false, status: res.status, data };
+}
+(async () => {
+  const existing = await cfReq('GET', `/accounts/${accountId}/ai-gateway/gateways/${encodeURIComponent(gwId)}`);
+  if (existing.ok && existing.data?.result?.id) {
+    console.log(`[deploy-dispatch] Verified Cloudflare AI Gateway "${gwId}" (authentication=${Boolean(existing.data.result.authentication)}).`);
+    console.log(`AIG_STATUS=OK (${gwId} — BYOK ready)`);
+    process.exit(0);
+  }
+  if (existing.status === 401 || existing.status === 403) {
+    console.log(`[deploy-dispatch] Note: Cloudflare API token lacks AI Gateway: Edit scope (HTTP ${existing.status}); create "${gwId}" manually in Cloudflare AI Gateway or add AI Gateway: Edit + Run.`);
+    console.log(`AIG_STATUS=SKIPPED (token lacks AI Gateway: Edit)`);
+    process.exit(0);
+  }
+  const crt = await cfReq('POST', `/accounts/${accountId}/ai-gateway/gateways`, {
+    id: gwId,
+    authentication: true,
+    collect_logs: true,
+    cache_invalidate_on_update: true,
+    cache_ttl: 0,
+    rate_limiting_interval: 0,
+    rate_limiting_limit: 0,
+    rate_limiting_technique: 'fixed',
+  });
+  if (!crt.ok) {
+    console.log(`[deploy-dispatch] Note: Could not create AI Gateway "${gwId}" (HTTP ${crt.status}).`);
+    console.log(`AIG_STATUS=WARNING (create failed: HTTP ${crt.status})`);
+    process.exit(0);
+  }
+  console.log(`[deploy-dispatch] Created Cloudflare AI Gateway "${gwId}" (authenticated, logging enabled).`);
+  console.log(`AIG_STATUS=OK (${gwId} — created, add BYOK keys in Cloudflare Dashboard)`);
+})().catch((e) => {
+  console.log(`AIG_STATUS=ERROR (${e?.message || 'unknown'})`);
+});
+NODE_EOF
+)"
+printf '%s\n' "${AI_GATEWAY_OUT}" | grep -v '^AIG_STATUS=' || true
+AI_GATEWAY_STATUS="$(printf '%s\n' "${AI_GATEWAY_OUT}" | grep '^AIG_STATUS=' | tail -n 1 | cut -d= -f2- || echo "UNKNOWN")"
+
+unset SECRETS_JSON CLEAN_CF_API_TOKEN SUPER_DOCS_RO_TOKEN_VAL SUPER_DOCS_RW_TOKEN_VAL GITHUB_ADMIN_TOKEN_VAL CF_AIG_TOKEN_VAL
 
 echo ""
 echo "[deploy-dispatch] Deployment Summary:"
 echo "  - Worker & D1:     OK (https://${HOSTNAME})"
 echo "  - Access Gate:     ${ACCESS_GATE_STATUS}"
 echo "  - Access Bypass:   ${ACCESS_BYPASS_STATUS}"
+echo "  - AI Gateway:      ${AI_GATEWAY_STATUS}"

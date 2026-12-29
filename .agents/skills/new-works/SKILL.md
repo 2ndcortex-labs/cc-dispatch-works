@@ -70,6 +70,8 @@ Once the GCP Project ID is ready:
    >    - **Codex app:** Add a **Custom MCP server** pointing to `https://<subdomain>.<SCL_CF_DOMAIN>/mcp/project` (no authentication needed).
    > 3. **Commission your first Project:**
    >    - Open `https://<subdomain>.<SCL_CF_DOMAIN>`, click **`🏛️ + Commissioner`**, copy the kickoff prompt (it includes `/works-project-commissioner` and a 1-year project token), paste it into a new Gemini chat, and tap **Gemini Live** to talk hands-free.
+   > 4. **When ready for Metered API Crews (1:1 Works AI Gateway BYOK):**
+   >    - Add your Anthropic / OpenRouter API key once under **Cloudflare Dashboard → AI → AI Gateway → `cc-dispatch-<works>` → Provider Keys (BYOK)** — raw LLM keys stay at Cloudflare's edge and never enter GSM, D1, or Crew containers.
 5. Then offer to:
    - Configure Project-wide API Provider Keys (`🔑 API Keys`) and Target GitHub Org (`+ Target → ⚙️ Change Target Org`), or
    - Provision the first Road Project & Crew (`/cc-dispatch-bootstrap`).
