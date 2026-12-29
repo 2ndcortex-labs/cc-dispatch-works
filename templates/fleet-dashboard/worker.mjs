@@ -798,7 +798,7 @@ const STANDUP_GET_GUIDEBOOK_TOOL_DEF = {
   name: 'get_works_guidebook',
   title: 'Get Works Guidebook Template',
   description:
-    'Read a reusable Works Guidebook Template (<slug>.md) from the Works cc-dispatch-guidebooks store (or list all available guidebook slugs when slug is omitted). Requires a valid standup_token (su_...).',
+    'Read a reusable Works Guidebook Template (<slug>.md) from the Works organizational-guidebooks store (or list all available guidebook slugs when slug is omitted). Requires a valid standup_token (su_...).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -829,7 +829,7 @@ const STANDUP_UPSERT_GUIDEBOOK_TOOL_DEF = {
   name: 'upsert_works_guidebook',
   title: 'Create or Update Works Guidebook Template',
   description:
-    'Create or update a reusable Works Guidebook Template (<slug>.md) in the Works cc-dispatch-guidebooks repository. Requires a valid standup_token (su_...). Never include raw secrets — key names only.',
+    'Create or update a reusable Works Guidebook Template (<slug>.md) in the Works organizational-guidebooks repository. Requires a valid standup_token (su_...). Never include raw secrets — key names only.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -1078,7 +1078,7 @@ async function dispatchStandupMcpMessage(msg, env, requestUrl = '') {
           'You are the Commissioner for this Project. For follow-up reviews, call get_project_standup_context with the standup_token (su_...) ' +
           'from Turn 1 to read current docs, recent progress, work orders, open blockers, and Suggestion Box ideas. ' +
           'Call post_standup_docs whenever Project/Workstream docs are ready or revised (prior docs are preserved as .r1.md/.r2.md), ' +
-          'call get_works_guidebook / upsert_works_guidebook to read or create/update Works-wide guidebook templates in cc-dispatch-guidebooks, ' +
+          'call get_works_guidebook / upsert_works_guidebook to read or create/update Works-wide guidebook templates in organizational-guidebooks, ' +
           'call read_project_nexus for read-only inspection of a Project Crew\'s nexus-* repo, ' +
           'and call create_project_work_order to queue a Work Order or route a Suggestion Box idea to a Crew in this Project.',
       },
@@ -9011,7 +9011,7 @@ function renderDashboardHtml(env) {
           ['Crews Online / Working', 'Live count of online, working, and idle Crews across all Road Projects in this Works.'],
           ['🚂 Railway Spend', 'Aggregated live Railway compute spend (current billing period + estimated monthly run rate) across all provisioned Crew containers.'],
           ['Turns & Orders', 'Rolling fleet turn activity and open Dispatch Work Order counts across the Works.'],
-          ['📚 Guidebooks', 'Works-wide reusable <strong>Guidebook Templates</strong> (<code>cc-dispatch-super-docs/guidebooks/</code> plus your Works&rsquo; <code>cc-dispatch-guidebooks</code> repo) that guide planning and build agents across projects.'],
+          ['📚 Guidebooks', 'Works-wide reusable <strong>Guidebook Templates</strong> (<code>cc-dispatch-super-docs/guidebooks/</code> plus your Works&rsquo; <code>organizational-guidebooks</code> repo) that guide planning and build agents across projects.'],
           ['📖 Playbook', 'The Works-wide <strong>Shared Super Playbook</strong> (<code>shared/PLAYBOOK.md</code>) defining default Superintendent governance, safety invariants, and the 6-step Decision Rubric. Click to preview (Cmd/Ctrl-click for GitHub).'],
           ['👥 Access', 'Native per-Works <strong>Cloudflare Zero Trust Access</strong> manager. Grant email One-Time PIN access (<strong>Operator</strong> = Dashboard + Terminals + Previews, or <strong>Preview Only</strong> = Crew Previews only) scoped strictly to this Works&rsquo; hostnames &mdash; never exposing other Works or personal tunnels.'],
         ],

@@ -652,7 +652,7 @@ if [ -z "${RAILWAY_WS_ID}" ] && [ "${ADVANCED_MODE}" = "1" ]; then
 fi
 
 # 3. GitHub Org & Works API Token (All repos: Administration + Contents R/W)
-# Used to auto-create cc-dispatch-super-docs, cc-dispatch-guidebooks, and per-Crew nexus-* repos,
+# Used to auto-create cc-dispatch-super-docs, organizational-guidebooks, and per-Crew nexus-* repos,
 # plus grant Commissioners R/W on docs/guidebooks and RO on project nexus-* repos.
 GITHUB_ORG="${ARG_GITHUB_ORG:-${ORG}}"
 if [ "${ADVANCED_MODE}" = "1" ] && [ -z "${ARG_GITHUB_ORG}" ]; then
@@ -663,7 +663,7 @@ if [ "${ADVANCED_MODE}" = "1" ]; then
   SUPER_DOCS_REPO="$(prompt_plain "    Super docs repo (<gh-org>/cc-dispatch-super-docs)" "${DEFAULT_SUPER_DOCS_REPO}")"
 else
   SUPER_DOCS_REPO="${DEFAULT_SUPER_DOCS_REPO}"
-  echo "  [OK] Using GitHub Org '${GITHUB_ORG}' (will auto-create/verify ${SUPER_DOCS_REPO} and ${GITHUB_ORG}/cc-dispatch-guidebooks)."
+  echo "  [OK] Using GitHub Org '${GITHUB_ORG}' (will auto-create/verify ${SUPER_DOCS_REPO} and ${GITHUB_ORG}/organizational-guidebooks)."
 fi
 SUPER_DOCS_REPO="$(printf '%s' "${SUPER_DOCS_REPO}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
 SUPER_DOCS_RW_TOK="$(prompt_secret "3.  GitHub Works API Token for '${GITHUB_ORG}' (All repos: Administration + Contents R/W)")"
@@ -671,7 +671,7 @@ GITHUB_ADMIN_TOK="${SUPER_DOCS_RW_TOK}"
 
 if [ -n "${GITHUB_ADMIN_TOK}" ] && [ -x "${SCRIPT_DIR}/init-works-repos.sh" ]; then
   echo ""
-  echo "  Ensuring '${SUPER_DOCS_REPO}' and '${GITHUB_ORG}/cc-dispatch-guidebooks' exist on GitHub..."
+  echo "  Ensuring '${SUPER_DOCS_REPO}' and '${GITHUB_ORG}/organizational-guidebooks' exist on GitHub..."
   if ! GITHUB_TOKEN="${GITHUB_ADMIN_TOK}" "${SCRIPT_DIR}/init-works-repos.sh" \
     --github-org "${GITHUB_ORG}" \
     --works "${ORG}" \

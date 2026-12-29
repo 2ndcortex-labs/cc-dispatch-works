@@ -1333,6 +1333,7 @@ export async function ensureProjectGitHubRepo(
 
 const INTERNAL_WORKS_REPO_NAMES = new Set([
   'cc-dispatch-super-docs',
+  'organizational-guidebooks',
   'cc-dispatch-guidebooks',
   'super-docs',
   'cc-dispatch-works',
@@ -1396,7 +1397,7 @@ export async function listGitHubOrgRepos(
       if (includeInternal) return true;
       const n = String(r.name).toLowerCase();
       if (n.startsWith('nexus-')) return false;
-      if (n.startsWith('cc-dispatch-super-docs-') || n.startsWith('cc-dispatch-guidebooks-') || n.startsWith('super-docs-')) return false;
+      if (n.startsWith('cc-dispatch-super-docs-') || n.startsWith('organizational-guidebooks-') || n.startsWith('cc-dispatch-guidebooks-') || n.startsWith('super-docs-')) return false;
       if (INTERNAL_WORKS_REPO_NAMES.has(n)) return false;
       return true;
     })
@@ -1431,6 +1432,10 @@ export async function discoverWorksGuidebookTemplatesRepo(env, { apiBase = GITHU
   const worksName = String(env.ROSTER_NAME || env.ORG_NAME || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
   const exactCandidates = [];
   if (worksName && worksName !== owner.toLowerCase()) {
+    exactCandidates.push(`organizational-guidebooks-${worksName}`);
+  }
+  exactCandidates.push('organizational-guidebooks');
+  if (worksName && worksName !== owner.toLowerCase()) {
     exactCandidates.push(`cc-dispatch-guidebooks-${worksName}`);
   }
   exactCandidates.push('cc-dispatch-guidebooks');
@@ -1457,7 +1462,7 @@ export async function discoverWorksGuidebookTemplatesRepo(env, { apiBase = GITHU
   try {
     const listed = await listGitHubOrgRepos(env, { orgName: owner, tokenOverride: token, includeInternal: true, apiBase: base, fetchImpl });
     if (listed?.ok && Array.isArray(listed.repos)) {
-      const matched = listed.repos.find((r) => /cc-dispatch-guidebooks|roadwork-guidebook-templates/i.test(String(r.name || '')));
+      const matched = listed.repos.find((r) => /organizational-guidebooks|cc-dispatch-guidebooks|roadwork-guidebook-templates/i.test(String(r.name || '')));
       if (matched) return String(matched.html_url || `https://github.com/${owner}/${matched.name}`);
     }
   } catch {}
@@ -1653,13 +1658,13 @@ export async function writeWorksGuidebookTemplate(
 
   if (!owner || !repo) {
     owner = resolveGitHubOwner(env);
-    repo = 'cc-dispatch-guidebooks';
+    repo = 'organizational-guidebooks';
     if (!owner) {
-      const err = new Error('Cannot resolve Works GitHub organization for cc-dispatch-guidebooks.');
+      const err = new Error('Cannot resolve Works GitHub organization for organizational-guidebooks.');
       err.status = 503;
       throw err;
     }
-    // Attempt to auto-create private cc-dispatch-guidebooks repo if missing
+    // Attempt to auto-create private organizational-guidebooks repo if missing
     const createPayload = JSON.stringify({
       name: repo,
       description: 'Reusable Guidebook Templates (<slug>.md) for CC Dispatch Works',

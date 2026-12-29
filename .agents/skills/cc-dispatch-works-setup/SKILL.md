@@ -84,16 +84,16 @@ echo "--- Existing Works profiles ---"
       - First confirm whether you want to use an **existing Railway workspace** or **create a new workspace** named **`<works>`** (if this is your first/only Works in Railway, your default workspace is fine).
       - Open https://railway.com/dashboard → use the top-left **workspace switcher** to select or create that workspace.
       - Open **Settings → Tokens** (or https://railway.com/account/tokens), click **New Token**, name it `<works>-dispatch`, **confirm the target `<works>` workspace is selected**, click **Create**, and copy the token.
-   3. **GitHub Works API Token** *(matching Terminal prompt `3` — automatically creates `cc-dispatch-super-docs`, `cc-dispatch-guidebooks`, and per-Crew `nexus-*` repos, and gives Commissioners R/W access to docs & guidebooks plus RO access to their Project's `nexus-*` repos)*:
+   3. **GitHub Works API Token** *(matching Terminal prompt `3` — automatically creates `cc-dispatch-super-docs`, `organizational-guidebooks`, and per-Crew `nexus-*` repos, and gives Commissioners R/W access to docs & guidebooks plus RO access to their Project's `nexus-*` repos)*:
       - Open https://github.com/settings/personal-access-tokens/new.
       - Name it `<works>-github-works`, choose an expiration (e.g. 1 year), and set **Resource owner** to **`<gh-org>`**.
-      - Under **Repository access**, select **All repositories** *(required so Works can auto-create `cc-dispatch-super-docs`, `cc-dispatch-guidebooks`, and per-Crew `nexus-*` repos)*.
+      - Under **Repository access**, select **All repositories** *(required so Works can auto-create `cc-dispatch-super-docs`, `organizational-guidebooks`, and per-Crew `nexus-*` repos)*.
       - Under **Repository permissions**, set:
         - **Administration:** **Read and write**
         - **Contents:** **Read and write**
       - Click **Generate token** and copy it.
 
-   *(No need to create GitHub repos manually or run `gh auth login` — `works-setup-gsm.sh` uses this token right after prompt `3` to automatically create and seed `<gh-org>/cc-dispatch-super-docs` from `templates/cc-dispatch-super-docs-skeleton/` and create `<gh-org>/cc-dispatch-guidebooks`.)*
+   *(No need to create GitHub repos manually or run `gh auth login` — `works-setup-gsm.sh` uses this token right after prompt `3` to automatically create and seed `<gh-org>/cc-dispatch-super-docs` from `templates/cc-dispatch-super-docs-skeleton/` and create `<gh-org>/organizational-guidebooks`.)*
 
    Then tell the operator clearly **how to run it** (do **not** mention `--advanced` or internal flags):
    - Open your computer's **Terminal** app (outside this chat), paste the 1-line command below, and press **Enter**.

@@ -160,7 +160,7 @@ Every non-trivial decision during execution is evaluated in this exact order:
 #### Guidebook Templates (`<slug>.md` — Reusable Technical & Operational Guidance)
 - **What they are:** Durable, organization-wide guidance assets that shape the concrete end results produced by planning and build agents (how we build, host, integrate, and operate in a given domain — e.g., `cloudflare-workers.md`, `typescript-standards.md`, `github-workflow.md`, `design-system.md`).
 - **How to author or evolve them:** Follow the companion **`guidebook-author` skill (`GUIDEBOOK_SKILL.md`)**, which defines the exact voice-friendly interview and fixed document form (`kind: template`, `## Standards`, optional `## Stack`, `## Vendors`, `## Judgements`, optional item parts such as `## Hosts`, `## MCPs`, `## Coding standards: <Language>`, `## SOPs`, `## Best practices`, then `## Sources` and `## Changelog`).
-- **Where they live:** Primarily in a dedicated organization **guidebook-templates repository** (standard repo name: `cc-dispatch-guidebooks`, or legacy `*guidebook-templates*`, which build platforms auto-discover across projects), or output as portable `<slug>.md` files in standalone brainstorming mode.
+- **Where they live:** Primarily in a dedicated organization **guidebook-templates repository** (standard repo name: `organizational-guidebooks`, or legacy `*guidebook-templates*`, which build platforms auto-discover across projects), or output as portable `<slug>.md` files in standalone brainstorming mode.
 - **What does *not* belong:** Single-project slugs/paths, upstream oversight references (`northstar.md`, `manifesto.md`, `geometry.md`, `BRIEF.md`, `PLAYBOOK_local.md`, `HANDOFF.md`, Lead/Oversight roles), or raw secret values (record env var *key names* only).
 
 ---
@@ -221,7 +221,7 @@ Commissioners (phone/voice strategic sessions) and Superintendents (desktop exec
 3. **Actionable Crew Work Orders (`create_project_work_order`):**
    - Queues a prioritized (`P0`–`P3`) Work Order (`author: 'commissioner'`) for a specific Crew in this Project (optionally routing a Suggestion Box idea).
 4. **Works-Wide Guidebooks (`upsert_works_guidebook`):**
-   - Creates or updates reusable `<slug>.md` templates in `cc-dispatch-guidebooks` that Crews and Supers pull via `ROADWORK_CONFIG`.
+   - Creates or updates reusable `<slug>.md` templates in `organizational-guidebooks` that Crews and Supers pull via `ROADWORK_CONFIG`.
 
 ### Super → Commissioner (Return Path)
 - Supers report progress and outcomes back through:
