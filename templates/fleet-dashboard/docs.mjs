@@ -1335,11 +1335,27 @@ const INTERNAL_WORKS_REPO_NAMES = new Set([
   'cc-dispatch-super-docs',
   'organizational-guidebooks',
   'cc-dispatch-guidebooks',
+  'roadwork-guidebook-templates',
   'super-docs',
   'cc-dispatch-works',
+  'cc-dispatch-super',
+  'cc-dispatch-commissioners',
   'cc-super',
   'corhub',
 ]);
+
+export function isGuidebooksTemplateRepoName(repoName = '') {
+  const n = String(repoName || '').trim().toLowerCase();
+  if (!n) return false;
+  return (
+    n === 'organizational-guidebooks' ||
+    n.startsWith('organizational-guidebooks-') ||
+    n === 'cc-dispatch-guidebooks' ||
+    n.startsWith('cc-dispatch-guidebooks-') ||
+    n === 'roadwork-guidebook-templates' ||
+    n.startsWith('roadwork-guidebook-templates-')
+  );
+}
 
 /**
  * List existing repositories in a GitHub org (or personal user account) for Target repo auto-population.

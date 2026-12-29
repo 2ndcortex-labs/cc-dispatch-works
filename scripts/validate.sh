@@ -7102,7 +7102,7 @@ try {
   assert.equal(rwCfg4['guidebook-templates'], 'https://github.com/acme-works/my-roadwork-guidebook-templates');
 
   // 4. Dynamic Works GH org discovery for roadwork-guidebook-templates (generic for any org)
-  const { discoverWorksGuidebookTemplatesRepo } = await import('./templates/fleet-dashboard/docs.mjs');
+  const { discoverWorksGuidebookTemplatesRepo, isGuidebooksTemplateRepoName } = await import('./templates/fleet-dashboard/docs.mjs');
   const foundExact = await discoverWorksGuidebookTemplatesRepo(
     { ORG_NAME: 'acme-works', GITHUB_ADMIN_TOKEN: 'tok' },
     {
@@ -7837,7 +7837,7 @@ assert.throws(() => mergeGsmJson(JSON.stringify({ payload: { data: '' } }), 'SCL
 // Verify new default repo names: cc-dispatch-super-docs and organizational-guidebooks
 assert.ok(setupSh.includes('DEFAULT_SUPER_DOCS_REPO="${GITHUB_ORG}/cc-dispatch-super-docs"'), 'works-setup-gsm.sh must default super-docs repo to cc-dispatch-super-docs');
 assert.ok(deploySh.includes('cc-dispatch-super-docs'), 'deploy-dispatch.sh must default fallback super-docs repo to cc-dispatch-super-docs');
-const { discoverWorksGuidebookTemplatesRepo } = await import('./templates/fleet-dashboard/docs.mjs');
+const { discoverWorksGuidebookTemplatesRepo, isGuidebooksTemplateRepoName } = await import('./templates/fleet-dashboard/docs.mjs');
 const gbFound = await discoverWorksGuidebookTemplatesRepo(
   { GITHUB_ORG: 'acme-org', ORG_NAME: 'acme-org', SUPER_DOCS_RW_TOKEN: 'ghp_test' },
   {
@@ -7852,6 +7852,10 @@ const gbFound = await discoverWorksGuidebookTemplatesRepo(
 assert.equal(gbFound, 'https://github.com/acme-org/organizational-guidebooks');
 const initReposSh = fs.readFileSync('./scripts/init-works-repos.sh', 'utf8');
 assert.ok(initReposSh.includes('templates/cc-dispatch-super-docs-skeleton') && initReposSh.includes('cc-dispatch-super-docs') && initReposSh.includes('organizational-guidebooks'), 'init-works-repos.sh must seed cc-dispatch-super-docs from local templates/cc-dispatch-super-docs-skeleton and create organizational-guidebooks');
+assert.ok(initReposSh.includes('CLAUDE.md') && initReposSh.includes('Template Store Only'), 'init-works-repos.sh must seed self-exclusion README.md and CLAUDE.md in organizational-guidebooks');
+assert.equal(isGuidebooksTemplateRepoName('organizational-guidebooks'), true);
+assert.equal(isGuidebooksTemplateRepoName('organizational-guidebooks-beta'), true);
+assert.equal(isGuidebooksTemplateRepoName('my-app-repo'), false);
 NODE_EOF
 echo "Shared CF Access Bypass isolation, fail-closed GSM single-key update, & Service Token format tests passed!"
 

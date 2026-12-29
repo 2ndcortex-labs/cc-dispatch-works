@@ -206,24 +206,86 @@ else
   exit 1
 fi
 
-# 2. Create & initialize <gh-org>/organizational-guidebooks
-GB_DESC="Reusable Guidebook Templates (<slug>.md) for CC Dispatch Works${WORKS:+ (${WORKS})}"
+# 2. Create & seed <gh-org>/organizational-guidebooks (with self-exclusion README.md + CLAUDE.md)
+GB_DESC="Organizational Guidebook Templates (starting points only — never reference directly from a Project or Atlas)${WORKS:+ (${WORKS})}"
+GB_CREATED=0
 if [ "${USE_API}" = "1" ]; then
   if api_repo_exists "${GB_FULL}"; then
-    echo "[init-works-repos] [OK] Repo '${GB_FULL}' already exists."
+    echo "[init-works-repos] Repo '${GB_FULL}' already exists — checking self-exclusion docs..."
   else
     echo "[init-works-repos] Creating private repo '${GB_FULL}' via GitHub API..."
-    api_create_private_repo "${GUIDEBOOKS_NAME}" "${GB_DESC}" "true"
-    echo "[init-works-repos] [OK] Created '${GB_FULL}'."
+    api_create_private_repo "${GUIDEBOOKS_NAME}" "${GB_DESC}" "false"
+    GB_CREATED=1
+    sleep 1
   fi
 else
   if gh repo view "${GB_FULL}" >/dev/null 2>&1; then
-    echo "[init-works-repos] [OK] Repo '${GB_FULL}' already exists."
+    echo "[init-works-repos] Repo '${GB_FULL}' already exists — checking self-exclusion docs..."
   else
     echo "[init-works-repos] Creating private repo '${GB_FULL}'..."
-    gh repo create "${GB_FULL}" --private --add-readme --description "${GB_DESC}" >/dev/null
-    echo "[init-works-repos] [OK] Created '${GB_FULL}'."
+    gh repo create "${GB_FULL}" --private --description "${GB_DESC}" >/dev/null
+    GB_CREATED=1
   fi
+fi
+
+GB_WORK="${TMP_DIR}/org-guidebooks"
+GB_CLONE_OK=0
+if [ "${USE_API}" = "1" ]; then
+  if git_authed clone "https://github.com/${GB_FULL}.git" "${GB_WORK}" >/dev/null 2>&1; then
+    GB_CLONE_OK=1
+  fi
+else
+  if gh repo clone "${GB_FULL}" "${GB_WORK}" >/dev/null 2>&1; then
+    GB_CLONE_OK=1
+  fi
+fi
+
+if [ "${GB_CLONE_OK}" = "1" ]; then
+  if [ ! -f "${GB_WORK}/CLAUDE.md" ]; then
+    cat << 'GB_CLAUDE_EOF' > "${GB_WORK}/CLAUDE.md"
+# Organizational Guidebook Templates — Self-Exclusion Rule
+
+**STOP — Template Store Only (Not a Project or Atlas Guidebook):**
+- Every `<slug>.md` file in this repository is an organization-level **starting-point template** (`kind: template`, `atlas: ""`, `destination: ""`).
+- **NEVER reference this repository or its files directly as a live Project or Atlas guidebook, and NEVER attach this repository as a Project Target or Reference repository.**
+- To use a template on a Project or Atlas, copy and tailor it into that Project/Crew's own `roadwork/guidebooks/<slug>.md` via `/roadwork-guidebook` (which saves the template as `<slug>.source.md` and binds the tailored guidebook to that Atlas).
+GB_CLAUDE_EOF
+  fi
+  if [ ! -f "${GB_WORK}/README.md" ] || [ "${GB_CREATED}" = "1" ]; then
+    cat << GB_README_EOF > "${GB_WORK}/README.md"
+# ${GH_ORG} — Organizational Guidebook Templates
+
+> **Template Store Only — Do Not Reference Directly From Any Project or Atlas**
+> Every \`<slug>.md\` file in this repository is an organization-level **starting-point template** (\`kind: template\`, \`atlas: ""\`, \`destination: ""\`).
+> **Never reference this repository directly as a live Project or Atlas guidebook, and never attach it as a Project Target or Reference repo.**
+> Instead, copy and tailor templates into each Project/Crew's own \`roadwork/guidebooks/<slug>.md\` via \`/roadwork-guidebook\`.
+
+## How Roadwork Uses This Store
+
+Point \`guidebook-templates\` (configured automatically by CC Dispatch Works via \`ROADWORK_CONFIG\`) to this repository, then copy and tailor a template into the Project's own \`roadwork/guidebooks/\` folder:
+
+\`\`\`text
+/roadwork-guidebook
+/roadwork-guidebook template: <slug>
+\`\`\`
+GB_README_EOF
+  fi
+  (
+    cd "${GB_WORK}"
+    git checkout -B main >/dev/null 2>&1 || true
+    if ! git config user.name >/dev/null 2>&1; then git config user.name "CC Dispatch Works"; fi
+    if ! git config user.email >/dev/null 2>&1; then git config user.email "cc-dispatch@users.noreply.github.com"; fi
+    git add README.md CLAUDE.md
+    if ! git diff --cached --quiet; then
+      git commit -m "Seed ${GUIDEBOOKS_NAME} with self-exclusion README.md and CLAUDE.md" >/dev/null
+      git_authed push -u origin main >/dev/null
+      echo "[init-works-repos] [OK] Seeded '${GB_FULL}' with self-exclusion README.md and CLAUDE.md."
+    else
+      echo "[init-works-repos] [OK] '${GB_FULL}' already has self-exclusion docs."
+    fi
+  )
+else
+  echo "  [WARN] Could not clone '${GB_FULL}' to seed README.md/CLAUDE.md." >&2
 fi
 
 echo "[init-works-repos] Done! Both '${DOCS_FULL}' and '${GB_FULL}' are ready."

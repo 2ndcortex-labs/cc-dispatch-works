@@ -115,6 +115,7 @@ import {
   getSharedDocContent,
   getWorkerDocContent,
   hasGitHubAdminToken,
+  isGuidebooksTemplateRepoName,
   listFleetWorkerDocs,
   listGitHubOrgRepos,
   listGuidebookTemplates,
@@ -11380,6 +11381,12 @@ export default {
         const parsed = parseGitHubRepoInput(body.repo || body.fullName || body.url || body.repoName || '', defaultOwner);
         if (!parsed) {
           return jsonResponse({ ok: false, error: 'Enter a valid GitHub repository (owner/repo or https://github.com/owner/repo).' }, 400);
+        }
+        if (isGuidebooksTemplateRepoName(parsed.repoName)) {
+          return jsonResponse({
+            ok: false,
+            error: `"${parsed.fullName}" is a Works organizational guidebook template store (starting points only) and cannot be attached directly to a Project or Atlas. Crews copy and tailor templates into their own roadwork/guidebooks/ via /roadwork-guidebook.`,
+          }, 400);
         }
         let targetOrgToken = '';
         if (proj?._targetGhTokenEnc && resolveRepoVaultSecret(env) && proj.target_gh_org && parsed.owner.toLowerCase() === proj.target_gh_org.toLowerCase()) {
