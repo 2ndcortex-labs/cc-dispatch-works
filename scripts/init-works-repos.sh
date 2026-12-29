@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Idempotently create and seed a Works' two core GitHub repos on <gh-org>:
 #   1. <gh-org>/cc-dispatch-super-docs  (seeded from templates/cc-dispatch-super-docs-skeleton/)
-#   2. <gh-org>/organizational-guidebooks  (reusable Guidebook Templates store)
+#   2. <gh-org>/cc-dispatch-guidebooks  (reusable Guidebook Templates store)
 #
 # Uses GITHUB_TOKEN / SCL_GITHUB_ADMIN_TOKEN via GitHub REST API directly when set
 # (no `gh` CLI required); falls back to `gh` CLI if no token is provided.
@@ -17,7 +17,7 @@ SKELETON_DIR="${REPO_ROOT}/templates/cc-dispatch-super-docs-skeleton"
 GH_ORG=""
 WORKS=""
 SUPER_DOCS_NAME="cc-dispatch-super-docs"
-GUIDEBOOKS_NAME="organizational-guidebooks"
+GUIDEBOOKS_NAME="cc-dispatch-guidebooks"
 GH_API_BASE="${GITHUB_API_BASE:-https://api.github.com}"
 
 while [ $# -gt 0 ]; do
@@ -206,7 +206,7 @@ else
   exit 1
 fi
 
-# 2. Create & seed <gh-org>/organizational-guidebooks (with self-exclusion README.md + CLAUDE.md)
+# 2. Create & seed <gh-org>/cc-dispatch-guidebooks (with self-exclusion README.md + CLAUDE.md)
 GB_DESC="Organizational Guidebook Templates (starting points only — never reference directly from a Project or Atlas)${WORKS:+ (${WORKS})}"
 GB_CREATED=0
 if [ "${USE_API}" = "1" ]; then

@@ -169,7 +169,10 @@ try {
   process.exit(0);
 }
 const repos = Array.isArray(manifest?.repos) ? manifest.repos : [];
-const match = repos.find((r) => String(r?.fullName || '').toLowerCase() === reqPath);
+let match = repos.find((r) => String(r?.fullName || '').toLowerCase() === reqPath);
+if (!match && manifest?.guidebookAuth && String(manifest.guidebookAuth.fullName || '').toLowerCase() === reqPath) {
+  match = manifest.guidebookAuth;
+}
 if (!match || !match.secretKey) process.exit(0);
 
 let secretsText = '';
@@ -529,6 +532,19 @@ export function syncCrewRepos(payload = {}, options = {}) {
     });
   }
 
+  // 2b. Optional URL-scoped RO git auth for private Works cc-dispatch-guidebooks repo
+  const rawGbUrl = String(payload.guidebookTemplatesUrl !== undefined ? payload.guidebookTemplatesUrl : (options.guidebookTemplatesUrl || '')).trim();
+  const rawGbToken = typeof payload.guidebookTemplatesToken === 'string' ? payload.guidebookTemplatesToken.trim() : '';
+  const gbFullName = normalizeFullName(rawGbUrl);
+  let guidebookAuth = (existingManifest && existingManifest.guidebookAuth && typeof existingManifest.guidebookAuth === 'object')
+    ? existingManifest.guidebookAuth
+    : null;
+  if (gbFullName && rawGbToken) {
+    secretUpdates.CREW_REPO_TOKEN_GUIDEBOOKS = rawGbToken;
+    secretUnsets.delete('CREW_REPO_TOKEN_GUIDEBOOKS');
+    guidebookAuth = { fullName: gbFullName, secretKey: 'CREW_REPO_TOKEN_GUIDEBOOKS' };
+  }
+
   // 3. Apply per-crew tooling secret changes (merge mode — preserves all other crew secrets!)
   if (Object.keys(secretUpdates).length > 0 || secretUnsets.size > 0) {
     syncCrewSecrets(
@@ -559,8 +575,12 @@ export function syncCrewRepos(payload = {}, options = {}) {
 
   const updatedAt = new Date().toISOString();
   const nextRepos = Array.from(repoMap.values());
-  writeAtomicFile(manifestFile, JSON.stringify({ updatedAt, repos: nextRepos }, null, 2) + '\n', 0o600);
+  const manifestObj = { updatedAt, repos: nextRepos, ...(guidebookAuth ? { guidebookAuth } : {}) };
+  writeAtomicFile(manifestFile, JSON.stringify(manifestObj, null, 2) + '\n', 0o600);
   const helperPath = ensureGitCredHelperScript({ ...options, secretsFile });
+  if (guidebookAuth && guidebookAuth.fullName && presentSecretKeys.has(guidebookAuth.secretKey)) {
+    configureGitUrlHelper(gitConfigFile, guidebookAuth.fullName, helperPath, true);
+  }
 
   // 5. Configure URL-scoped git helpers + auto-clone missing repos + apply RO push guard
   const results = [];

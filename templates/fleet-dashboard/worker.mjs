@@ -799,7 +799,7 @@ const STANDUP_GET_GUIDEBOOK_TOOL_DEF = {
   name: 'get_works_guidebook',
   title: 'Get Works Guidebook Template',
   description:
-    'Read a reusable Works Guidebook Template (<slug>.md) from the Works organizational-guidebooks store (or list all available guidebook slugs when slug is omitted). Requires a valid standup_token (su_...).',
+    'Read a reusable Works Guidebook Template (<slug>.md) from the Works cc-dispatch-guidebooks store (or list all available guidebook slugs when slug is omitted). Requires a valid standup_token (su_...).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -830,7 +830,7 @@ const STANDUP_UPSERT_GUIDEBOOK_TOOL_DEF = {
   name: 'upsert_works_guidebook',
   title: 'Create or Update Works Guidebook Template',
   description:
-    'Create or update a reusable Works Guidebook Template (<slug>.md) in the Works organizational-guidebooks repository. Requires a valid standup_token (su_...). Never include raw secrets — key names only.',
+    'Create or update a reusable Works Guidebook Template (<slug>.md) in the Works cc-dispatch-guidebooks repository. Requires a valid standup_token (su_...). Never include raw secrets — key names only.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -1079,7 +1079,7 @@ async function dispatchStandupMcpMessage(msg, env, requestUrl = '') {
           'You are the Commissioner for this Project. For follow-up reviews, call get_project_standup_context with the standup_token (su_...) ' +
           'from Turn 1 to read current docs, recent progress, work orders, open blockers, and Suggestion Box ideas. ' +
           'Call post_standup_docs whenever Project/Workstream docs are ready or revised (prior docs are preserved as .r1.md/.r2.md), ' +
-          'call get_works_guidebook / upsert_works_guidebook to read or create/update Works-wide guidebook templates in organizational-guidebooks, ' +
+          'call get_works_guidebook / upsert_works_guidebook to read or create/update Works-wide guidebook templates in cc-dispatch-guidebooks, ' +
           'call read_project_nexus for read-only inspection of a Project Crew\'s nexus-* repo, ' +
           'and call create_project_work_order to queue a Work Order or route a Suggestion Box idea to a Crew in this Project.',
       },
@@ -2550,6 +2550,9 @@ async function syncCrewReposToContainer(
   })).filter((r) => r.fullName || r.secretKey);
 
   const guidebookTemplatesUrl = await discoverWorksGuidebookTemplatesRepo(env).catch(() => '');
+  const guidebookTemplatesToken = guidebookTemplatesUrl
+    ? String(env.SUPER_DOCS_RO_TOKEN || env.SUPER_DOCS_RW_TOKEN || env.GITHUB_ADMIN_TOKEN || '').trim()
+    : '';
   if (payloadRepos.length === 0 && revokeEntries.length === 0 && !guidebookTemplatesUrl) {
     return { ok: true, results: [], revokedCount: 0 };
   }
@@ -2565,7 +2568,7 @@ async function syncCrewReposToContainer(
       'Content-Type': 'application/json',
     },
     'POST',
-    JSON.stringify({ repos: payloadRepos, revoke: revokeEntries, autoClone, nexusRepoUrl, guidebookTemplatesUrl }),
+    JSON.stringify({ repos: payloadRepos, revoke: revokeEntries, autoClone, nexusRepoUrl, guidebookTemplatesUrl, guidebookTemplatesToken }),
     25000
   );
 
@@ -4865,7 +4868,7 @@ function renderDashboardHtml(env) {
       <span id="fleet-railway-pill" class="pill" style="display:none"></span>
       <span id="fleet-turns-pill" class="pill" style="display:none"></span>
       <span id="fleet-orders-pill" class="pill" style="display:none"></span>
-      <button id="guidebooks-pill-btn" type="button" class="pill" style="cursor:pointer;display:none" title="Works-wide reusable Guidebook Templates (super-docs/guidebooks/ &amp; org guidebook-templates repo)">📚 Guidebooks (0)</button>
+      <button id="guidebooks-pill-btn" type="button" class="pill" style="cursor:pointer;display:none" title="Works operative Guidebook Templates (cc-dispatch-guidebooks)">📚 Guidebooks (0)</button>
       <a id="shared-playbook-link" href="#" target="_blank" rel="noopener noreferrer" class="pill doc-md-link" data-doc-preview="1" data-doc-shared="PLAYBOOK.md" style="display:none;text-decoration:none;color:#9ecbff" data-tip="Works-wide Shared Super Playbook (shared/PLAYBOOK.md) — click to preview (Cmd/Ctrl-click for GitHub)">📖 Playbook</a>
       <button id="works-access-pill-btn" type="button" class="pill" style="cursor:pointer" data-tip="Manage who can access THIS Works (Dashboard, Crew terminals, and Previews) via Cloudflare Access One-Time PIN — isolated from other Works and tunnels.">👥 Access</button>
       <button id="top-info-help-btn" type="button" class="help-circle" data-open-group-help="works-info" style="margin-left:auto" data-tip="Help: Works telemetry bar — Domain, Crew summary, Railway spend, Turns, Orders, Guidebooks, Shared Playbook, and Works Access." aria-label="Works Info Bar Help">?</button>
@@ -5503,7 +5506,7 @@ function renderDashboardHtml(env) {
         <button type="button" data-close-modal="guidebooks-modal">✕</button>
       </div>
       <div style="font-size:12px;color:#8b949e;line-height:1.45">
-        Org-wide Roadwork Guidebook Templates authored in <code>super-docs/guidebooks/</code> via <code>cc-super-guidebook</code> and served read-only to Roadwork Crews via Bearer token auth.
+        Works-operative Roadwork Guidebook Templates in <code>cc-dispatch-guidebooks</code> (wired into every Crew&rsquo;s <code>ROADWORK_CONFIG</code> and editable by Commissioners via <code>upsert_works_guidebook</code>).
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:8px 10px">
         <span style="font-size:11.5px;color:#8b949e">Org Store URL:</span>
@@ -9012,7 +9015,7 @@ function renderDashboardHtml(env) {
           ['Crews Online / Working', 'Live count of online, working, and idle Crews across all Road Projects in this Works.'],
           ['🚂 Railway Spend', 'Aggregated live Railway compute spend (current billing period + estimated monthly run rate) across all provisioned Crew containers.'],
           ['Turns & Orders', 'Rolling fleet turn activity and open Dispatch Work Order counts across the Works.'],
-          ['📚 Guidebooks', 'Works-wide reusable <strong>Guidebook Templates</strong> (<code>cc-dispatch-super-docs/guidebooks/</code> plus your Works&rsquo; <code>organizational-guidebooks</code> repo) that guide planning and build agents across projects.'],
+          ['📚 Guidebooks', 'Works-operative reusable <strong>Guidebook Templates</strong> (your Works&rsquo; <code>cc-dispatch-guidebooks</code> repo, wired into every Crew&rsquo;s <code>ROADWORK_CONFIG</code> and curated by Commissioners &amp; Supers; separate from any org-wide <code>organizational-guidebooks</code> reference catalog).'],
           ['📖 Playbook', 'The Works-wide <strong>Shared Super Playbook</strong> (<code>shared/PLAYBOOK.md</code>) defining default Superintendent governance, safety invariants, and the 6-step Decision Rubric. Click to preview (Cmd/Ctrl-click for GitHub).'],
           ['👥 Access', 'Native per-Works <strong>Cloudflare Zero Trust Access</strong> manager. Grant email One-Time PIN access (<strong>Operator</strong> = Dashboard + Terminals + Previews, or <strong>Preview Only</strong> = Crew Previews only) scoped strictly to this Works&rsquo; hostnames &mdash; never exposing other Works or personal tunnels.'],
         ],
@@ -10672,7 +10675,7 @@ function renderDashboardHtml(env) {
         }
         const tpls = Array.isArray(data.templates) ? data.templates : [];
         if (tpls.length === 0) {
-          gbTemplatesListEl.innerHTML = '<div style="padding:14px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px;text-align:center">No guidebook templates yet. Run <code>cc-super-guidebook</code> in a Super session to author your first template in <code>super-docs/guidebooks/</code>.</div>';
+          gbTemplatesListEl.innerHTML = '<div style="padding:14px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px;text-align:center">No guidebook templates yet. Author templates in <code>cc-dispatch-guidebooks</code> via a Commissioner (<code>upsert_works_guidebook</code>) or <code>cc-super-guidebook</code>.</div>';
           return;
         }
         gbTemplatesListEl.innerHTML = tpls.map((t) => {

@@ -4839,10 +4839,10 @@ assert.ok(mcpToolNames.includes('read_project_nexus'), 'MCP tools/list must incl
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
     const method = String(init.method || 'GET').toUpperCase();
-    if (u === 'https://api.github.com/repos/acme-works/organizational-guidebooks' && method === 'GET') {
-      return new Response(JSON.stringify({ name: 'organizational-guidebooks', html_url: 'https://github.com/acme-works/organizational-guidebooks', archived: false }), { status: 200 });
+    if (u === 'https://api.github.com/repos/acme-works/cc-dispatch-guidebooks' && method === 'GET') {
+      return new Response(JSON.stringify({ name: 'cc-dispatch-guidebooks', html_url: 'https://github.com/acme-works/cc-dispatch-guidebooks', archived: false }), { status: 200 });
     }
-    const gbFileMatch = u.match(/^https:\/\/api\.github\.com\/repos\/acme-works\/organizational-guidebooks\/contents\/([^/?]+)$/);
+    const gbFileMatch = u.match(/^https:\/\/api\.github\.com\/repos\/acme-works\/cc-dispatch-guidebooks\/contents\/([^/?]+)$/);
     if (gbFileMatch) {
       const fname = decodeURIComponent(gbFileMatch[1]);
       if (method === 'PUT') {
@@ -4850,7 +4850,7 @@ assert.ok(mcpToolNames.includes('read_project_nexus'), 'MCP tools/list must incl
         const decoded = Buffer.from(String(body.content || ''), 'base64').toString('utf8');
         gbFiles.set(fname, decoded);
         return new Response(JSON.stringify({
-          content: { path: fname, html_url: `https://github.com/acme-works/organizational-guidebooks/blob/main/${fname}` },
+          content: { path: fname, html_url: `https://github.com/acme-works/cc-dispatch-guidebooks/blob/main/${fname}` },
           commit: { sha: 'abc1234567890abcdef' },
         }), { status: 201 });
       }
@@ -4889,7 +4889,7 @@ assert.ok(mcpToolNames.includes('read_project_nexus'), 'MCP tools/list must incl
     }), envWithGh);
     const gbPutJson = await rGbPut.json();
     assert.equal(gbPutJson.result?.isError, undefined, 'upsert_works_guidebook must succeed');
-    assert.equal(gbPutJson.result?.structuredContent?.repo, 'acme-works/organizational-guidebooks');
+    assert.equal(gbPutJson.result?.structuredContent?.repo, 'acme-works/cc-dispatch-guidebooks');
 
     const rGbGet = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/mcp/project', {
       method: 'POST',
@@ -7834,7 +7834,7 @@ const merged2 = mergeGsmJson(JSON.stringify({ payload: { data: sampleB64 } }), '
 assert.ok(merged2.endsWith('\nSCL_GITHUB_ORG=einsteinian-dev'));
 assert.throws(() => mergeGsmJson(JSON.stringify({ payload: { data: '' } }), 'SCL_CF_DOMAIN', 'x'), /empty payload/);
 
-// Verify new default repo names: cc-dispatch-super-docs and organizational-guidebooks
+// Verify 3-tier guidebook defaults: per-Works operative cc-dispatch-guidebooks vs org-wide organizational-guidebooks
 assert.ok(setupSh.includes('DEFAULT_SUPER_DOCS_REPO="${GITHUB_ORG}/cc-dispatch-super-docs"'), 'works-setup-gsm.sh must default super-docs repo to cc-dispatch-super-docs');
 assert.ok(deploySh.includes('cc-dispatch-super-docs'), 'deploy-dispatch.sh must default fallback super-docs repo to cc-dispatch-super-docs');
 const { discoverWorksGuidebookTemplatesRepo, isGuidebooksTemplateRepoName } = await import('./templates/fleet-dashboard/docs.mjs');
@@ -7842,17 +7842,18 @@ const gbFound = await discoverWorksGuidebookTemplatesRepo(
   { GITHUB_ORG: 'acme-org', ORG_NAME: 'acme-org', SUPER_DOCS_RW_TOKEN: 'ghp_test' },
   {
     fetchImpl: async (u) => {
-      if (String(u).endsWith('/repos/acme-org/organizational-guidebooks')) {
-        return new Response(JSON.stringify({ html_url: 'https://github.com/acme-org/organizational-guidebooks', archived: false }), { status: 200 });
+      if (String(u).endsWith('/repos/acme-org/cc-dispatch-guidebooks')) {
+        return new Response(JSON.stringify({ html_url: 'https://github.com/acme-org/cc-dispatch-guidebooks', archived: false }), { status: 200 });
       }
       return new Response('{}', { status: 404 });
     },
   }
 );
-assert.equal(gbFound, 'https://github.com/acme-org/organizational-guidebooks');
+assert.equal(gbFound, 'https://github.com/acme-org/cc-dispatch-guidebooks');
 const initReposSh = fs.readFileSync('./scripts/init-works-repos.sh', 'utf8');
-assert.ok(initReposSh.includes('templates/cc-dispatch-super-docs-skeleton') && initReposSh.includes('cc-dispatch-super-docs') && initReposSh.includes('organizational-guidebooks'), 'init-works-repos.sh must seed cc-dispatch-super-docs from local templates/cc-dispatch-super-docs-skeleton and create organizational-guidebooks');
-assert.ok(initReposSh.includes('CLAUDE.md') && initReposSh.includes('Template Store Only'), 'init-works-repos.sh must seed self-exclusion README.md and CLAUDE.md in organizational-guidebooks');
+assert.ok(initReposSh.includes('templates/cc-dispatch-super-docs-skeleton') && initReposSh.includes('cc-dispatch-super-docs') && initReposSh.includes('cc-dispatch-guidebooks'), 'init-works-repos.sh must seed cc-dispatch-super-docs from local templates/cc-dispatch-super-docs-skeleton and create cc-dispatch-guidebooks');
+assert.ok(initReposSh.includes('CLAUDE.md') && initReposSh.includes('Template Store Only'), 'init-works-repos.sh must seed self-exclusion README.md and CLAUDE.md in cc-dispatch-guidebooks');
+assert.equal(isGuidebooksTemplateRepoName('cc-dispatch-guidebooks'), true);
 assert.equal(isGuidebooksTemplateRepoName('organizational-guidebooks'), true);
 assert.equal(isGuidebooksTemplateRepoName('organizational-guidebooks-beta'), true);
 assert.equal(isGuidebooksTemplateRepoName('my-app-repo'), false);
