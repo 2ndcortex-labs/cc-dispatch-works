@@ -1,5 +1,7 @@
 # CC Dispatch Works — Superintendent (`cc-dispatch-super`)
 
+> **Part of CC Dispatch:** See **[`2ndcortex-labs/cc-dispatch`](https://github.com/2ndcortex-labs/cc-dispatch)** for the full system overview, roles, and repository map.
+
 Lightweight, runtime-only workspace for running **Superintendent** sessions in **CC Dispatch Works** (skills, bootloader, and crew-driving scripts — no backend infrastructure or admin credentials).
 
 > System-managed mirror auto-synced from `cc-dispatch-works`. Do not edit this repository directly.
@@ -26,6 +28,6 @@ Set up this workspace as a Superintendent: clone https://github.com/2ndcortex-la
 
 Run one Superintendent session per Project inside **CC Dispatch Works** — that session orchestrates all of the Project's Crews.
 
-## Voice Stand-Up
+## Voice Commissioning
 
-To stand up a new Project or Crew by phone-first voice in Gemini, ChatGPT, or Claude before opening a Superintendent session, see the [Voice Stand-Up README](./voice-standup/README.md).
+To initiate or review a Project by phone-first voice in Gemini (or Codex/Claude/ChatGPT) alongside your Superintendent session, see **[`cc-dispatch-commissioners`](https://github.com/2ndcortex-labs/cc-dispatch-commissioners#readme)**.

@@ -117,6 +117,8 @@ cp "${REPO_ROOT}/templates/super-runtime/voice-standup/GUIDEBOOK_SKILL.md" "${TA
 cat << 'README_EOF' > "${TARGET_DIR}/README.md"
 # Works Project Commissioner
 
+> **Part of CC Dispatch:** See **[`2ndcortex-labs/cc-dispatch`](https://github.com/2ndcortex-labs/cc-dispatch)** for the full system overview, roles, and repository map.
+
 A **Works Project Commissioner** is a voice-first project partner designed for **initiating new projects** and **helping you work on them on an ongoing basis** — brainstorming scope, refining specs and reusable guidebooks, checking live progress, and queuing work hands-free using **voice conversation** (built for **Gemini Live** on your phone or desktop; ChatGPT and Claude may also work, but the **Gemini app is preferred**).
 
 > **Need this right away?** You can set up a Commissioner now, or let it wait — you can always create and manage projects directly from your Works Dashboard first, and connect a Commissioner whenever you're ready.
