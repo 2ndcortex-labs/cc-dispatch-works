@@ -1492,6 +1492,9 @@ export async function ensureProjectSupersCrewColumn(db) {
       return;
     }
   }
+  try {
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_project_supers_crew ON project_supers(crew_slug, status, created_at DESC)').run();
+  } catch {}
   projectSupersCrewMigratedDbs.add(db);
 }
 

@@ -169,9 +169,6 @@ CREATE TABLE IF NOT EXISTS project_supers (
 CREATE INDEX IF NOT EXISTS idx_project_supers_project
   ON project_supers(project_slug, status, created_at DESC);
 
-CREATE INDEX IF NOT EXISTS idx_project_supers_crew
-  ON project_supers(crew_slug, status, created_at DESC);
-
 CREATE TABLE IF NOT EXISTS project_crews (
   slug TEXT PRIMARY KEY,
   project_slug TEXT NOT NULL,
