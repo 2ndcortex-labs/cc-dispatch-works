@@ -5349,11 +5349,11 @@ function renderDashboardHtml(env) {
   <div id="rp-providers-modal" class="modal-backdrop">
     <div class="modal" style="max-width:780px;max-height:90vh;overflow-y:auto">
       <div class="modal-head">
-        <h2 id="rpp-title">☁️ AI Gateway (BYOK) &amp; 3-Tier Chief Routing</h2>
+        <h2 id="rpp-title">☁️ AI Gateway (BYOK) &amp; 3-Tier Model Assignment</h2>
         <button type="button" data-close-modal="rp-providers-modal">✕</button>
       </div>
       <div style="font-size:12px;color:#8b949e;line-height:1.45">
-        All Metered API Crews route exclusively through this Works&rsquo; 1:1 <strong>Cloudflare AI Gateway (BYOK)</strong>. Zero raw LLM API keys are stored in D1, GSM, or Crew containers — manage your provider keys directly in Cloudflare AI Gateway and map Chief&rsquo;s <code>opus</code> / <code>sonnet</code> / <code>haiku</code> tiers below.
+        All Metered API Crews route exclusively through this Works&rsquo; 1:1 <strong>Cloudflare AI Gateway (BYOK)</strong>. Zero raw LLM API keys are stored in D1, GSM, or Crew containers — manage your provider keys directly in Cloudflare AI Gateway and assign <code>opus</code> / <code>sonnet</code> / <code>haiku</code> tiers for <strong>Chief (Main Session Agent)</strong> and <strong>Workers (Sub-Agents)</strong> below.
       </div>
       ${env.CF_AI_GATEWAY_ID && env.CF_ACCOUNT_ID ? `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 12px;border-radius:8px;background:#0d1a2d;border:1px solid #1f6feb66;font-size:12px;color:#c9d1d9">
@@ -5396,8 +5396,8 @@ function renderDashboardHtml(env) {
       </form>
 
       <form id="rpp-routes-form" style="display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid #21262d">
-        <strong style="font-size:12.5px;color:#f0f6fc">3. Project 3-Tier Chief Routing Defaults (<code>/model opus</code> · <code>sonnet</code> · <code>haiku</code>)</strong>
-        <div style="font-size:11.5px;color:#8b949e">Leave Upstream Model ID blank to pass Chief's requested Claude model ID through unchanged.</div>
+        <strong style="font-size:12.5px;color:#f0f6fc">3. Project 3-Tier Model Assignment Defaults (<code>/model opus</code> · <code>sonnet</code> · <code>haiku</code>)</strong>
+        <div style="font-size:11.5px;color:#8b949e">Leave Upstream Model ID blank to pass the requested Claude model ID from Chief (Main Session Agent) or Workers (Sub-Agents) through unchanged.</div>
         <div class="form-grid">
           <div class="field">
             <label for="rpp-route-opus-prov">🧠 Opus Tier — Provider</label>
@@ -5443,7 +5443,7 @@ function renderDashboardHtml(env) {
   <div id="crew-billing-modal" class="modal-backdrop">
     <div class="modal" style="max-width:660px;max-height:90vh;overflow-y:auto">
       <div class="modal-head">
-        <h2 id="cb-title">💳 Crew Billing &amp; Chief Routing</h2>
+        <h2 id="cb-title">💳 Crew Billing &amp; 3-Tier Model Assignment</h2>
         <div style="display:flex;gap:8px;align-items:center">
           <button type="button" id="cb-open-proj-btn" style="padding:4px 10px;font-size:11.5px">🔑 Project API Keys</button>
           <button type="button" data-close-modal="crew-billing-modal">✕</button>
@@ -5537,9 +5537,9 @@ function renderDashboardHtml(env) {
       <div id="nw-help-panel" class="nw-help-panel">
         <ul class="help-list">
           <li><span class="help-key">Crew Slug</span><span>Lowercase letters, digits, and hyphens (e.g. <code>client-alpha</code>). Creates Railway project <code>cc-&lt;slug&gt;</code>, a persistent <code>/workspace</code> volume, private preview URL <code>https://&lt;slug&gt;-preview.${escapeHtml(domain)}</code>, and Cloudflare Tunnel <code>https://&lt;slug&gt;.${escapeHtml(domain)}</code>.</span></li>
-          <li><span class="help-key">Crew Type</span><span><strong>🚧 Roadwork (Corhub)</strong> installs the full Roadwork framework in <code>/workspace/corhub/nexus</code> (Chief + subagents). <strong>🔧 Utility</strong> starts in a lightweight stub <code>/workspace/corhub/nexus</code> (plain Claude Code with <code>/workspace</code> access &amp; automatic promotion to Roadwork if upgraded later).</span></li>
+          <li><span class="help-key">Crew Type</span><span><strong>🚧 Roadwork (Corhub)</strong> installs the full Roadwork framework in <code>/workspace/corhub/nexus</code> (<strong>Chief (Main Session Agent)</strong> + <strong>Workers (Sub-Agents)</strong>). <strong>🔧 Utility</strong> starts in a lightweight stub <code>/workspace/corhub/nexus</code> (plain Claude Code with <code>/workspace</code> access &amp; automatic promotion to Roadwork if upgraded later).</span></li>
           <li><span class="help-key">Nexus Repo</span><span>For both <strong>Roadwork</strong> and <strong>Utility</strong> crews, automatically creates (or idempotently reuses) private GitHub repo <code>&lt;org&gt;/nexus-&lt;slug&gt;</code> seeded with <code>README.md</code> on <code>main</code> and injects <code>NEXUS_GIT_REMOTE</code> into Railway (ready for Corhub init immediately on Roadwork, or clean future promotion on Utility). Requires <code>SCL_GITHUB_ADMIN_TOKEN</code> in GSM (Fine-Grained PAT with <code>Administration</code> + <code>Contents</code> Read &amp; Write).</span></li>
-          <li><span class="help-key">Billing Mode</span><span><strong>Claude Sub</strong> is best for interactive, human-guided work (persists OAuth on <code>/workspace</code>; enables Remote Control). <strong>🔀 Project Broker (AI Gateway BYOK)</strong> is recommended for API-billed crews: crews never receive raw upstream keys, Dispatch routes Chief&rsquo;s <code>opus</code>/<code>sonnet</code>/<code>haiku</code> tiers exclusively through this Works&rsquo; 1:1 <strong>Cloudflare AI Gateway (BYOK)</strong>, and you can switch modes anytime via <strong>💳 Billing</strong> with zero Railway restarts.</span></li>
+          <li><span class="help-key">Billing Mode</span><span><strong>Claude Sub</strong> is best for interactive, human-guided work (persists OAuth on <code>/workspace</code>; enables Remote Control). <strong>🔀 Project Broker (AI Gateway BYOK)</strong> is recommended for API-billed crews: crews never receive raw upstream keys, Dispatch routes <code>opus</code>/<code>sonnet</code>/<code>haiku</code> tiers for <strong>Chief (Main Session Agent)</strong> and <strong>Workers (Sub-Agents)</strong> exclusively through this Works&rsquo; 1:1 <strong>Cloudflare AI Gateway (BYOK)</strong>, and you can switch modes anytime via <strong>💳 Billing</strong> with zero Railway restarts.</span></li>
           <li><span class="help-key">Initial Work</span><span>Optional first task queued straight into the Dispatch Orderbook so it appears in the crew card's <strong>WORK</strong> section immediately.</span></li>
           <li><span class="help-key">Image (Adv.)</span><span>Pre-built GHCR crew image (defaults to <code>${escapeHtml(defaultWorkerImage(env))}</code>). Make sure the GHCR package is published &amp; Public (or <code>GHCR_TOKEN</code> is synced).</span></li>
           <li><span class="help-key">Next Steps</span><span>Wait ~30–60s for Railway to boot → click <strong>Connect GitHub</strong> (<code>/github-auth</code>) → click <strong>Open Terminal</strong> to sign in (if Claude Sub) &amp; start rolling.</span></li>
@@ -7101,7 +7101,7 @@ function renderDashboardHtml(env) {
                 + '<div class="rp-docs">' + statusBadge + docsChips + '</div>'
               + '</div>'
               + '<div class="rp-actions">'
-                + '<button type="button" data-rp-providers="' + esc(rp.slug) + '" data-tip="Manage Cloudflare AI Gateway (BYOK) provider routes &amp; 3-tier Chief routing on ' + esc(rp.slug) + '.">🔑 API Keys' + ((Array.isArray(rp.apiProviders) && rp.apiProviders.filter((p) => p.enabled).length > 0) ? (' (' + rp.apiProviders.filter((p) => p.enabled).length + ')') : '') + '</button>'
+                + '<button type="button" data-rp-providers="' + esc(rp.slug) + '" data-tip="Manage Cloudflare AI Gateway (BYOK) provider routes &amp; 3-Tier Model Assignment (Chief &amp; Workers) on ' + esc(rp.slug) + '.">🔑 API Keys' + ((Array.isArray(rp.apiProviders) && rp.apiProviders.filter((p) => p.enabled).length > 0) ? (' (' + rp.apiProviders.filter((p) => p.enabled).length + ')') : '') + '</button>'
                 + '<a class="btn" href="/monitor/' + esc(encodeURIComponent(rp.slug)) + '" data-open-monitor-modal="1" data-modal-title="🛣️ ' + esc(rp.name && rp.name !== rp.slug ? (rp.name + ' (' + rp.slug + ')') : rp.slug) + ' Chats" data-tip="Open live chats for all Crews in ' + esc(rp.slug) + ' in a modal over the Dashboard.">💬 Chats</a>'
                 + '<button type="button" data-rp-edit="' + esc(rp.slug) + '" data-tip="Edit brief/status or archive this Road Project.">⚙️ Edit</button>'
                 + '<button type="button" data-rp-revise="' + esc(rp.slug) + '" data-tip="Launch Commissioner Review — reads live progress, work orders, ideas &amp; current docs, and posts updates or queues Work Orders (long-lived scoped token, revocable anytime).">🏛️ Commissioner</button>'
@@ -9054,7 +9054,7 @@ function renderDashboardHtml(env) {
           ['📄 Project Docs', 'Project-tier <code>super-docs</code> (<code>northstar</code>, <code>manifesto</code>, <code>geometry</code>, and cross-plane <code>DECISIONS</code>). Click any chip to preview in-app (Cmd/Ctrl-click for GitHub). Super-only operational docs (<code>BRIEF</code>, <code>PLAYBOOK_local</code>, <code>HANDOFF</code>) live inside <strong>👷 Supers</strong>; each Crew card shows only its own <strong>📜 crew charter</strong>.'],
           ['👷 Supers / + Super', 'Click the count pill to view assigned Supers and open Super-only operational docs (<code>BRIEF</code>, <code>PLAYBOOK_local</code>, <code>HANDOFF</code>, local <code>DECISIONS</code>). Click <strong>+ Super</strong> to assign a new Superintendent to this Project.'],
           ['🛠️ Crews / + Crew', 'Shows how many Crews belong to this Road Project; click <strong>+ Crew</strong> to provision a new Roadwork or Utility Crew directly under it.'],
-          ['🔑 API Keys', 'Open this Works&rsquo; 1:1 <strong>Cloudflare AI Gateway (BYOK)</strong> link (manage provider keys &amp; logs at Cloudflare&rsquo;s edge) and configure <strong>3-tier Chief routing</strong> (<code>opus</code> / <code>sonnet</code> / <code>haiku</code>). Zero raw LLM keys live in D1, GSM, or Crew containers.'],
+          ['🔑 API Keys', 'Open this Works&rsquo; 1:1 <strong>Cloudflare AI Gateway (BYOK)</strong> link (manage provider keys &amp; logs at Cloudflare&rsquo;s edge) and configure <strong>3-Tier Model Assignment</strong> (<code>opus</code> / <code>sonnet</code> / <code>haiku</code>) for <strong>Chief (Main Session Agent)</strong> and <strong>Workers (Sub-Agents)</strong>. Zero raw LLM keys live in D1, GSM, or Crew containers.'],
           ['💬 Chats', 'Opens a live multi-crew monitor modal showing every Crew&rsquo;s chat under this Road Project side-by-side without leaving the Dashboard.'],
           ['⚙️ Edit', 'Update the Road Project&rsquo;s display name, short brief, lifecycle status, or archive the project.'],
           ['🏛️ Commissioner', 'Starts a Commissioner Review for this Project (mints a long-lived 1-year scoped token, revocable anytime, so the Commissioner reads live progress, open waits, ideas, existing org Guidebook templates, and current docs, and can post revisions or queue Work Orders).'],
@@ -10339,7 +10339,7 @@ function renderDashboardHtml(env) {
     async function openRpProvidersModal(slug) {
       if (!rpProvidersModal) return;
       activeProvidersProjectSlug = slug;
-      if (rppTitle) rppTitle.textContent = '☁️ AI Gateway (BYOK) & 3-Tier Chief Routing — ' + slug;
+      if (rppTitle) rppTitle.textContent = '☁️ AI Gateway (BYOK) & 3-Tier Model Assignment — ' + slug;
       setRppStatus('', '');
       if (rppAddForm) rppAddForm.reset();
       if (rppPreset) rppPreset.value = 'anthropic';
@@ -10417,7 +10417,7 @@ function renderDashboardHtml(env) {
         e.preventDefault();
         if (!activeProvidersProjectSlug) return;
         if (rppRoutesSubmit) rppRoutesSubmit.disabled = true;
-        setRppStatus('info', 'Saving 3-tier Chief routing defaults...');
+        setRppStatus('info', 'Saving 3-Tier Model Assignment defaults...');
         try {
           const val = (id) => (document.getElementById(id)?.value || '').trim();
           const res = await fetch('/api/projects/' + encodeURIComponent(activeProvidersProjectSlug) + '/model-routes', {
@@ -10436,7 +10436,7 @@ function renderDashboardHtml(env) {
             setRppStatus('err', data.error || 'Failed to save routes');
             return;
           }
-          setRppStatus('ok', '✓ Saved 3-tier Chief routing defaults for ' + activeProvidersProjectSlug + '.');
+          setRppStatus('ok', '✓ Saved 3-Tier Model Assignment defaults for ' + activeProvidersProjectSlug + '.');
           await loadFleet(true);
         } finally {
           if (rppRoutesSubmit) rppRoutesSubmit.disabled = false;
