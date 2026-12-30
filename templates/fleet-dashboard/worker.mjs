@@ -5369,12 +5369,13 @@ function renderDashboardHtml(env) {
       <div id="rpp-status" class="nw-status" role="status"></div>
 
       <div style="display:flex;flex-direction:column;gap:8px">
-        <strong style="font-size:12.5px;color:#f0f6fc">1. Enabled Project API Providers (AI Gateway BYOK)</strong>
+        <strong style="font-size:12.5px;color:#f0f6fc">1. Available AI Gateway Providers (Multiple Allowed)</strong>
         <div id="rpp-list" style="display:flex;flex-direction:column;gap:6px"></div>
       </div>
 
       <form id="rpp-add-form" style="display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid #21262d">
-        <strong style="font-size:12.5px;color:#f0f6fc">2. Add Project API Provider Route (Keys Managed in Cloudflare BYOK)</strong>
+        <strong style="font-size:12.5px;color:#f0f6fc">2. Enable AI Gateway Provider for this Project</strong>
+        <div style="font-size:11.5px;color:#8b949e">Enable one or more providers (e.g. Anthropic + OpenRouter) to make them selectable in Section 3 (Project Defaults) and per-Crew <strong>💳 Billing</strong> overrides. Keys are managed in Cloudflare AI Gateway (BYOK).</div>
         <div class="form-grid">
           <div class="field">
             <label for="rpp-preset">Provider Preset</label>
@@ -5394,13 +5395,13 @@ function renderDashboardHtml(env) {
         <input id="rpp-base-url" type="hidden" value="https://api.anthropic.com" />
         <input id="rpp-auth-scheme" type="hidden" value="cf-aig-byok" />
         <div style="display:flex;justify-content:flex-end;gap:8px">
-          <button type="submit" id="rpp-add-submit" class="primary">💾 Save Provider Route</button>
+          <button type="submit" id="rpp-add-submit" class="primary">➕ Enable Provider</button>
         </div>
       </form>
 
       <form id="rpp-routes-form" style="display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid #21262d">
         <strong style="font-size:12.5px;color:#f0f6fc">3. Project Default 3-Tier Model Assignment (<code>/model opus</code> · <code>sonnet</code> · <code>haiku</code>)</strong>
-        <div style="font-size:11.5px;color:#8b949e">Inherited by all Crews in this Project using <strong>Project API Keys</strong> mode. Leave Upstream Model ID blank to pass the requested Claude model ID from Chief (Main Session Agent) or Workers (Sub-Agents) through unchanged.</div>
+        <div style="font-size:11.5px;color:#8b949e">Mix and match any enabled provider across tiers — inherited by all Crews using <strong>Project API Keys</strong> mode. Leave Upstream Model blank to pass the requested Claude model ID from Chief (Main Session Agent) or Workers (Sub-Agents) through unchanged.</div>
         <div class="form-grid">
           <div class="field">
             <label for="rpp-route-opus-prov">🧠 Opus Tier — Provider</label>
@@ -9056,8 +9057,8 @@ function renderDashboardHtml(env) {
         items: [
           ['1:1 Works AI Gateway (BYOK)', 'Every Works has its own authenticated Cloudflare AI Gateway (<code>cc-dispatch-&lt;works&gt;</code>). Add your Anthropic, OpenRouter, or other upstream API keys once in <strong>Cloudflare Dashboard → AI → AI Gateway → Provider Keys (BYOK)</strong>. Raw LLM keys stay at Cloudflare&rsquo;s edge and are never stored in D1, GSM, or Crew containers.'],
           ['How Traffic Flows', 'Crews set to <strong>Project API Keys</strong> mode send requests to <code>/api/llm/&lt;crew&gt;/*</code> using only a per-Crew Bearer token. This Worker authenticates the Crew, applies the Project Default (or Crew override) 3-tier model assignment, and forwards to <code>gateway.ai.cloudflare.com/v1/&lt;acct&gt;/&lt;gateway&gt;/&lt;provider&gt;/...</code> with <code>cf-aig-authorization</code> and <code>cf-aig-metadata</code> (<code>works</code>, <code>project</code>, <code>crew</code>, <code>tier</code>), where Cloudflare injects the stored BYOK key.'],
-          ['1 &amp; 2. Project API Provider Routes', 'Adding a provider slug (e.g. <code>anthropic</code>, <code>openrouter</code>) saves <strong>routing metadata only</strong> (no keys) so this Project can select that provider in 3-tier defaults and load live model dropdowns via AI Gateway. If no provider route is added yet, requests default to <code>anthropic</code> on your Works&rsquo; AI Gateway.'],
-          ['3. Project Default 3-Tier Model Assignment', 'Sets the default <code>opus</code>, <code>sonnet</code>, and <code>haiku</code> tier mappings inherited by every Crew in this Project — used by both <strong>Chief (Main Session Agent)</strong> and <strong>Workers (Sub-Agents)</strong> (and Utility crews). Leave Upstream Model ID blank to pass the requested Claude model ID through unchanged.'],
+          ['1 &amp; 2. Available Providers (Multiple Allowed)', 'Enable as many AI Gateway providers as you want for this Project (e.g. <code>anthropic</code> <em>and</em> <code>openrouter</code>). Enabling a provider saves <strong>routing metadata only</strong> (no keys) and adds it to the dropdowns in both Section 3 (Project Defaults) and every Crew&rsquo;s <strong>💳 Billing</strong> modal — it does not set a default by itself. If none are enabled yet, requests default to <code>anthropic</code> on your Works&rsquo; AI Gateway.'],
+          ['3. Project Default 3-Tier Model Assignment', 'Assigns the default provider and optional Upstream Model ID for <code>opus</code>, <code>sonnet</code>, and <code>haiku</code> — inherited by every Crew in this Project using <strong>Project API Keys</strong> mode, for both <strong>Chief (Main Session Agent)</strong> and <strong>Workers (Sub-Agents)</strong>. You can mix and match any enabled providers across tiers (e.g. <code>opus</code> → Anthropic, <code>sonnet</code>/<code>haiku</code> → OpenRouter). Leave Upstream Model blank to pass the requested Claude model ID through unchanged.'],
           ['Per-Crew Overrides (💳 Billing)', 'All Crews in this Project inherit these Project Defaults automatically. Open any Crew&rsquo;s <strong>💳 Billing</strong> modal to switch between <strong>Claude Sub (OAuth)</strong> and <strong>Project API Keys (AI Gateway BYOK)</strong> or override individual tiers for that Crew with zero Railway restarts.'],
           ['Logs, Costs &amp; Fallbacks', 'Click <strong>Manage BYOK Keys &amp; Logs ↗</strong> to view per-request token usage, latency, errors, and costs tagged by <code>works</code>, <code>project</code>, <code>crew</code>, and <code>tier</code>, or configure automatic provider fallbacks and rate limits directly in Cloudflare AI Gateway.'],
         ],
@@ -10213,7 +10214,7 @@ function renderDashboardHtml(env) {
     function renderRpProvidersList(providers, routes) {
       if (!rppList) return;
       if (!providers.length) {
-        rppList.innerHTML = '<div style="padding:10px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px">No API providers configured on <strong>' + esc(activeProvidersProjectSlug) + '</strong> yet. Add one below (Anthropic, OpenRouter, CheaperInference, OpenScale, or custom).</div>';
+        rppList.innerHTML = '<div style="padding:10px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px">No AI Gateway providers enabled on <strong>' + esc(activeProvidersProjectSlug) + '</strong> yet. Enable one or more below (e.g. Anthropic, OpenRouter) to select them in Project Defaults or per-Crew Billing overrides.</div>';
       } else {
         rppList.innerHTML = providers.map((p) => {
           return '<div style="padding:8px 10px;border-radius:8px;background:#0d1117;border:1px solid #30363d;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
