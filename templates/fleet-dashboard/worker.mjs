@@ -5135,7 +5135,7 @@ function renderDashboardHtml(env) {
   </div>
 
   <!-- Contextual Pill-Group Help Modal -->
-  <div id="works-help-modal" class="modal-backdrop">
+  <div id="works-help-modal" class="modal-backdrop" style="z-index:1200">
     <div class="modal">
       <div class="modal-head">
         <h2 id="works-help-title">❓ CC Dispatch Works Guide</h2>
@@ -5350,7 +5350,10 @@ function renderDashboardHtml(env) {
     <div class="modal" style="max-width:780px;max-height:90vh;overflow-y:auto">
       <div class="modal-head">
         <h2 id="rpp-title">☁️ AI Gateway (BYOK) &amp; 3-Tier Model Assignment</h2>
-        <button type="button" data-close-modal="rp-providers-modal">✕</button>
+        <div style="display:inline-flex;align-items:center;gap:6px">
+          <button type="button" class="help-circle" data-open-group-help="ai-gateway-routing" data-tip="Help: How 1:1 Cloudflare AI Gateway (BYOK), provider routes, and 3-Tier Model Assignment work for Chief (Main Session Agent) and Workers (Sub-Agents)." aria-label="AI Gateway and 3-Tier Model Assignment Help">?</button>
+          <button type="button" data-close-modal="rp-providers-modal">✕</button>
+        </div>
       </div>
       <div style="font-size:12px;color:#8b949e;line-height:1.45">
         All Metered API Crews route exclusively through this Works&rsquo; 1:1 <strong>Cloudflare AI Gateway (BYOK)</strong>. Zero raw LLM API keys are stored in D1, GSM, or Crew containers — manage your provider keys directly in Cloudflare AI Gateway and assign <code>opus</code> / <code>sonnet</code> / <code>haiku</code> tiers for <strong>Chief (Main Session Agent)</strong> and <strong>Workers (Sub-Agents)</strong> below.
@@ -9046,6 +9049,19 @@ function renderDashboardHtml(env) {
           ['🔕 / 🔔 Alerts', 'Toggles browser Desktop Notifications and a subtle audio chime whenever a Crew requests Operator Feedback or a Work Order goes stale.'],
         ],
         showFooterLinks: true,
+      },
+      'ai-gateway-routing': {
+        title: '☁️ AI Gateway (BYOK) & 3-Tier Model Assignment',
+        intro: 'How this Works routes Metered API traffic for <strong>Chief (Main Session Agent)</strong> and <strong>Workers (Sub-Agents)</strong> through a dedicated 1:1 Cloudflare AI Gateway with zero raw API keys in D1, GSM, or Crew containers.',
+        items: [
+          ['1:1 Works AI Gateway (BYOK)', 'Every Works has its own authenticated Cloudflare AI Gateway (<code>cc-dispatch-&lt;works&gt;</code>). Add your Anthropic, OpenRouter, or other upstream API keys once in <strong>Cloudflare Dashboard → AI → AI Gateway → Provider Keys (BYOK)</strong>. Raw LLM keys stay at Cloudflare&rsquo;s edge and are never stored in D1, GSM, or Crew containers.'],
+          ['How Traffic Flows', 'Metered API Crews (in <strong>Project Broker</strong> mode) send requests to <code>/api/llm/&lt;crew&gt;/*</code> using only a per-Crew Bearer token. This Worker authenticates the Crew, applies your 3-tier model assignment, and forwards to <code>gateway.ai.cloudflare.com/v1/&lt;acct&gt;/&lt;gateway&gt;/&lt;provider&gt;/...</code> with <code>cf-aig-authorization</code> and <code>cf-aig-metadata</code> (<code>works</code>, <code>project</code>, <code>crew</code>, <code>tier</code>), where Cloudflare injects the stored BYOK key.'],
+          ['1 &amp; 2. Provider Routes', 'Registering a provider slug (e.g. <code>anthropic</code>, <code>openrouter</code>) saves <strong>routing metadata only</strong> (no keys) so this Project can select that provider in 3-tier assignment and load live model dropdowns via AI Gateway. If no Project route is registered yet, Metered API requests default to <code>anthropic</code> on your Works&rsquo; AI Gateway.'],
+          ['3. 3-Tier Model Assignment', 'Maps Claude Code&rsquo;s <code>opus</code>, <code>sonnet</code>, and <code>haiku</code> tiers — used by both <strong>Chief (Main Session Agent)</strong> and <strong>Workers (Sub-Agents)</strong> (and Utility crews) — to an AI Gateway provider and optional Upstream Model ID (e.g. route <code>opus</code> to Anthropic and <code>sonnet</code>/<code>haiku</code> to OpenRouter). Leave Upstream Model ID blank to pass the requested Claude model ID through unchanged.'],
+          ['Per-Crew Overrides (💳 Billing)', 'All Crews in this Project inherit these 3-tier defaults automatically. Open any Crew&rsquo;s <strong>💳 Billing</strong> modal to override individual tiers for that Crew or switch between interactive <strong>Claude Sub</strong> (OAuth) and Metered API <strong>Project Broker</strong> mode with zero Railway restarts.'],
+          ['Logs, Costs &amp; Fallbacks', 'Click <strong>Manage BYOK Keys &amp; Logs ↗</strong> to view per-request token usage, latency, errors, and costs tagged by <code>works</code>, <code>project</code>, <code>crew</code>, and <code>tier</code>, or configure automatic provider fallbacks and rate limits directly in Cloudflare AI Gateway.'],
+        ],
+        showFooterLinks: false,
       },
       'project-header': {
         title: '🛣️ Road Project Controls & Project Docs',
