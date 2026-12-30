@@ -2921,22 +2921,11 @@ export async function upsertProjectApiProvider(
   ).bind(cleanProject, cleanProvider).first();
 
   const resolvedBaseUrl = normalizeProviderBaseUrl(baseUrl || existing?.base_url || preset?.base_url || '');
-  const rawScheme = String(authScheme || existing?.auth_scheme || preset?.auth_scheme || 'bearer').trim().toLowerCase();
-  const resolvedScheme = rawScheme === 'x-api-key' ? 'x-api-key' : 'bearer';
+  const resolvedScheme = 'bearer';
   const resolvedName = redactText(String(displayName || existing?.display_name || preset?.display_name || cleanProvider).trim(), 80);
 
-  let keyEnc = existing?.api_key_enc || '';
-  const cleanKey = String(apiKey || '').trim();
-  if (cleanKey) {
-    if (!vaultSecret) {
-      const err = new Error('Works vault secret (MCP_BASE_SECRET) not configured — cannot encrypt API key.');
-      err.status = 503;
-      throw err;
-    }
-    keyEnc = await encryptVaultToken(vaultSecret, cleanKey);
-  } else if (clearApiKey) {
-    keyEnc = '';
-  }
+  // Exclusively Cloudflare AI Gateway (BYOK): raw provider API keys are never stored in D1
+  const keyEnc = '';
 
   const now = new Date().toISOString();
   const enabledInt = enabled === false ? 0 : 1;
@@ -3126,7 +3115,7 @@ export async function resolveCrewLlmRoute(db, crewSlug, requestedModel = '') {
   const projProv = String(projectRoutes[tier]?.provider_slug || '').trim().toLowerCase();
   const projMod = String(projectRoutes[tier]?.model_id || '').trim();
 
-  const enabledProviders = providers.filter((p) => p.enabled && p._apiKeyEnc);
+  const enabledProviders = providers.filter((p) => p.enabled);
   const bySlug = new Map(enabledProviders.map((p) => [p.provider_slug, p]));
 
   let selectedProvider = null;
@@ -3150,7 +3139,7 @@ export async function resolveCrewLlmRoute(db, crewSlug, requestedModel = '') {
     return {
       ok: false,
       status: 503,
-      error: `No enabled API provider with a configured key found on Project "${projectSlug}" (tier: ${tier}). Configure one in Dashboard → 🔑 API Keys.`,
+      error: `No enabled AI Gateway provider route found on Project "${projectSlug}" (tier: ${tier}).`,
     };
   }
 

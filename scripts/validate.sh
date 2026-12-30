@@ -7218,6 +7218,9 @@ const env = {
   CF_DOMAIN: 'mytunnels.fyi',
   ORG_NAME: '2ndcortex-labs',
   MCP_BASE_SECRET: 'test-broker-base-secret-48',
+  CF_ACCOUNT_ID: 'acct4800000000000000000000000048',
+  CF_AI_GATEWAY_ID: 'cc-dispatch-2ndcortex-labs',
+  CF_AIG_TOKEN: 'cf_aig_tok_48',
 };
 
 await obMod.upsertRoadProject(db, { slug: 'proj-broker', name: 'Broker Proj', status: 'active' });
@@ -7234,17 +7237,17 @@ const addProv = async (payload) => {
   return r.json();
 };
 
-const pAnt = await addProv({ providerSlug: 'anthropic', baseUrl: 'https://api.anthropic.com', authScheme: 'x-api-key', apiKey: 'sk-ant-secret-111' });
-const pCi = await addProv({ providerSlug: 'cheaperinference', baseUrl: 'https://api.cheaperinference.com', authScheme: 'bearer', apiKey: 'ci_live_secret_222' });
-const pOr = await addProv({ providerSlug: 'openrouter', baseUrl: 'https://openrouter.ai/api', authScheme: 'bearer', apiKey: 'sk-or-secret-333' });
-assert.equal(pAnt.provider.hasApiKey, true);
-assert.equal(pCi.provider.hasApiKey, true);
-assert.equal(pOr.provider.hasApiKey, true);
+const pAnt = await addProv({ providerSlug: 'anthropic', baseUrl: 'https://api.anthropic.com' });
+const pCi = await addProv({ providerSlug: 'cheaperinference', baseUrl: 'https://api.cheaperinference.com' });
+const pOr = await addProv({ providerSlug: 'openrouter', baseUrl: 'https://openrouter.ai/api' });
+assert.equal(pAnt.provider.hasApiKey, false, 'CF AI Gateway BYOK mode never stores API keys in D1');
+assert.equal(pCi.provider.hasApiKey, false);
+assert.equal(pOr.provider.hasApiKey, false);
 
-// Verify raw keys are encrypted in SQLite and never leaked in GET
+// Verify zero provider API keys are stored in SQLite
 const rawDbRows = sqlite.prepare('SELECT api_key_enc FROM project_api_providers').all();
 for (const row of rawDbRows) {
-  assert.ok(!row.api_key_enc.includes('sk-ant-secret-111') && !row.api_key_enc.includes('ci_live_secret_222') && !row.api_key_enc.includes('sk-or-secret-333'));
+  assert.equal(row.api_key_enc, '');
 }
 const listRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/proj-broker/providers', {
   headers: { 'Cf-Access-Jwt-Assertion': 'fake' },
@@ -7289,7 +7292,7 @@ globalThis.fetch = async (url, init) => {
   });
 };
 try {
-  // Opus -> Anthropic (x-api-key)
+  // Opus -> Anthropic via Cloudflare AI Gateway (BYOK)
   const rOpus = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/llm/crew-alpha/v1/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${crewTok}` },
@@ -7298,11 +7301,14 @@ try {
   assert.equal(rOpus.status, 200);
   assert.equal(rOpus.headers.get('x-cc-broker-provider'), 'anthropic');
   assert.equal(rOpus.headers.get('x-cc-broker-tier'), 'opus');
-  assert.equal(captured[0].url, 'https://api.anthropic.com/v1/messages');
-  assert.equal(captured[0].headers['x-api-key'], 'sk-ant-secret-111');
+  assert.equal(rOpus.headers.get('x-cc-broker-gateway'), 'cc-dispatch-2ndcortex-labs');
+  assert.equal(captured[0].url, 'https://gateway.ai.cloudflare.com/v1/acct4800000000000000000000000048/cc-dispatch-2ndcortex-labs/anthropic/v1/messages');
+  assert.equal(captured[0].headers['cf-aig-authorization'], 'Bearer cf_aig_tok_48');
+  assert.equal(captured[0].headers['x-api-key'], undefined);
+  assert.equal(captured[0].headers['authorization'], undefined);
   assert.equal(captured[0].body.model, 'claude-opus-4-6');
 
-  // Sonnet -> CheaperInference (Bearer + model rewrite)
+  // Sonnet -> CheaperInference via Cloudflare AI Gateway (BYOK + model rewrite)
   const rSonnet = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/llm/crew-alpha/v1/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${crewTok}` },
@@ -7311,11 +7317,12 @@ try {
   assert.equal(rSonnet.status, 200);
   assert.equal(rSonnet.headers.get('x-cc-broker-provider'), 'cheaperinference');
   assert.equal(rSonnet.headers.get('x-cc-broker-tier'), 'sonnet');
-  assert.equal(captured[1].url, 'https://api.cheaperinference.com/v1/messages');
-  assert.equal(captured[1].headers['authorization'], 'Bearer ci_live_secret_222');
+  assert.equal(captured[1].url, 'https://gateway.ai.cloudflare.com/v1/acct4800000000000000000000000048/cc-dispatch-2ndcortex-labs/cheaperinference/v1/messages');
+  assert.equal(captured[1].headers['cf-aig-authorization'], 'Bearer cf_aig_tok_48');
+  assert.equal(captured[1].headers['authorization'], undefined);
   assert.equal(captured[1].body.model, 'ci-sonnet-4-6');
 
-  // Haiku -> OpenRouter (Bearer + model rewrite)
+  // Haiku -> OpenRouter via Cloudflare AI Gateway (BYOK + model rewrite)
   const rHaiku = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/llm/crew-alpha/v1/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${crewTok}` },
@@ -7323,8 +7330,9 @@ try {
   }), env);
   assert.equal(rHaiku.status, 200);
   assert.equal(rHaiku.headers.get('x-cc-broker-provider'), 'openrouter');
-  assert.equal(captured[2].url, 'https://openrouter.ai/api/v1/messages');
-  assert.equal(captured[2].headers['authorization'], 'Bearer sk-or-secret-333');
+  assert.equal(captured[2].url, 'https://gateway.ai.cloudflare.com/v1/acct4800000000000000000000000048/cc-dispatch-2ndcortex-labs/openrouter/v1/messages');
+  assert.equal(captured[2].headers['cf-aig-authorization'], 'Bearer cf_aig_tok_48');
+  assert.equal(captured[2].headers['authorization'], undefined);
   assert.equal(captured[2].body.model, 'anthropic/claude-haiku-4-5');
 } finally {
   globalThis.fetch = origFetch48;
@@ -7351,7 +7359,7 @@ try {
 // 5. Dashboard HTML includes modals, buttons, model dropdowns, and valid JS
 const origFetchModels = globalThis.fetch;
 globalThis.fetch = async (url) => {
-  if (String(url) === 'https://openrouter.ai/api/v1/models') {
+  if (String(url) === 'https://gateway.ai.cloudflare.com/v1/acct4800000000000000000000000048/cc-dispatch-2ndcortex-labs/openrouter/v1/models') {
     return new Response(JSON.stringify({
       data: [
         { id: 'meta-llama/llama-3', name: 'Llama 3' },
@@ -7379,6 +7387,7 @@ const dRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels
 }), env);
 const dHtml = await dRes.text();
 assert.ok(dHtml.includes('id="rp-providers-modal"') && dHtml.includes('id="crew-billing-modal"'));
+assert.ok(!dHtml.includes('id="rpp-api-key"'), 'D1 API key password input must be removed in exclusive CF AI Gateway BYOK mode');
 assert.ok(dHtml.includes('id="cb-default-prov"') && dHtml.includes('id="cb-opus-model-sel"') && dHtml.includes('id="rpp-route-sonnet-model-sel"'));
 assert.ok(dHtml.includes('value="broker"') && dHtml.includes('🔑 API Keys') && dHtml.includes('💳 Billing'));
 assert.ok(dHtml.includes('billing-mode-pill sub') && dHtml.includes('billing-mode-pill api') && dHtml.includes('card-billing-top'), 'crew card must have top-left SUB vs API pill and top billing banner');

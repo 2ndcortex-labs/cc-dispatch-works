@@ -2670,33 +2670,20 @@ async function handleCrewLlmBrokerProxy(request, env, crewSlug, subPath) {
   }
 
   const requestedModel = String(parsedBody?.model || '').trim();
-  const route = await resolveCrewLlmRoute(env.DB, cleanCrew, requestedModel);
-
   const aigAccountId = String(env.CF_ACCOUNT_ID || '').trim();
   const aigGatewayId = String(env.CF_AI_GATEWAY_ID || '').trim();
   const aigToken = String(env.CF_AIG_TOKEN || env.CF_API_TOKEN || '').trim();
-  const worksAigReady = Boolean(aigAccountId && aigGatewayId && aigToken);
-  const useAigByok = (route.ok && route.provider?.auth_scheme === 'cf-aig-byok') || (!route.ok && worksAigReady);
-
-  if (!route.ok && !useAigByok) {
-    return jsonResponse({ type: 'error', error: { type: 'api_error', message: route.error || 'No API provider configured.' } }, route.status || 503);
+  if (!aigAccountId || !aigGatewayId || !aigToken) {
+    return jsonResponse({
+      type: 'error',
+      error: {
+        type: 'api_error',
+        message: 'Cloudflare AI Gateway (CF_ACCOUNT_ID / CF_AI_GATEWAY_ID / CF_AIG_TOKEN or CF_API_TOKEN) is not configured on this Works.',
+      },
+    }, 503);
   }
 
-  let upstreamApiKey = '';
-  if (!useAigByok) {
-    const vaultSecret = resolveRepoVaultSecret(env);
-    try {
-      upstreamApiKey = await decryptVaultToken(vaultSecret, route.provider._apiKeyEnc);
-    } catch {
-      return jsonResponse({ type: 'error', error: { type: 'api_error', message: 'Failed to decrypt project provider API key.' } }, 500);
-    }
-    if (!upstreamApiKey) {
-      return jsonResponse({ type: 'error', error: { type: 'api_error', message: 'Configured provider has an empty API key.' } }, 503);
-    }
-  } else if (!worksAigReady) {
-    return jsonResponse({ type: 'error', error: { type: 'api_error', message: 'Cloudflare AI Gateway (CF_AI_GATEWAY_ID / CF_ACCOUNT_ID / CF_AIG_TOKEN) is not configured on this Works.' } }, 503);
-  }
-
+  const route = await resolveCrewLlmRoute(env.DB, cleanCrew, requestedModel);
   let outgoingBody = rawBodyText;
   const resolvedTier = route.ok ? route.tier : (requestedModel.toLowerCase().includes('haiku') ? 'haiku' : requestedModel.toLowerCase().includes('opus') ? 'opus' : 'sonnet');
   const resolvedModel = (route.ok && route.upstreamModel) ? route.upstreamModel : requestedModel;
@@ -2706,20 +2693,11 @@ async function handleCrewLlmBrokerProxy(request, env, crewSlug, subPath) {
   }
 
   const cleanSubPath = subPath.startsWith('/') ? subPath : `/${subPath}`;
-  let upstreamUrl = '';
-  let resolvedProviderSlug = route.ok ? route.provider.provider_slug : 'anthropic-aig-byok';
-  if (useAigByok) {
-    if (route.ok && route.provider?.base_url) {
-      upstreamUrl = `${route.provider.base_url.replace(/\/+$/, '')}${cleanSubPath}`;
-    } else {
-      const aigProvider = (route.ok && route.provider?.provider_slug && route.provider.provider_slug !== 'cf-aig-byok')
-        ? route.provider.provider_slug
-        : 'anthropic';
-      upstreamUrl = `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(aigAccountId)}/${encodeURIComponent(aigGatewayId)}/${encodeURIComponent(aigProvider)}${cleanSubPath}`;
-    }
-  } else {
-    upstreamUrl = `${route.provider.base_url.replace(/\/+$/, '')}${cleanSubPath}`;
-  }
+  const aigProvider = (route.ok && route.provider?.provider_slug && route.provider.provider_slug !== 'cf-aig-byok')
+    ? route.provider.provider_slug
+    : 'anthropic';
+  const resolvedProviderSlug = aigProvider;
+  const upstreamUrl = `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(aigAccountId)}/${encodeURIComponent(aigGatewayId)}/${encodeURIComponent(aigProvider)}${cleanSubPath}`;
 
   const upstreamHeaders = new Headers();
   for (const hName of ['content-type', 'accept', 'anthropic-version', 'anthropic-beta', 'anthropic-dangerous-direct-browser-access']) {
@@ -2732,20 +2710,14 @@ async function handleCrewLlmBrokerProxy(request, env, crewSlug, subPath) {
   if (!upstreamHeaders.has('anthropic-version')) {
     upstreamHeaders.set('anthropic-version', '2023-06-01');
   }
-  if (useAigByok) {
-    // Cloudflare AI Gateway BYOK injects the stored provider key at the edge; never send a raw provider key
-    upstreamHeaders.set('cf-aig-authorization', `Bearer ${aigToken}`);
-    upstreamHeaders.set('cf-aig-metadata', JSON.stringify({
-      works: String(env.ROSTER_NAME || env.ORG_NAME || '').trim(),
-      project: String(route.projectSlug || '').trim(),
-      crew: cleanCrew,
-      tier: resolvedTier,
-    }));
-  } else if (route.provider.auth_scheme === 'x-api-key') {
-    upstreamHeaders.set('x-api-key', upstreamApiKey);
-  } else {
-    upstreamHeaders.set('Authorization', `Bearer ${upstreamApiKey}`);
-  }
+  // Exclusively Cloudflare AI Gateway BYOK: Cloudflare injects the stored provider key at the edge
+  upstreamHeaders.set('cf-aig-authorization', `Bearer ${aigToken}`);
+  upstreamHeaders.set('cf-aig-metadata', JSON.stringify({
+    works: String(env.ROSTER_NAME || env.ORG_NAME || '').trim(),
+    project: String(route.projectSlug || '').trim(),
+    crew: cleanCrew,
+    tier: resolvedTier,
+  }));
 
   const upstreamRes = await fetch(upstreamUrl, {
     method: request.method,
@@ -2761,9 +2733,7 @@ async function handleCrewLlmBrokerProxy(request, env, crewSlug, subPath) {
   respHeaders.set('x-cc-broker-provider', resolvedProviderSlug);
   respHeaders.set('x-cc-broker-tier', resolvedTier);
   respHeaders.set('x-cc-broker-model', resolvedModel);
-  if (useAigByok) {
-    respHeaders.set('x-cc-broker-gateway', aigGatewayId);
-  }
+  respHeaders.set('x-cc-broker-gateway', aigGatewayId);
 
   return new Response(upstreamRes.body, {
     status: upstreamRes.status,
@@ -5379,61 +5349,49 @@ function renderDashboardHtml(env) {
   <div id="rp-providers-modal" class="modal-backdrop">
     <div class="modal" style="max-width:780px;max-height:90vh;overflow-y:auto">
       <div class="modal-head">
-        <h2 id="rpp-title">🔑 Project API Providers &amp; 3-Tier Chief Routing</h2>
+        <h2 id="rpp-title">☁️ AI Gateway (BYOK) &amp; 3-Tier Chief Routing</h2>
         <button type="button" data-close-modal="rp-providers-modal">✕</button>
       </div>
       <div style="font-size:12px;color:#8b949e;line-height:1.45">
-        Store optional project-wide Anthropic-compatible API keys (encrypted at rest with AES-256-GCM in D1), or rely on this Works&rsquo; 1:1 <strong>Cloudflare AI Gateway (BYOK)</strong>. Crews in <strong>Project Broker</strong> mode never receive raw provider keys — Dispatch authenticates each Crew and routes Chief&rsquo;s <code>opus</code> / <code>sonnet</code> / <code>haiku</code> requests to the mapped provider &amp; model.
+        All Metered API Crews route exclusively through this Works&rsquo; 1:1 <strong>Cloudflare AI Gateway (BYOK)</strong>. Zero raw LLM API keys are stored in D1, GSM, or Crew containers — manage your provider keys directly in Cloudflare AI Gateway and map Chief&rsquo;s <code>opus</code> / <code>sonnet</code> / <code>haiku</code> tiers below.
       </div>
       ${env.CF_AI_GATEWAY_ID && env.CF_ACCOUNT_ID ? `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 12px;border-radius:8px;background:#0d1a2d;border:1px solid #1f6feb66;font-size:12px;color:#c9d1d9">
-        <div><strong>☁️ Works AI Gateway (BYOK):</strong> <code>${escapeHtml(String(env.CF_AI_GATEWAY_ID))}</code> — default upstream when no per-Project override key is configured below.</div>
+        <div><strong>☁️ Works AI Gateway (BYOK):</strong> <code>${escapeHtml(String(env.CF_AI_GATEWAY_ID))}</code> — add Anthropic / OpenRouter keys under <em>Provider Keys</em> in Cloudflare.</div>
         <a href="https://dash.cloudflare.com/${encodeURIComponent(String(env.CF_ACCOUNT_ID))}/ai/ai-gateway/gateways/${encodeURIComponent(String(env.CF_AI_GATEWAY_ID))}" target="_blank" rel="noopener noreferrer" class="btn" style="font-size:11.5px;white-space:nowrap">Manage BYOK Keys &amp; Logs ↗</a>
-      </div>` : ''}
+      </div>` : `
+      <div style="padding:9px 12px;border-radius:8px;background:#2b1f0d;border:1px solid #d2992266;font-size:12px;color:#e3b341">
+        <strong>⚠ Works AI Gateway not bound yet:</strong> Add <code>AI Gateway: Edit</code> + <code>AI Gateway: Run</code> to your Works Cloudflare API token and re-run <code>deploy-dispatch.sh</code>.
+      </div>`}
       <div id="rpp-status" class="nw-status" role="status"></div>
 
       <div style="display:flex;flex-direction:column;gap:8px">
-        <strong style="font-size:12.5px;color:#f0f6fc">1. Configured Providers</strong>
+        <strong style="font-size:12.5px;color:#f0f6fc">1. Enabled AI Gateway Providers</strong>
         <div id="rpp-list" style="display:flex;flex-direction:column;gap:6px"></div>
       </div>
 
       <form id="rpp-add-form" style="display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid #21262d">
-        <strong style="font-size:12.5px;color:#f0f6fc">2. Add / Update Provider Key</strong>
+        <strong style="font-size:12.5px;color:#f0f6fc">2. Register AI Gateway Provider Route (Keys Managed in Cloudflare BYOK)</strong>
         <div class="form-grid">
           <div class="field">
             <label for="rpp-preset">Provider Preset</label>
             <select id="rpp-preset">
-              <option value="anthropic">Anthropic API (api.anthropic.com)</option>
-              <option value="openrouter">OpenRouter (openrouter.ai/api)</option>
-              <option value="cheaperinference">CheaperInference (api.cheaperinference.com)</option>
-              <option value="openscale">OpenScale (api.openscale.so)</option>
-              <option value="custom">Custom Anthropic-Compatible Endpoint</option>
+              <option value="anthropic">Anthropic (AI Gateway BYOK)</option>
+              <option value="openrouter">OpenRouter (AI Gateway BYOK)</option>
+              <option value="cheaperinference">CheaperInference</option>
+              <option value="openscale">OpenScale</option>
+              <option value="custom">Custom AI Gateway Provider Slug</option>
             </select>
           </div>
           <div class="field">
-            <label for="rpp-slug">Provider Slug</label>
-            <input id="rpp-slug" type="text" required pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="e.g. openrouter" autocomplete="off" />
+            <label for="rpp-slug">AI Gateway Provider Slug</label>
+            <input id="rpp-slug" type="text" required pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="e.g. anthropic or openrouter" autocomplete="off" />
           </div>
         </div>
-        <div class="form-grid">
-          <div class="field">
-            <label for="rpp-base-url">Anthropic-Compatible Base URL (no /v1 suffix)</label>
-            <input id="rpp-base-url" type="url" required placeholder="https://openrouter.ai/api" autocomplete="off" />
-          </div>
-          <div class="field">
-            <label for="rpp-auth-scheme">Auth Header Scheme</label>
-            <select id="rpp-auth-scheme">
-              <option value="bearer">Authorization: Bearer &lt;key&gt;</option>
-              <option value="x-api-key">x-api-key: &lt;key&gt; (Anthropic direct)</option>
-            </select>
-          </div>
-        </div>
-        <div class="field">
-          <label for="rpp-api-key">API Key (write-only, AES-256-GCM encrypted in D1 — leave blank to keep existing key when updating URL)</label>
-          <input id="rpp-api-key" type="password" placeholder="sk-ant-... / sk-or-... / ci_live_..." autocomplete="off" />
-        </div>
+        <input id="rpp-base-url" type="hidden" value="https://api.anthropic.com" />
+        <input id="rpp-auth-scheme" type="hidden" value="cf-aig-byok" />
         <div style="display:flex;justify-content:flex-end;gap:8px">
-          <button type="submit" id="rpp-add-submit" class="primary">💾 Save Provider</button>
+          <button type="submit" id="rpp-add-submit" class="primary">💾 Save Provider Route</button>
         </div>
       </form>
 
@@ -10428,7 +10386,7 @@ function renderDashboardHtml(env) {
         e.preventDefault();
         if (!activeProvidersProjectSlug) return;
         if (rppAddSubmit) rppAddSubmit.disabled = true;
-        setRppStatus('info', 'Encrypting & saving provider...');
+        setRppStatus('info', 'Saving AI Gateway provider route...');
         try {
           const res = await fetch('/api/projects/' + encodeURIComponent(activeProvidersProjectSlug) + '/providers', {
             method: 'POST',
@@ -10436,8 +10394,7 @@ function renderDashboardHtml(env) {
             body: JSON.stringify({
               providerSlug: (rppSlug?.value || '').trim().toLowerCase(),
               baseUrl: (rppBaseUrl?.value || '').trim(),
-              authScheme: rppAuthScheme?.value || 'bearer',
-              apiKey: (rppApiKey?.value || '').trim(),
+              authScheme: 'cf-aig-byok',
               enabled: true,
             }),
           });
@@ -10446,9 +10403,8 @@ function renderDashboardHtml(env) {
             setRppStatus('err', data.error || 'Failed to save provider');
             return;
           }
-          if (rppApiKey) rppApiKey.value = '';
           if (data.provider?.provider_slug) providerModelsCache.delete(activeProvidersProjectSlug + ':' + data.provider.provider_slug);
-          setRppStatus('ok', '✓ Saved provider ' + (data.provider?.provider_slug || '') + ' (encrypted in D1).');
+          setRppStatus('ok', '✓ Saved AI Gateway provider route ' + (data.provider?.provider_slug || '') + ' (BYOK keys managed in Cloudflare).');
           await loadRpProviders(activeProvidersProjectSlug);
           await loadFleet(true);
         } finally {
@@ -11664,9 +11620,9 @@ export default {
           providerSlug: body.providerSlug || body.provider_slug,
           displayName: body.displayName || body.display_name || '',
           baseUrl: body.baseUrl || body.base_url || '',
-          authScheme: body.authScheme || body.auth_scheme || '',
-          apiKey: body.apiKey || body.api_key || '',
-          clearApiKey: body.clearApiKey === true,
+          authScheme: 'cf-aig-byok',
+          apiKey: '',
+          clearApiKey: true,
           enabled: body.enabled !== false,
         });
         return jsonResponse({ ok: true, provider });
@@ -11709,36 +11665,38 @@ export default {
 
       let models = [];
       let source = 'fallback';
-      if (prov._apiKeyEnc && resolveRepoVaultSecret(env)) {
+      const aigAccountId = String(env.CF_ACCOUNT_ID || '').trim();
+      const aigGatewayId = String(env.CF_AI_GATEWAY_ID || '').trim();
+      const aigToken = String(env.CF_AIG_TOKEN || env.CF_API_TOKEN || '').trim();
+      if (aigAccountId && aigGatewayId && aigToken) {
         try {
-          const apiKey = await decryptVaultToken(resolveRepoVaultSecret(env), prov._apiKeyEnc);
-          if (apiKey) {
-            const hdrs = { Accept: 'application/json', 'anthropic-version': '2023-06-01' };
-            if (prov.auth_scheme === 'x-api-key') hdrs['x-api-key'] = apiKey;
-            else hdrs.Authorization = `Bearer ${apiKey}`;
-            const modelsUrl = `${prov.base_url.replace(/\/+$/, '')}/v1/models`;
-            const res = await fetchJsonWithTimeout(modelsUrl, hdrs, 'GET', undefined, 5500);
-            const rawList = Array.isArray(res.data?.data)
-              ? res.data.data
-              : (Array.isArray(res.data?.models) ? res.data.models : []);
-            if (res.ok && rawList.length > 0) {
-              const seen = new Set();
-              models = rawList
-                .map((m) => {
-                  const id = String(m?.id || m?.name || '').trim();
-                  const dn = String(m?.display_name || m?.name || '').trim();
-                  return { id, label: dn && dn !== id ? `${id} (${dn})` : id };
-                })
-                .filter((m) => m.id && !seen.has(m.id) && (seen.add(m.id), true))
-                .sort((a, b) => {
-                  const aClaude = /claude/i.test(a.id) ? 0 : 1;
-                  const bClaude = /claude/i.test(b.id) ? 0 : 1;
-                  if (aClaude !== bClaude) return aClaude - bClaude;
-                  return a.id.localeCompare(b.id);
-                })
-                .slice(0, 250);
-              source = 'live';
-            }
+          const hdrs = {
+            Accept: 'application/json',
+            'anthropic-version': '2023-06-01',
+            'cf-aig-authorization': `Bearer ${aigToken}`,
+          };
+          const modelsUrl = `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(aigAccountId)}/${encodeURIComponent(aigGatewayId)}/${encodeURIComponent(providerSlug)}/v1/models`;
+          const res = await fetchJsonWithTimeout(modelsUrl, hdrs, 'GET', undefined, 5500);
+          const rawList = Array.isArray(res.data?.data)
+            ? res.data.data
+            : (Array.isArray(res.data?.models) ? res.data.models : []);
+          if (res.ok && rawList.length > 0) {
+            const seen = new Set();
+            models = rawList
+              .map((m) => {
+                const id = String(m?.id || m?.name || '').trim();
+                const dn = String(m?.display_name || m?.name || '').trim();
+                return { id, label: dn && dn !== id ? `${id} (${dn})` : id };
+              })
+              .filter((m) => m.id && !seen.has(m.id) && (seen.add(m.id), true))
+              .sort((a, b) => {
+                const aClaude = /claude/i.test(a.id) ? 0 : 1;
+                const bClaude = /claude/i.test(b.id) ? 0 : 1;
+                if (aClaude !== bClaude) return aClaude - bClaude;
+                return a.id.localeCompare(b.id);
+              })
+              .slice(0, 250);
+            source = 'live';
           }
         } catch {}
       }
