@@ -5401,7 +5401,7 @@ function renderDashboardHtml(env) {
 
       <form id="rpp-routes-form" style="display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid #21262d">
         <strong style="font-size:12.5px;color:#f0f6fc">3. Project Default 3-Tier Model Assignment (<code>/model opus</code> · <code>sonnet</code> · <code>haiku</code>)</strong>
-        <div style="font-size:11.5px;color:#8b949e">Mix and match any enabled provider across tiers — inherited by all Crews using <strong>Project API Keys</strong> mode. Leave Upstream Model blank to pass the requested Claude model ID from Chief (Main Session Agent) or Workers (Sub-Agents) through unchanged.</div>
+        <div style="font-size:11.5px;color:#8b949e"><code>opus</code> / <code>sonnet</code> / <code>haiku</code> are Claude Code&rsquo;s 3 built-in tier slots (heavy / default / fast) — map each slot to any enabled provider &amp; upstream model (including non-Anthropic models via OpenRouter). Inherited by all Crews in <strong>Project API Keys</strong> mode; leave Upstream Model blank to pass the requested Claude model ID through unchanged.</div>
         <div class="form-grid">
           <div class="field">
             <label for="rpp-route-opus-prov">🧠 Opus Tier — Provider</label>
@@ -5471,26 +5471,27 @@ function renderDashboardHtml(env) {
             <select id="cb-default-prov"></select>
           </div>
           <strong style="font-size:12px;color:#e6edf3">Per-Tier Overrides for Chief (Main Session Agent) &amp; Workers (Sub-Agents)</strong>
+          <div style="font-size:11.5px;color:#8b949e"><code>opus</code> / <code>sonnet</code> / <code>haiku</code> are Claude Code&rsquo;s 3 built-in tier slots (heavy / default / fast) — remap any slot to any enabled provider &amp; upstream model, or leave on <em>inherit Project Default</em>.</div>
           <div class="form-grid">
-            <div class="field"><label for="cb-opus-prov">🧠 Opus Provider</label><select id="cb-opus-prov"></select></div>
+            <div class="field"><label for="cb-opus-prov">🧠 Opus Tier — Provider</label><select id="cb-opus-prov"></select></div>
             <div class="field">
-              <label for="cb-opus-model-sel">🧠 Opus Model</label>
+              <label for="cb-opus-model-sel">🧠 Opus Tier — Upstream Model</label>
               <select id="cb-opus-model-sel"></select>
               <input id="cb-opus-model" type="text" placeholder="custom model ID" autocomplete="off" style="display:none;margin-top:4px" />
             </div>
           </div>
           <div class="form-grid">
-            <div class="field"><label for="cb-sonnet-prov">⚡ Sonnet Provider</label><select id="cb-sonnet-prov"></select></div>
+            <div class="field"><label for="cb-sonnet-prov">⚡ Sonnet Tier — Provider</label><select id="cb-sonnet-prov"></select></div>
             <div class="field">
-              <label for="cb-sonnet-model-sel">⚡ Sonnet Model</label>
+              <label for="cb-sonnet-model-sel">⚡ Sonnet Tier — Upstream Model</label>
               <select id="cb-sonnet-model-sel"></select>
               <input id="cb-sonnet-model" type="text" placeholder="custom model ID" autocomplete="off" style="display:none;margin-top:4px" />
             </div>
           </div>
           <div class="form-grid">
-            <div class="field"><label for="cb-haiku-prov">💨 Haiku Provider</label><select id="cb-haiku-prov"></select></div>
+            <div class="field"><label for="cb-haiku-prov">💨 Haiku Tier — Provider</label><select id="cb-haiku-prov"></select></div>
             <div class="field">
-              <label for="cb-haiku-model-sel">💨 Haiku Model</label>
+              <label for="cb-haiku-model-sel">💨 Haiku Tier — Upstream Model</label>
               <select id="cb-haiku-model-sel"></select>
               <input id="cb-haiku-model" type="text" placeholder="custom model ID" autocomplete="off" style="display:none;margin-top:4px" />
             </div>
@@ -9058,7 +9059,7 @@ function renderDashboardHtml(env) {
           ['1:1 Works AI Gateway (BYOK)', 'Every Works has its own authenticated Cloudflare AI Gateway (<code>cc-dispatch-&lt;works&gt;</code>). Add your Anthropic, OpenRouter, or other upstream API keys once in <strong>Cloudflare Dashboard → AI → AI Gateway → Provider Keys (BYOK)</strong>. Raw LLM keys stay at Cloudflare&rsquo;s edge and are never stored in D1, GSM, or Crew containers.'],
           ['How Traffic Flows', 'Crews set to <strong>Project API Keys</strong> mode send requests to <code>/api/llm/&lt;crew&gt;/*</code> using only a per-Crew Bearer token. This Worker authenticates the Crew, applies the Project Default (or Crew override) 3-tier model assignment, and forwards to <code>gateway.ai.cloudflare.com/v1/&lt;acct&gt;/&lt;gateway&gt;/&lt;provider&gt;/...</code> with <code>cf-aig-authorization</code> and <code>cf-aig-metadata</code> (<code>works</code>, <code>project</code>, <code>crew</code>, <code>tier</code>), where Cloudflare injects the stored BYOK key.'],
           ['1 &amp; 2. Available Providers (Multiple Allowed)', 'Enable as many AI Gateway providers as you want for this Project (e.g. <code>anthropic</code> <em>and</em> <code>openrouter</code>). Enabling a provider saves <strong>routing metadata only</strong> (no keys) and adds it to the dropdowns in both Section 3 (Project Defaults) and every Crew&rsquo;s <strong>💳 Billing</strong> modal — it does not set a default by itself. If none are enabled yet, requests default to <code>anthropic</code> on your Works&rsquo; AI Gateway.'],
-          ['3. Project Default 3-Tier Model Assignment', 'Assigns the default provider and optional Upstream Model ID for <code>opus</code>, <code>sonnet</code>, and <code>haiku</code> — inherited by every Crew in this Project using <strong>Project API Keys</strong> mode, for both <strong>Chief (Main Session Agent)</strong> and <strong>Workers (Sub-Agents)</strong>. You can mix and match any enabled providers across tiers (e.g. <code>opus</code> → Anthropic, <code>sonnet</code>/<code>haiku</code> → OpenRouter). Leave Upstream Model blank to pass the requested Claude model ID through unchanged.'],
+          ['3. Project Default 3-Tier Model Assignment', '<code>opus</code>, <code>sonnet</code>, and <code>haiku</code> are Claude Code&rsquo;s 3 built-in tier slots (heavy / default / fast) — not hard-coded Anthropic models. Map each slot to any enabled provider &amp; upstream model (including non-Anthropic models via OpenRouter) for both <strong>Chief (Main Session Agent)</strong> and <strong>Workers (Sub-Agents)</strong>. Inherited by all Crews in <strong>Project API Keys</strong> mode; leave Upstream Model blank to pass the requested Claude model ID through unchanged.'],
           ['Per-Crew Overrides (💳 Billing)', 'All Crews in this Project inherit these Project Defaults automatically. Open any Crew&rsquo;s <strong>💳 Billing</strong> modal to switch between <strong>Claude Sub (OAuth)</strong> and <strong>Project API Keys (AI Gateway BYOK)</strong> or override individual tiers for that Crew with zero Railway restarts.'],
           ['Logs, Costs &amp; Fallbacks', 'Click <strong>Manage BYOK Keys &amp; Logs ↗</strong> to view per-request token usage, latency, errors, and costs tagged by <code>works</code>, <code>project</code>, <code>crew</code>, and <code>tier</code>, or configure automatic provider fallbacks and rate limits directly in Cloudflare AI Gateway.'],
         ],
