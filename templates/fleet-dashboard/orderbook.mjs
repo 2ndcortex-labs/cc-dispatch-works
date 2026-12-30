@@ -1480,11 +1480,27 @@ export async function ensureRoadProjectsTargetOrgColumns(db) {
   roadProjectsTargetOrgMigratedDbs.add(db);
 }
 
+const projectSupersCrewMigratedDbs = new WeakSet();
+
+export async function ensureProjectSupersCrewColumn(db) {
+  if (!db || projectSupersCrewMigratedDbs.has(db)) return;
+  try {
+    await db.prepare("ALTER TABLE project_supers ADD COLUMN crew_slug TEXT NOT NULL DEFAULT ''").run();
+  } catch (err) {
+    const msg = String(err?.message || err || '');
+    if (!/duplicate column|already exists/i.test(msg)) {
+      return;
+    }
+  }
+  projectSupersCrewMigratedDbs.add(db);
+}
+
 function formatProjectSuperRow(row) {
   if (!row) return null;
   return {
     id: row.id,
     project_slug: row.project_slug,
+    crew_slug: row.crew_slug || '',
     label: row.label || '',
     machine: row.machine || 'same',
     status: row.status || 'active',
@@ -1533,6 +1549,7 @@ export async function getRoadProject(db, rawSlug, { includeEncrypted = false } =
   let supers = [];
   let crews = [];
   try {
+    await ensureProjectSupersCrewColumn(db);
     const sRes = await db.prepare('SELECT * FROM project_supers WHERE project_slug = ? ORDER BY created_at DESC').bind(slug).all();
     supers = (sRes.results || []).map(formatProjectSuperRow);
   } catch {}
@@ -1670,6 +1687,7 @@ export async function listRoadProjects(db, { includeArchived = false } = {}) {
   const supersByProj = new Map();
   const crewsByProj = new Map();
   try {
+    await ensureProjectSupersCrewColumn(db);
     const sRes = await db.prepare('SELECT * FROM project_supers ORDER BY created_at DESC').all();
     for (const s of sRes.results || []) {
       const f = formatProjectSuperRow(s);
@@ -1694,33 +1712,47 @@ export async function listRoadProjects(db, { includeArchived = false } = {}) {
 
 export async function registerProjectSuper(
   db,
-  { projectSlug, label = '', machine = 'same', actor = 'operator' } = {}
+  { projectSlug, crewSlug = '', label = '', machine = 'same', actor = 'operator' } = {}
 ) {
   const cleanProject = String(projectSlug || '').trim().toLowerCase();
   if (!VALID_SLUG_RE.test(cleanProject)) {
     throw new Error('Invalid project_slug');
   }
+  const cleanCrew = String(crewSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanCrew)) {
+    const err = new Error('Valid crew_slug is required — each Superintendent is assigned 1:1 to a specific Crew.');
+    err.status = 400;
+    throw err;
+  }
+  await ensureProjectSupersCrewColumn(db);
   const proj = await db.prepare('SELECT slug FROM road_projects WHERE slug = ? LIMIT 1').bind(cleanProject).first();
   if (!proj) {
     const err = new Error(`Road Project "${cleanProject}" does not exist. Create the Road Project first.`);
     err.status = 404;
     throw err;
   }
+  const now = new Date().toISOString();
+
+  // Auto-end any prior active Super shift(s) on this Crew (and any legacy unassigned project-level rows)
+  // so every Crew has at most 1 active Super shift at a time (zero stale shift pile-up).
+  await db.prepare(
+    "UPDATE project_supers SET status = 'ended', updated_at = ? WHERE status = 'active' AND (crew_slug = ? OR (project_slug = ? AND crew_slug = ''))"
+  ).bind(now, cleanCrew, cleanProject).run();
+
   const bytes = new Uint8Array(5);
   crypto.getRandomValues(bytes);
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  const id = `sup_${cleanProject.slice(0, 18)}_${hex}`;
+  const id = `sup_${cleanCrew.slice(0, 18)}_${hex}`;
   const cleanMachine = machine === 'other' ? 'other' : 'same';
-  const cleanLabel = redactText(String(label || '').trim(), 120) || `Super (${cleanProject})`;
-  const now = new Date().toISOString();
+  const cleanLabel = redactText(String(label || '').trim(), 120) || `Super (${cleanCrew})`;
 
   await db.prepare(
     `INSERT INTO project_supers (
-       id, project_slug, label, machine, status, created_by, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`
-  ).bind(id, cleanProject, cleanLabel, cleanMachine, String(actor || 'operator').slice(0, 80), now, now).run();
+       id, project_slug, crew_slug, label, machine, status, created_by, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)`
+  ).bind(id, cleanProject, cleanCrew, cleanLabel, cleanMachine, String(actor || 'operator').slice(0, 80), now, now).run();
 
-  // Promote project from 'briefing' to 'active' when its first Super is assigned
+  // Promote project from 'briefing' to 'active' when a Super is assigned
   await db.prepare(
     "UPDATE road_projects SET status = CASE WHEN status = 'briefing' THEN 'active' ELSE status END, updated_at = ? WHERE slug = ?"
   ).bind(now, cleanProject).run();
@@ -1730,11 +1762,18 @@ export async function registerProjectSuper(
 }
 
 export async function updateProjectSuperStatus(db, superId, status) {
+  await ensureProjectSupersCrewColumn(db);
   const cleanId = String(superId || '').trim();
   const cleanStatus = status === 'ended' ? 'ended' : 'active';
   const existing = await db.prepare('SELECT * FROM project_supers WHERE id = ? LIMIT 1').bind(cleanId).first();
   if (!existing) return null;
   const now = new Date().toISOString();
+  if (cleanStatus === 'active' && existing.crew_slug) {
+    // Enforce at most 1 active Super per Crew even on reactivation
+    await db.prepare(
+      "UPDATE project_supers SET status = 'ended', updated_at = ? WHERE crew_slug = ? AND status = 'active' AND id != ?"
+    ).bind(now, existing.crew_slug, cleanId).run();
+  }
   await db.prepare('UPDATE project_supers SET status = ?, updated_at = ? WHERE id = ?').bind(cleanStatus, now, cleanId).run();
   const row = await db.prepare('SELECT * FROM project_supers WHERE id = ?').bind(cleanId).first();
   return formatProjectSuperRow(row);

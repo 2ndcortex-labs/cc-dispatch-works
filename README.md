@@ -38,7 +38,7 @@ Set up this workspace as Works Admin for the Works slug above (if WORKS_SLUG is 
 Never run a Superintendent shift in this session — if asked to lead a Project or Crew, refuse and tell me to open a separate Superintendent session in this workspace (or on a Supervision-Only machine) following https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md.
 ```
 
-Use this **Master Works Admin** session for all ongoing Works-level administration. When you are ready to supervise a Project, open a **separate Superintendent chat session** inside this same `cc-dispatch-<works>` workspace (or on a separate Supervision-Only machine) following [`cc-dispatch-super`](https://github.com/2ndcortex-labs/cc-dispatch-super#readme).
+Use this **Master Works Admin** session for all ongoing Works-level administration. When you are ready to supervise a Crew, click **`👷 Super`** on its Crew card (or open a **separate Superintendent chat session** per Crew inside this same `cc-dispatch-<works>` workspace or on a separate Supervision-Only machine) following [`cc-dispatch-super`](https://github.com/2ndcortex-labs/cc-dispatch-super#readme).
 
 ## Related Guides
 

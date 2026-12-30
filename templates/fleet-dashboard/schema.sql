@@ -157,6 +157,7 @@ CREATE INDEX IF NOT EXISTS idx_road_projects_status_time
 CREATE TABLE IF NOT EXISTS project_supers (
   id TEXT PRIMARY KEY,
   project_slug TEXT NOT NULL,
+  crew_slug TEXT NOT NULL DEFAULT '',
   label TEXT NOT NULL DEFAULT '',
   machine TEXT NOT NULL DEFAULT 'same',
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'ended')),
@@ -167,6 +168,9 @@ CREATE TABLE IF NOT EXISTS project_supers (
 
 CREATE INDEX IF NOT EXISTS idx_project_supers_project
   ON project_supers(project_slug, status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_project_supers_crew
+  ON project_supers(crew_slug, status, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS project_crews (
   slug TEXT PRIMARY KEY,

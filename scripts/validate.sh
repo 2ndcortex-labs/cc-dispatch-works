@@ -2784,7 +2784,7 @@ try {
   const createSuperRes = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/alpha/supers', {
     method: 'POST',
     headers: { 'Cf-Access-Jwt-Assertion': 'fake', 'X-Requested-With': 'fetch', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ label: 'Alpha Lead Super', machine: 'same' }),
+    body: JSON.stringify({ crewSlug: 'alpha-crew', label: 'Alpha Lead Super', machine: 'same' }),
   }), env);
   assert.equal(createSuperRes.status, 201);
 
@@ -4596,8 +4596,9 @@ assert.ok(dashUiHtml.includes('dash-revise-project-form'));
 assert.ok(dashUiHtml.includes('dnp-sessions-panel'));
 assert.ok(dashUiHtml.includes('data-dnp-tab="sessions"'));
 assert.ok(dashUiHtml.includes('works-create-bar'));
-assert.ok(dashUiHtml.includes('open-new-super-btn'));
+assert.ok(!dashUiHtml.includes('open-new-super-btn'));
 assert.ok(dashUiHtml.includes('new-super-modal'));
+assert.ok(dashUiHtml.includes('ns-crew-select'));
 assert.ok(dashUiHtml.includes('open-works-help-btn'));
 assert.ok(dashUiHtml.includes('works-help-modal'));
 assert.ok(dashUiHtml.includes('id="open-quick-project-btn" class="primary"'));
@@ -4609,11 +4610,11 @@ assert.ok(dashUiHtml.includes('nw-project-select'));
 assert.ok(dashUiHtml.includes('ns-project-hint'));
 assert.ok(dashUiHtml.includes('road-project-section'));
 
-// 11. Test Road Projects strict hierarchy: Project Brief first -> Super -> Crew
+// 11. Test Road Projects hierarchy: Project -> Crew -> 1:1 Crew Super (auto-replacing prior shift)
 const rSuperNoProj = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/nonexistent-proj/supers', {
   method: 'POST',
   headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
-  body: JSON.stringify({ label: 'Should fail', machine: 'same' }),
+  body: JSON.stringify({ crewSlug: 'api-crew', label: 'Should fail', machine: 'same' }),
 }), env);
 assert.equal(rSuperNoProj.status, 404);
 
@@ -4624,17 +4625,6 @@ const rCreateRp = await worker.fetch(new Request('https://cc-dispatch-works.mytu
 }), env);
 assert.equal(rCreateRp.status, 201);
 
-const rAddSuper = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one/supers', {
-  method: 'POST',
-  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
-  body: JSON.stringify({ label: 'Lead Super', machine: 'same' }),
-}), env);
-assert.equal(rAddSuper.status, 201);
-const addSuperJson = await rAddSuper.json();
-assert.equal(addSuperJson.project.slug, 'highway-one');
-assert.equal(addSuperJson.project.supers.length, 1);
-assert.match(addSuperJson.super.id, /^sup_highway-one_/);
-
 const rAssignCrew = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/crews/api-crew/assign-project', {
   method: 'POST',
   headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
@@ -4643,17 +4633,48 @@ const rAssignCrew = await worker.fetch(new Request('https://cc-dispatch-works.my
 assert.equal(rAssignCrew.status, 200);
 assert.equal((await rAssignCrew.json()).crew.project_slug, 'highway-one');
 
+// Missing crewSlug must be rejected (1 Super per Crew)
+const rSuperNoCrew = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one/supers', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ label: 'Orphaned Super', machine: 'same' }),
+}), env);
+assert.equal(rSuperNoCrew.status, 400);
+
+const rAddSuper = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one/supers', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ crewSlug: 'api-crew', label: 'Lead Super', machine: 'same' }),
+}), env);
+assert.equal(rAddSuper.status, 201);
+const addSuperJson = await rAddSuper.json();
+assert.equal(addSuperJson.project.slug, 'highway-one');
+assert.equal(addSuperJson.project.supers.length, 1);
+assert.equal(addSuperJson.super.crew_slug, 'api-crew');
+assert.match(addSuperJson.super.id, /^sup_api-crew_/);
+
+// Starting a second shift on the same Crew auto-ends the first shift (at most 1 active Super per Crew)
+const rAddSuper2 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one/supers', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ crewSlug: 'api-crew', label: 'Second Shift', machine: 'same' }),
+}), env);
+assert.equal(rAddSuper2.status, 201);
+const addSuper2Json = await rAddSuper2.json();
+assert.equal(addSuper2Json.project.supers.filter((s) => s.status === 'active').length, 1);
+assert.equal(addSuper2Json.project.supers.find((s) => s.id === addSuperJson.super.id).status, 'ended');
+
 const rProjects2 = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects', {
   headers: { Authorization: `Bearer ${adminTok}` },
 }), env);
 const proj2 = (await rProjects2.json()).projects.find((p) => p.slug === 'highway-one');
 assert.ok(proj2);
-assert.equal(proj2.supers.length, 1);
+assert.equal(proj2.supers.filter((s) => s.status === 'active').length, 1);
 assert.equal(proj2.crews.length, 1);
 assert.equal(proj2.crews[0].slug, 'api-crew');
 
 // 12. Test Edit/Archive Road Project, End Super shift, geometry.md Plane Picker, & org-setup SCL_ORDERBOOK_INGEST_TOKEN
-const rEndSup = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one/supers/${addSuperJson.super.id}`, {
+const rEndSup = await worker.fetch(new Request(`https://cc-dispatch-works.mytunnels.fyi/api/projects/highway-one/supers/${addSuper2Json.super.id}`, {
   method: 'PATCH',
   headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ status: 'ended' }),
@@ -5781,7 +5802,7 @@ assert.equal(rSupCreate.status, 201);
 const supCreated = await rSupCreate.json();
 assert.equal(supCreated.hasSuper, true);
 assert.equal(supCreated.activeSuperCount, 1);
-assert.ok(supCreated.kickoffPrompt.includes('Road Project "demo-road"'));
+assert.ok(supCreated.kickoffPrompt.includes('Crew "api-core" in Project "demo-road"'));
 assert.ok(supCreated.kickoffPrompt.includes(supCreated.super.id));
 
 const rSupAfter = await worker.fetch(new Request('https://cc-dispatch-works.example/api/workers/api-core/super-status', {
@@ -5845,7 +5866,7 @@ try {
   });
   assert.equal(crProxyRes.status, 201);
   const crProxy = await crProxyRes.json();
-  assert.equal(crProxy.activeSuperCount, 2);
+  assert.equal(crProxy.activeSuperCount, 1);
   assert.ok(crProxy.kickoffPrompt.includes('super-preflight.sh'));
 } finally {
   delete process.env.DISPATCH_URL;
