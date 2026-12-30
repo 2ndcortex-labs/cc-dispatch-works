@@ -13,6 +13,7 @@ set -euo pipefail
 export PATH="/workspace/.onboarding/bin:${HOME}/.local/node/bin:${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
 
 SUBDOMAIN="${SCL_DISPATCH_SUBDOMAIN:-cc-dispatch-works}"
+CUSTOM_HOSTNAME="${SCL_DISPATCH_HOSTNAME:-}"
 D1_NAME="${SCL_D1_NAME:-cc-orchestrations-db}"
 D1_ID=""
 LITE_MODE=0
@@ -29,6 +30,10 @@ while [ $# -gt 0 ]; do
     --subdomain)
       SUBDOMAIN="${2:?Missing value for --subdomain}"
       SUBDOMAIN_EXPLICIT=1
+      shift 2
+      ;;
+    --hostname)
+      CUSTOM_HOSTNAME="${2:?Missing value for --hostname}"
       shift 2
       ;;
     --d1-name)
@@ -74,7 +79,7 @@ if [ "${NAMESPACE_BY_WORKS}" -eq 1 ] && [ -n "${SCL_ORG:-}" ]; then
 fi
 
 CLEAN_DOMAIN="$(printf '%s' "${SCL_CF_DOMAIN:?SCL_CF_DOMAIN required}" | tr -d '\r\n ' | sed -E 's/^\*\.//')"
-HOSTNAME="${SUBDOMAIN}.${CLEAN_DOMAIN}"
+HOSTNAME="${CUSTOM_HOSTNAME:-${SUBDOMAIN}.${CLEAN_DOMAIN}}"
 ACCOUNT_ID="${SCL_CF_ACCOUNT_ID:?SCL_CF_ACCOUNT_ID required}"
 CLEAN_CF_API_TOKEN="$(printf '%s' "${SCL_CF_API_TOKEN:?SCL_CF_API_TOKEN required}" | tr -d '\r\n' | sed -E 's/^[[:space:]"'"'"']+//; s/[[:space:]"'"'"']+$//; s/^[Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+//')"
 ORG_LABEL="${SCL_ORG:-}"
@@ -97,7 +102,7 @@ else
   CLEAN_SUPER_DOCS_REPO="${GH_ORG_LABEL:+${GH_ORG_LABEL}/cc-dispatch-super-docs}"
 fi
 GCP_PROJECT_LABEL="${SCL_GCP_PROJECT:-}"
-SUPER_RUNTIME_REPO_LABEL="$(printf '%s' "${SCL_SUPER_RUNTIME_REPO:-${GH_ORG_LABEL:+${GH_ORG_LABEL}/cc-super}}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
+SUPER_RUNTIME_REPO_LABEL="$(printf '%s' "${SCL_SUPER_RUNTIME_REPO:-${GH_ORG_LABEL:+${GH_ORG_LABEL}/cc-dispatch-super}}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
 SUPER_DOCS_RO_TOKEN_VAL="${SCL_SUPER_DOCS_RO_TOKEN:-}"
 SUPER_DOCS_RW_TOKEN_VAL="${SCL_SUPER_DOCS_RW_TOKEN:-}"
 GITHUB_ADMIN_TOKEN_VAL="${SCL_GITHUB_ADMIN_TOKEN:-}"
