@@ -6724,17 +6724,17 @@ function renderDashboardHtml(env) {
             '<div class="empty-actions">' +
               '<div class="empty-action-card">' +
                 '<div>' +
-                  '<h3>🏛️ Launch Commissioner</h3>' +
-                  '<p>Scope a new Project by voice or chat in Gemini or Codex — produces <code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, and mandated Project guidebooks.</p>' +
+                  '<h3>➕ Create Project Stub <span style="font-size:11px;font-weight:500;color:#7ee787">(Recommended First)</span></h3>' +
+                  '<p>Create your Project here first to attach Target/Reference repos, configure Project API Keys (AI Gateway BYOK), and spin up Crews — then launch a Commissioner on it anytime.</p>' +
                 '</div>' +
-                '<button type="button" class="primary" data-empty-action="commissioner">🏛️ + Commissioner</button>' +
+                '<button type="button" class="primary" data-empty-action="quick-project">+ Project</button>' +
               '</div>' +
               '<div class="empty-action-card">' +
                 '<div>' +
-                  '<h3>➕ Create Project Stub</h3>' +
-                  '<p>Create a Project directly on this Dashboard to attach Target/Reference repos, configure Project API Keys (AI Gateway BYOK), and provision your first Crew.</p>' +
+                  '<h3>🏛️ Launch Commissioner</h3>' +
+                  '<p>Scope a Project by voice or chat in Gemini or Codex (<code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, and mandated Project guidebooks). You can start here directly, though creating the Project stub first is the best route.</p>' +
                 '</div>' +
-                '<button type="button" data-empty-action="quick-project">+ Project</button>' +
+                '<button type="button" data-empty-action="commissioner">🏛️ + Commissioner</button>' +
               '</div>' +
             '</div>' +
           '</section>';
