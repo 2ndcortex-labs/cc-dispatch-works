@@ -4474,10 +4474,12 @@ assert.equal(rNotif.status, 202);
 
 const rTools = await mcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
 assert.equal(rTools.status, 200);
-assert.equal(rTools.json.result.tools.length, 6);
+assert.equal(rTools.json.result.tools.length, 8);
 assert.ok(rTools.json.result.tools.some((t) => t.name === 'get_project_standup_context'));
 assert.ok(rTools.json.result.tools.some((t) => t.name === 'post_standup_docs'));
 assert.ok(rTools.json.result.tools.some((t) => t.name === 'create_project_work_order'));
+assert.ok(rTools.json.result.tools.some((t) => t.name === 'get_project_guidebook'));
+assert.ok(rTools.json.result.tools.some((t) => t.name === 'upsert_project_guidebook'));
 assert.ok(rTools.json.result.tools.some((t) => t.name === 'get_works_guidebook'));
 assert.ok(rTools.json.result.tools.some((t) => t.name === 'upsert_works_guidebook'));
 assert.ok(rTools.json.result.tools.some((t) => t.name === 'read_project_nexus'));
@@ -7861,6 +7863,8 @@ echo "53. Testing Shared CF Access Bypass isolation, fail-closed GSM single-key 
 node --input-type=module << 'NODE_EOF'
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const deploySh = fs.readFileSync('./scripts/deploy-dispatch.sh', 'utf8');
 assert.ok(deploySh.includes('CC Dispatch Works (${hostname}) — Token-Gated Public Endpoints'), 'deploy-dispatch.sh must namespace Access Bypass app per hostname');
@@ -7907,10 +7911,18 @@ const merged2 = mergeGsmJson(JSON.stringify({ payload: { data: sampleB64 } }), '
 assert.ok(merged2.endsWith('\nSCL_GITHUB_ORG=einsteinian-dev'));
 assert.throws(() => mergeGsmJson(JSON.stringify({ payload: { data: '' } }), 'SCL_CF_DOMAIN', 'x'), /empty payload/);
 
-// Verify 3-tier guidebook defaults: per-Works operative cc-dispatch-guidebooks vs org-wide organizational-guidebooks
+// Verify Works-level cc-dispatch-guidebooks, Works-level ORG_GUIDEBOOKS_REPO RO reference, Project-level Commissioner guidebooks (membrane-pure), & Crew RO .project-guidebooks sync
 assert.ok(setupSh.includes('DEFAULT_SUPER_DOCS_REPO="${GITHUB_ORG}/cc-dispatch-super-docs"'), 'works-setup-gsm.sh must default super-docs repo to cc-dispatch-super-docs');
 assert.ok(deploySh.includes('cc-dispatch-super-docs'), 'deploy-dispatch.sh must default fallback super-docs repo to cc-dispatch-super-docs');
-const { discoverWorksGuidebookTemplatesRepo, isGuidebooksTemplateRepoName } = await import('./templates/fleet-dashboard/docs.mjs');
+assert.ok(deploySh.includes('ORG_GUIDEBOOKS_REPO'), 'deploy-dispatch.sh must bind optional SCL_ORG_GUIDEBOOKS_REPO to ORG_GUIDEBOOKS_REPO');
+const {
+  discoverWorksGuidebookTemplatesRepo,
+  isGuidebooksTemplateRepoName,
+  listOrgReferenceGuidebooks,
+  readOrgReferenceGuidebook,
+  writeProjectGuidebook,
+} = await import('./templates/fleet-dashboard/docs.mjs');
+const { syncProjectGuidebooksToWorkspace } = await import('./templates/railway-worker/crew-repos.mjs');
 const gbFound = await discoverWorksGuidebookTemplatesRepo(
   { GITHUB_ORG: 'acme-org', ORG_NAME: 'acme-org', SUPER_DOCS_RW_TOKEN: 'ghp_test' },
   {
@@ -7925,11 +7937,83 @@ const gbFound = await discoverWorksGuidebookTemplatesRepo(
 assert.equal(gbFound, 'https://github.com/acme-org/cc-dispatch-guidebooks');
 const initReposSh = fs.readFileSync('./scripts/init-works-repos.sh', 'utf8');
 assert.ok(initReposSh.includes('templates/cc-dispatch-super-docs-skeleton') && initReposSh.includes('cc-dispatch-super-docs') && initReposSh.includes('cc-dispatch-guidebooks'), 'init-works-repos.sh must seed cc-dispatch-super-docs from local templates/cc-dispatch-super-docs-skeleton and create cc-dispatch-guidebooks');
-assert.ok(initReposSh.includes('CLAUDE.md') && initReposSh.includes('Template Store Only'), 'init-works-repos.sh must seed self-exclusion README.md and CLAUDE.md in cc-dispatch-guidebooks');
 assert.equal(isGuidebooksTemplateRepoName('cc-dispatch-guidebooks'), true);
-assert.equal(isGuidebooksTemplateRepoName('organizational-guidebooks'), true);
-assert.equal(isGuidebooksTemplateRepoName('organizational-guidebooks-beta'), true);
 assert.equal(isGuidebooksTemplateRepoName('my-app-repo'), false);
+
+// Works-level ORG_GUIDEBOOKS_REPO (read-only reference; unset by default)
+const orgGbUnset = await listOrgReferenceGuidebooks({});
+assert.equal(orgGbUnset.configured, false);
+const orgGbSet = await listOrgReferenceGuidebooks(
+  { ORG_GUIDEBOOKS_REPO: 'acme-org/shared-sops', SUPER_DOCS_RO_TOKEN: 'ghp_test' },
+  {
+    fetchImpl: async (u) => {
+      if (String(u).endsWith('/repos/acme-org/shared-sops/contents')) {
+        return new Response(JSON.stringify([{ type: 'file', name: 'edge-apis.md' }, { type: 'file', name: 'README.md' }]), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    },
+  }
+);
+assert.equal(orgGbSet.configured, true);
+assert.deepEqual(orgGbSet.slugs, ['edge-apis']);
+const orgGbRead = await readOrgReferenceGuidebook(
+  { ORG_GUIDEBOOKS_REPO: 'acme-org/shared-sops', SUPER_DOCS_RO_TOKEN: 'ghp_test' },
+  'edge-apis',
+  {
+    fetchImpl: async () => new Response('# Edge APIs\nUse Workers.\n', { status: 200 }),
+  }
+);
+assert.equal(orgGbRead.ok, true);
+assert.equal(orgGbRead.source, 'org');
+
+// Project-level mandated guidebook write rejects Super/Commissioner/Dispatch membrane leaks
+await assert.rejects(
+  () => writeProjectGuidebook(
+    { SUPER_DOCS_REPO: 'acme-org/cc-dispatch-super-docs', SUPER_DOCS_RW_TOKEN: 'ghp_test' },
+    'alpha',
+    'api-sop',
+    '# API SOP\nSee northstar.md and Superintendent.\n'
+  ),
+  /membrane-pure/i
+);
+// Valid membrane-pure Project guidebook commits to projects/<project>/guidebooks/<slug>.md
+let committedProjGbPath = '';
+const projGbRes = await writeProjectGuidebook(
+  { SUPER_DOCS_REPO: 'acme-org/cc-dispatch-super-docs', SUPER_DOCS_RW_TOKEN: 'ghp_test' },
+  'alpha',
+  'api-sop',
+  '# API SOP\nUse strict JSON envelopes.\n',
+  {
+    fetchImpl: async (u, init = {}) => {
+      if (init.method === 'PUT') {
+        committedProjGbPath = String(u);
+        return new Response(JSON.stringify({ commit: { sha: 'abcdef1234567' }, content: { html_url: 'https://github.com/acme-org/cc-dispatch-super-docs/blob/main/projects/alpha/guidebooks/api-sop.md' } }), { status: 201 });
+      }
+      return new Response('{}', { status: 404 });
+    },
+  }
+);
+assert.equal(projGbRes.ok, true);
+assert.ok(committedProjGbPath.includes('/contents/projects/alpha/guidebooks/api-sop.md'));
+
+// Curated read-only Crew sync writes 0444 files into .project-guidebooks and prunes stale files
+const tmpGbWs = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-proj-gb-'));
+try {
+  const s1 = syncProjectGuidebooksToWorkspace(tmpGbWs, [
+    { slug: 'api-sop', content: '# API SOP\nStrict JSON.' },
+    { slug: 'old-sop', content: '# Old SOP' },
+  ]);
+  assert.equal(s1.count, 2);
+  assert.ok(fs.existsSync(path.join(tmpGbWs, '.project-guidebooks', 'api-sop.md')));
+  const s2 = syncProjectGuidebooksToWorkspace(tmpGbWs, [
+    { slug: 'api-sop', content: '# API SOP v2\nStrict JSON.' },
+  ]);
+  assert.equal(s2.count, 1);
+  assert.equal(fs.existsSync(path.join(tmpGbWs, '.project-guidebooks', 'old-sop.md')), false);
+  assert.ok(fs.readFileSync(path.join(tmpGbWs, '.project-guidebooks', 'api-sop.md'), 'utf8').includes('API SOP v2'));
+} finally {
+  fs.rmSync(tmpGbWs, { recursive: true, force: true });
+}
 NODE_EOF
 echo "Shared CF Access Bypass isolation, fail-closed GSM single-key update, & Service Token format tests passed!"
 

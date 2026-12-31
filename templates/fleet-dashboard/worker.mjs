@@ -108,6 +108,8 @@ import {
   commitFilesToSuperDocs,
   discoverWorksGuidebookTemplatesRepo,
   listOrgGuidebookTemplateSlugs,
+  listOrgReferenceGuidebooks,
+  listProjectGuidebooks,
   ensureNexusRepo,
   ensureProjectGitHubRepo,
   getGuidebookTemplate,
@@ -122,9 +124,13 @@ import {
   parseGeometryPlanes,
   parseGitHubRepoInput,
   readCrewNexusRepo,
+  readOrgReferenceGuidebook,
+  readProjectGuidebook,
   readWorksGuidebookTemplate,
   resolveGitHubOwner,
   resolveNexusRepoPrefix,
+  resolveOrgGuidebooksRepo,
+  writeProjectGuidebook,
   writeWorksGuidebookTemplate,
 } from './docs.mjs';
 import {
@@ -508,6 +514,18 @@ async function buildProjectStandupContext(env, rawToken, { includeDocContents = 
   }
 
   const guidebookInfo = await listOrgGuidebookTemplateSlugs(env).catch(() => ({ repoUrl: '', slugs: [] }));
+  const orgGuidebookInfo = await listOrgReferenceGuidebooks(env).catch(() => ({ configured: false, repo: '', repoUrl: '', slugs: [] }));
+  const projGuidebookInfo = projectSlug
+    ? await listProjectGuidebooks(env, projectSlug, { includeContent: true }).catch(() => ({ ok: false, guidebooks: [] }))
+    : { ok: false, guidebooks: [] };
+  const projGuidebookSlugs = [];
+  for (const gb of (Array.isArray(projGuidebookInfo?.guidebooks) ? projGuidebookInfo.guidebooks : [])) {
+    if (!gb?.slug) continue;
+    projGuidebookSlugs.push(gb.slug);
+    if (gb.content) {
+      docs[`projects/${projectSlug}/guidebooks/${gb.slug}.md`] = cap(gb.content, 4000);
+    }
+  }
 
   const ghOwner = resolveGitHubOwner(env);
   const nexusPrefix = resolveNexusRepoPrefix(env);
@@ -528,6 +546,12 @@ async function buildProjectStandupContext(env, rawToken, { includeDocContents = 
     session_expires_at: session.expires_at || '',
     guidebook_templates_repo: guidebookInfo.repoUrl || '',
     guidebook_templates: Array.isArray(guidebookInfo.slugs) ? guidebookInfo.slugs : [],
+    works_guidebooks_repo: guidebookInfo.repoUrl || '',
+    works_guidebooks: Array.isArray(guidebookInfo.slugs) ? guidebookInfo.slugs : [],
+    org_guidebooks_configured: Boolean(orgGuidebookInfo?.configured),
+    org_guidebooks_repo: orgGuidebookInfo?.repoUrl || '',
+    org_guidebooks: Array.isArray(orgGuidebookInfo?.slugs) ? orgGuidebookInfo.slugs : [],
+    project_guidebooks: projGuidebookSlugs,
     crews: Array.isArray(rp?.crews)
       ? rp.crews.map((c) => ({
           slug: c.slug || c.crew_slug,
@@ -801,9 +825,9 @@ const STANDUP_CREATE_ORDER_TOOL_DEF = {
 
 const STANDUP_GET_GUIDEBOOK_TOOL_DEF = {
   name: 'get_works_guidebook',
-  title: 'Get Works Guidebook Template',
+  title: 'Get Works or Org Guidebook Template (Read-Only)',
   description:
-    'Read a reusable Works Guidebook Template (<slug>.md) from the Works cc-dispatch-guidebooks store (or list all available guidebook slugs when slug is omitted). Requires a valid standup_token (su_...).',
+    'Read a reusable guidebook template (<slug>.md) from this Works\' cc-dispatch-guidebooks store (source="works", default) or, when configured on this Works, from the read-only Org guidebook templates reference repo (source="org"). Omit slug to list available slugs. Requires a valid standup_token (su_...).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -815,6 +839,11 @@ const STANDUP_GET_GUIDEBOOK_TOOL_DEF = {
         type: 'string',
         description: 'Optional full STANDUP_POST_URL; token is extracted automatically if standup_token is omitted.',
       },
+      source: {
+        type: 'string',
+        enum: ['works', 'org'],
+        description: 'Which template store to read: "works" (this Works\' cc-dispatch-guidebooks, default) or "org" (read-only Works-configured org template reference repo, if set).',
+      },
       slug: {
         type: 'string',
         description: 'Optional lowercase kebab-case guidebook slug (e.g. "cloudflare-workers"). Omit to list all available guidebooks.',
@@ -822,7 +851,7 @@ const STANDUP_GET_GUIDEBOOK_TOOL_DEF = {
     },
   },
   annotations: {
-    title: 'Get Works Guidebook Template',
+    title: 'Get Works or Org Guidebook Template',
     readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
@@ -834,7 +863,7 @@ const STANDUP_UPSERT_GUIDEBOOK_TOOL_DEF = {
   name: 'upsert_works_guidebook',
   title: 'Create or Update Works Guidebook Template',
   description:
-    'Create or update a reusable Works Guidebook Template (<slug>.md) in the Works cc-dispatch-guidebooks repository. Requires a valid standup_token (su_...). Never include raw secrets — key names only.',
+    'Create or update a reusable Works-level Guidebook Template (<slug>.md) in this Works\' cc-dispatch-guidebooks repository. Requires a valid standup_token (su_...). Never include raw secrets — key names only.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -863,6 +892,77 @@ const STANDUP_UPSERT_GUIDEBOOK_TOOL_DEF = {
   },
   annotations: {
     title: 'Create or Update Works Guidebook Template',
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+};
+
+const STANDUP_GET_PROJECT_GUIDEBOOK_TOOL_DEF = {
+  name: 'get_project_guidebook',
+  title: 'Get Mandated Project Guidebook',
+  description:
+    'Read a mandated Project-level guidebook (projects/<project>/guidebooks/<slug>.md) under Commissioner jurisdiction for this Project, or omit slug to list all mandated Project guidebooks. Requires a valid standup_token (su_...).',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      standup_token: {
+        type: 'string',
+        description: 'Unique Commissioner session token (su_...) from Turn 1.',
+      },
+      standup_post_url: {
+        type: 'string',
+        description: 'Optional full STANDUP_POST_URL; token is extracted automatically if standup_token is omitted.',
+      },
+      slug: {
+        type: 'string',
+        description: 'Optional lowercase kebab-case guidebook slug. Omit to list all mandated guidebooks on this Project.',
+      },
+    },
+  },
+  annotations: {
+    title: 'Get Mandated Project Guidebook',
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
+};
+
+const STANDUP_UPSERT_PROJECT_GUIDEBOOK_TOOL_DEF = {
+  name: 'upsert_project_guidebook',
+  title: 'Create or Update Mandated Project Guidebook',
+  description:
+    'Create or update a mandated Project-level guidebook (projects/<project>/guidebooks/<slug>.md) under Commissioner jurisdiction (typically derived from Works/Org template guidebooks). Hydrated and enforced by every 1:1 Crew Super and synced read-only to Crews — MUST be 100% membrane-pure (no Super/Commissioner/Dispatch terms) and contain zero secret values.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      standup_token: {
+        type: 'string',
+        description: 'Unique Commissioner session token (su_...) from Turn 1.',
+      },
+      standup_post_url: {
+        type: 'string',
+        description: 'Optional full STANDUP_POST_URL; token is extracted automatically if standup_token is omitted.',
+      },
+      slug: {
+        type: 'string',
+        description: 'Lowercase kebab-case guidebook slug (e.g. "api-architecture", "frontend-standards").',
+      },
+      content: {
+        type: 'string',
+        description: 'Full membrane-pure Markdown content for projects/<project>/guidebooks/<slug>.md (never include secret values or Super/Dispatch/Commissioner references).',
+      },
+      commit_message: {
+        type: 'string',
+        description: 'Optional short commit message summarizing the guidebook addition or update.',
+      },
+    },
+    required: ['slug', 'content'],
+  },
+  annotations: {
+    title: 'Create or Update Mandated Project Guidebook',
     readOnlyHint: false,
     destructiveHint: false,
     idempotentHint: true,
@@ -1081,9 +1181,10 @@ async function dispatchStandupMcpMessage(msg, env, requestUrl = '') {
         },
         instructions:
           'You are the Commissioner for this Project. For follow-up reviews, call get_project_standup_context with the standup_token (su_...) ' +
-          'from Turn 1 to read current docs, recent progress, work orders, open blockers, and Suggestion Box ideas. ' +
+          'from Turn 1 to read current docs, mandated Project guidebooks, available Works/Org guidebook templates, recent progress, work orders, open blockers, and Suggestion Box ideas. ' +
           'Call post_standup_docs whenever Project/Workstream docs are ready or revised (prior docs are preserved as .r1.md/.r2.md), ' +
-          'call get_works_guidebook / upsert_works_guidebook to read or create/update Works-wide guidebook templates in cc-dispatch-guidebooks, ' +
+          'call get_project_guidebook / upsert_project_guidebook to manage mandated Project-level guidebooks (derived from Works/Org templates; hydrated & enforced by Supers and synced read-only to Crews), ' +
+          'call get_works_guidebook (source="works" or "org") / upsert_works_guidebook to browse Org/Works templates or update Works-level templates in cc-dispatch-guidebooks, ' +
           'call read_project_nexus for read-only inspection of a Project Crew\'s nexus-* repo, ' +
           'and call create_project_work_order to queue a Work Order or route a Suggestion Box idea to a Crew in this Project.',
       },
@@ -1098,6 +1199,8 @@ async function dispatchStandupMcpMessage(msg, env, requestUrl = '') {
           STANDUP_GET_CONTEXT_TOOL_DEF,
           STANDUP_MCP_TOOL_DEF,
           STANDUP_CREATE_ORDER_TOOL_DEF,
+          STANDUP_GET_PROJECT_GUIDEBOOK_TOOL_DEF,
+          STANDUP_UPSERT_PROJECT_GUIDEBOOK_TOOL_DEF,
           STANDUP_GET_GUIDEBOOK_TOOL_DEF,
           STANDUP_UPSERT_GUIDEBOOK_TOOL_DEF,
           STANDUP_READ_NEXUS_TOOL_DEF,
@@ -1118,6 +1221,8 @@ async function dispatchStandupMcpMessage(msg, env, requestUrl = '') {
       'post_standup_docs',
       'get_project_standup_context',
       'create_project_work_order',
+      'get_project_guidebook',
+      'upsert_project_guidebook',
       'get_works_guidebook',
       'upsert_works_guidebook',
       'read_project_nexus',
@@ -1140,13 +1245,146 @@ async function dispatchStandupMcpMessage(msg, env, requestUrl = '') {
         },
       };
     }
+    if (toolName === 'get_project_guidebook') {
+      try {
+        const session = await verifyStandupSessionOrThrow(env, token);
+        const projectSlug = String(session.project_slug || '').trim().toLowerCase();
+        if (!projectSlug) {
+          return {
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: {
+              isError: true,
+              content: [{ type: 'text', text: 'Error: This Commissioner session is not bound to a Project slug yet.' }],
+            },
+          };
+        }
+        const slug = String(args.slug || '').trim();
+        if (!slug) {
+          const list = await listProjectGuidebooks(env, projectSlug, { includeContent: false });
+          const payload = {
+            ok: true,
+            project_slug: projectSlug,
+            slugs: (list.guidebooks || []).map((g) => g.slug),
+            guidebooks: list.guidebooks || [],
+          };
+          return {
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: {
+              content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+              structuredContent: payload,
+            },
+          };
+        }
+        const gb = await readProjectGuidebook(env, projectSlug, slug);
+        if (!gb.ok) {
+          return {
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: {
+              isError: true,
+              content: [{ type: 'text', text: `Error: ${gb.error || 'Project guidebook not found.'}` }],
+            },
+          };
+        }
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            content: [{ type: 'text', text: gb.content }],
+            structuredContent: gb,
+          },
+        };
+      } catch (err) {
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }],
+          },
+        };
+      }
+    }
+    if (toolName === 'upsert_project_guidebook') {
+      try {
+        const session = await verifyStandupSessionOrThrow(env, token);
+        const projectSlug = String(session.project_slug || '').trim().toLowerCase();
+        if (!projectSlug) {
+          return {
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: {
+              isError: true,
+              content: [{ type: 'text', text: 'Error: This Commissioner session is not bound to a Project slug yet.' }],
+            },
+          };
+        }
+        const res = await writeProjectGuidebook(env, projectSlug, args.slug, args.content, {
+          message: args.commit_message || args.message || '',
+        });
+        const verb = res.created ? 'Created' : 'Updated';
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            content: [{ type: 'text', text: `${verb} mandated Project guidebook "${res.slug}" for "${projectSlug}" (${res.path}, commit ${res.shortSha || 'ok'}).` }],
+            structuredContent: res,
+          },
+        };
+      } catch (err) {
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }],
+          },
+        };
+      }
+    }
     if (toolName === 'get_works_guidebook') {
       try {
         await verifyStandupSessionOrThrow(env, token);
+        const source = String(args.source || 'works').trim().toLowerCase() === 'org' ? 'org' : 'works';
         const slug = String(args.slug || '').trim();
+        if (source === 'org') {
+          if (!slug) {
+            const orgList = await listOrgReferenceGuidebooks(env);
+            const payload = { ok: true, source: 'org', configured: orgList.configured, repo_url: orgList.repoUrl || '', slugs: orgList.slugs || [] };
+            return {
+              jsonrpc: '2.0',
+              id: msg.id,
+              result: {
+                content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+                structuredContent: payload,
+              },
+            };
+          }
+          const orgGb = await readOrgReferenceGuidebook(env, slug);
+          if (!orgGb.ok) {
+            return {
+              jsonrpc: '2.0',
+              id: msg.id,
+              result: {
+                isError: true,
+                content: [{ type: 'text', text: `Error: ${orgGb.error || 'Org guidebook template not found.'}` }],
+              },
+            };
+          }
+          return {
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: {
+              content: [{ type: 'text', text: orgGb.content }],
+              structuredContent: orgGb,
+            },
+          };
+        }
         if (!slug) {
           const list = await listOrgGuidebookTemplateSlugs(env);
-          const payload = { ok: true, repo_url: list.repoUrl || '', slugs: list.slugs || [] };
+          const payload = { ok: true, source: 'works', repo_url: list.repoUrl || '', slugs: list.slugs || [] };
           return {
             jsonrpc: '2.0',
             id: msg.id,
@@ -1786,10 +2024,12 @@ async function buildMergedRoadProjects(env, { docsSummary = null, includeArchive
     for (const [slug, info] of Object.entries(activeDocs.projects)) {
       if (!includeArchived && archivedSlugs.has(slug)) continue;
       const docsList = Array.isArray(info?.docs) ? info.docs : [];
+      const projGuidebooks = Array.isArray(info?.guidebooks) ? info.guidebooks : [];
       const docCrews = Array.isArray(info?.crews) ? info.crews : [];
       if (bySlug.has(slug)) {
         const cur = bySlug.get(slug);
         cur.docs = docsList;
+        cur.guidebooks = projGuidebooks;
         if (docsList.length > 0) cur.super_docs_ready = true;
         const existingCrewSlugs = new Set((cur.crews || []).map((c) => (typeof c === 'string' ? c : c.slug)));
         for (const cs of docCrews) {
@@ -1807,6 +2047,7 @@ async function buildMergedRoadProjects(env, { docsSummary = null, includeArchive
           supers: [],
           crews: docCrews.map((cs) => ({ slug: cs, project_slug: slug, crew_type: 'roadwork', plane_name: '', status: 'active' })),
           docs: docsList,
+          guidebooks: projGuidebooks,
           source: 'super-docs',
         });
       }
@@ -2495,6 +2736,7 @@ async function syncCrewReposToContainer(
   const vaultSecret = resolveRepoVaultSecret(env);
   const allSeats = env.DB ? await listCrewRepos(env.DB, crewSlug, { includeEncrypted: true }) : [];
   let nexusRepoUrl = '';
+  let projectSlug = '';
   let projectTargetOrg = '';
   let projectTargetOrgTokenEnc = '';
   if (env.DB) {
@@ -2502,8 +2744,9 @@ async function syncCrewReposToContainer(
       const crewMap = await getCrewProjectMap(env.DB);
       const crewInfo = crewMap?.[String(crewSlug || '').trim().toLowerCase()] || null;
       nexusRepoUrl = crewInfo?.nexus_repo_url || '';
-      if (crewInfo?.project_slug) {
-        const projRow = await getRoadProject(env.DB, crewInfo.project_slug, { includeEncrypted: true }).catch(() => null);
+      projectSlug = crewInfo?.project_slug || '';
+      if (projectSlug) {
+        const projRow = await getRoadProject(env.DB, projectSlug, { includeEncrypted: true }).catch(() => null);
         projectTargetOrg = String(projRow?.target_gh_org || '').trim().toLowerCase();
         projectTargetOrgTokenEnc = projRow?._targetGhTokenEnc || '';
       }
@@ -2553,12 +2796,20 @@ async function syncCrewReposToContainer(
     secretKey: r.secretKey || r.secret_key || '',
   })).filter((r) => r.fullName || r.secretKey);
 
-  const guidebookTemplatesUrl = await discoverWorksGuidebookTemplatesRepo(env).catch(() => '');
-  const guidebookTemplatesToken = guidebookTemplatesUrl
-    ? String(env.SUPER_DOCS_RO_TOKEN || env.SUPER_DOCS_RW_TOKEN || env.GITHUB_ADMIN_TOKEN || '').trim()
-    : '';
-  if (payloadRepos.length === 0 && revokeEntries.length === 0 && !guidebookTemplatesUrl) {
-    return { ok: true, results: [], revokedCount: 0 };
+  // Curated read-only delivery of mandated Project-level guidebooks (Option B):
+  // Worker fetches membrane-pure projects/<project>/guidebooks/*.md and pushes content read-only
+  // into /workspace/.project-guidebooks/ — Crew never receives super-docs or Works/Org repo git tokens.
+  let projectGuidebooks = [];
+  if (projectSlug) {
+    const pgRes = await listProjectGuidebooks(env, projectSlug, { includeContent: true }).catch(() => ({ ok: false, guidebooks: [] }));
+    if (pgRes?.ok && Array.isArray(pgRes.guidebooks)) {
+      projectGuidebooks = pgRes.guidebooks
+        .filter((g) => g?.slug && typeof g.content === 'string' && g.content.trim())
+        .map((g) => ({ slug: g.slug, content: g.content }));
+    }
+  }
+  if (payloadRepos.length === 0 && revokeEntries.length === 0 && projectGuidebooks.length === 0) {
+    return { ok: true, results: [], revokedCount: 0, projectGuidebooksCount: 0 };
   }
 
   const workerToken = await deriveWorkerToken(env.MCP_BASE_SECRET, crewSlug);
@@ -2572,7 +2823,7 @@ async function syncCrewReposToContainer(
       'Content-Type': 'application/json',
     },
     'POST',
-    JSON.stringify({ repos: payloadRepos, revoke: revokeEntries, autoClone, nexusRepoUrl, guidebookTemplatesUrl, guidebookTemplatesToken }),
+    JSON.stringify({ repos: payloadRepos, revoke: revokeEntries, autoClone, nexusRepoUrl, projectGuidebooks }),
     25000
   );
 
@@ -5538,8 +5789,9 @@ function renderDashboardHtml(env) {
         <button type="button" data-close-modal="guidebooks-modal">✕</button>
       </div>
       <div style="font-size:12px;color:#8b949e;line-height:1.45">
-        Works-operative Roadwork Guidebook Templates in <code>cc-dispatch-guidebooks</code> (wired into every Crew&rsquo;s <code>ROADWORK_CONFIG</code> and editable by Commissioners via <code>upsert_works_guidebook</code>).
+        Works-level reusable guidebook templates in <code>cc-dispatch-guidebooks</code> (curated by Commissioners &amp; Operators and drawn upon to create mandated Project-level guidebooks in <code>projects/&lt;project&gt;/guidebooks/</code>).
       </div>
+      <div id="gb-org-ref-bar" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;background:#0d1a2d;border:1px solid #1f6feb66;border-radius:8px;padding:8px 10px;font-size:11.5px;color:#c9d1d9"></div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:8px 10px">
         <span style="font-size:11.5px;color:#8b949e">Org Store URL:</span>
         <code id="gb-endpoint-url" style="font-size:11.5px;color:#79c0ff;flex:1;min-width:180px;word-break:break-all"></code>
@@ -7020,6 +7272,7 @@ function renderDashboardHtml(env) {
         const supervisedCrewSlugs = new Set(activeSupers.map((s) => s.crew_slug));
         const supervisedCount = rpWorkers.filter((w) => supervisedCrewSlugs.has(w.slug)).length;
         const rpDocs = Array.isArray(rp.docs) ? rp.docs : [];
+        const rpGuidebooks = Array.isArray(rp.guidebooks) ? rp.guidebooks : [];
         const statusBadge = rp.super_docs_ready
           ? '<span class="badge ok">Docs Ready</span>'
           : (rp.status === 'active'
@@ -7119,6 +7372,14 @@ function renderDashboardHtml(env) {
             + ' data-doc-label="' + esc(docLabel) + '"'
             + ' data-doc-edit="' + esc(d.editUrl || d.htmlUrl || '#') + '"'
             + ' data-tip="Project Doc (' + esc(rp.slug) + '/' + esc(d.relPath || '') + ') — click to preview (Cmd/Ctrl-click for GitHub)">📄 ' + esc(docLabel) + '</a>';
+        }).join('') + rpGuidebooks.map((g) => {
+          return '<a class="doc-link doc-md-link" href="' + esc(g.htmlUrl || '#') + '" target="_blank" rel="noopener noreferrer"'
+            + ' data-doc-preview="1"'
+            + ' data-doc-project="' + esc(rp.slug) + '"'
+            + ' data-doc-path="' + esc(g.relPath || ('guidebooks/' + g.slug + '.md')) + '"'
+            + ' data-doc-label="📚 ' + esc(g.slug) + '"'
+            + ' data-doc-edit="' + esc(g.editUrl || g.htmlUrl || '#') + '"'
+            + ' data-tip="Mandated Project Guidebook (' + esc(rp.slug) + '/guidebooks/' + esc(g.slug) + '.md) — Commissioner-owned, hydrated by Supers &amp; synced read-only to Crews.">📚 ' + esc(g.slug) + '</a>';
         }).join('');
         const bodyHtml = rpWorkers.length > 0
           ? '<div class="grid">' + rpWorkers.map(renderCrewCard).join('') + '</div>'
@@ -9169,7 +9430,7 @@ function renderDashboardHtml(env) {
           ['Crews Online / Working', 'Live count of online, working, and idle Crews across all Road Projects in this Works.'],
           ['🚂 Railway Spend', 'Aggregated live Railway compute spend (current billing period + estimated monthly run rate) across all provisioned Crew containers.'],
           ['Turns & Orders', 'Rolling fleet turn activity and open Dispatch Work Order counts across the Works.'],
-          ['📚 Guidebooks', 'Works-operative reusable <strong>Guidebook Templates</strong> (your Works&rsquo; <code>cc-dispatch-guidebooks</code> repo, wired into every Crew&rsquo;s <code>ROADWORK_CONFIG</code> and curated by Commissioners &amp; Supers; separate from any org-wide <code>organizational-guidebooks</code> reference catalog).'],
+          ['📚 Guidebooks', 'Works-level reusable <strong>Guidebook Templates</strong> (<code>cc-dispatch-guidebooks</code>, plus any optional Works-configured read-only Org template reference via <code>SCL_ORG_GUIDEBOOKS_REPO</code>). Commissioners draw on these to author mandated <strong>Project-level guidebooks</strong> (<code>projects/&lt;project&gt;/guidebooks/</code>).'],
           ['📖 Playbook', 'The Works-wide <strong>Shared Super Playbook</strong> (<code>shared/PLAYBOOK.md</code>) defining default Superintendent governance, safety invariants, and the 6-step Decision Rubric. Click to preview (Cmd/Ctrl-click for GitHub).'],
           ['👥 Access', 'Native per-Works <strong>Cloudflare Zero Trust Access</strong> manager. Grant email One-Time PIN access (<strong>Operator</strong> = Dashboard + Terminals + Previews, or <strong>Preview Only</strong> = Crew Previews only) scoped strictly to this Works&rsquo; hostnames &mdash; never exposing other Works or personal tunnels.'],
         ],
@@ -10864,9 +11125,30 @@ function renderDashboardHtml(env) {
           gbTokenBadgeEl.textContent = data.tokenConfigured ? '🔑 Bearer token live' : '⚠️ Token unset';
           gbTokenBadgeEl.style.color = data.tokenConfigured ? '#86efac' : '#fde047';
         }
+        const gbOrgRefBarEl = document.getElementById('gb-org-ref-bar');
+        if (gbOrgRefBarEl) {
+          if (data.orgGuidebooks && data.orgGuidebooks.configured) {
+            const orgSlugs = Array.isArray(data.orgGuidebooks.slugs) ? data.orgGuidebooks.slugs : [];
+            gbOrgRefBarEl.innerHTML = '<strong>Org Reference (RO):</strong> <a href="' + esc(data.orgGuidebooks.repoUrl || '#') + '" target="_blank" rel="noopener noreferrer" style="color:#79c0ff">' + esc(data.orgGuidebooks.repo || '') + '</a>'
+              + (orgSlugs.length ? (' · ' + orgSlugs.map((s) => '<code>' + esc(s) + '</code>').join(' ')) : ' · (no templates yet)');
+            gbOrgRefBarEl.style.display = 'flex';
+          } else {
+            gbOrgRefBarEl.style.display = 'none';
+          }
+        }
         const tpls = Array.isArray(data.templates) ? data.templates : [];
         if (tpls.length === 0) {
-          gbTemplatesListEl.innerHTML = '<div style="padding:14px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px;text-align:center">No guidebook templates yet. Author templates in <code>cc-dispatch-guidebooks</code> via a Commissioner (<code>upsert_works_guidebook</code>) or <code>cc-super-guidebook</code>.</div>';
+          const worksSlugs = Array.isArray(data.worksGuidebookSlugs) ? data.worksGuidebookSlugs : [];
+          if (worksSlugs.length > 0) {
+            gbTemplatesListEl.innerHTML = worksSlugs.map((s) => (
+              '<div style="padding:8px 12px;border-radius:8px;background:#0d1117;border:1px solid #30363d;display:flex;justify-content:space-between;align-items:center">'
+                + '<code style="font-size:12px;color:#79c0ff">' + esc(s) + '.md</code>'
+                + (data.worksGuidebooksRepoUrl ? '<a class="btn" href="' + esc(data.worksGuidebooksRepoUrl + '/blob/main/' + encodeURIComponent(s) + '.md') + '" target="_blank" rel="noopener noreferrer" style="padding:2px 8px;font-size:11px">GitHub ↗</a>' : '')
+              + '</div>'
+            )).join('');
+            return;
+          }
+          gbTemplatesListEl.innerHTML = '<div style="padding:14px;border:1px dashed #30363d;border-radius:8px;color:#8b949e;font-size:12px;text-align:center">No Works guidebook templates yet. Author templates in <code>cc-dispatch-guidebooks</code> via a Commissioner (<code>upsert_works_guidebook</code>) or <code>cc-super-guidebook</code>.</div>';
           return;
         }
         gbTemplatesListEl.innerHTML = tpls.map((t) => {
@@ -11262,19 +11544,26 @@ export default {
       if (!auth.ok) return jsonResponse({ ok: false, error: auth.error }, auth.status);
       const forceFresh = url.searchParams.get('fresh') === '1';
       const baseUrl = `${url.protocol}//${url.host}`;
-      const result = await listGuidebookTemplates(env, {
-        query: url.searchParams.get('q') || '',
-        arch: url.searchParams.get('arch') || '',
-        section: url.searchParams.get('section') || '',
-        forceFresh,
-        baseUrl,
-      });
+      const [result, worksList, orgGuidebooks] = await Promise.all([
+        listGuidebookTemplates(env, {
+          query: url.searchParams.get('q') || '',
+          arch: url.searchParams.get('arch') || '',
+          section: url.searchParams.get('section') || '',
+          forceFresh,
+          baseUrl,
+        }),
+        listOrgGuidebookTemplateSlugs(env).catch(() => ({ repoUrl: '', slugs: [] })),
+        listOrgReferenceGuidebooks(env).catch(() => ({ configured: false, repo: '', repoUrl: '', slugs: [] })),
+      ]);
       return jsonResponse({
         ok: true,
-        enabled: result.enabled,
+        enabled: result.enabled || Boolean(worksList?.repoUrl),
         tokenConfigured: Boolean(String(env.GUIDEBOOK_TEMPLATES_TOKEN || '').trim()),
         endpointUrl: `${baseUrl}/api/guidebook-templates`,
-        count: result.count,
+        worksGuidebooksRepoUrl: worksList?.repoUrl || '',
+        worksGuidebookSlugs: Array.isArray(worksList?.slugs) ? worksList.slugs : [],
+        orgGuidebooks,
+        count: Math.max(result.count || 0, Array.isArray(worksList?.slugs) ? worksList.slugs.length : 0),
         etag: result.etag,
         templates: result.templates,
         error: result.error || '',

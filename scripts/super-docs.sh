@@ -255,9 +255,9 @@ apply_sparse_set() {
   local proj
   proj="$(detect_project_for_crew)"
   if [ -n "${proj}" ]; then
-    # In --cone mode, adding projects/<proj>/crews/<slug> automatically includes top-level files
-    # in projects/<proj>/ (northstar.md, manifesto.md, geometry.md) WITHOUT sibling crews!
-    git -C "${WORK_DIR}" sparse-checkout set --cone shared guidebooks "projects/${proj}/crews/${SLUG}" "${CREW_REL}" "${LEGACY_REL}" >/dev/null 2>&1 || true
+    # In --cone mode, adding projects/<proj>/crews/<slug> + projects/<proj>/guidebooks includes
+    # top-level Project docs AND mandated Project guidebooks WITHOUT sibling crews!
+    git -C "${WORK_DIR}" sparse-checkout set --cone shared guidebooks "projects/${proj}/guidebooks" "projects/${proj}/crews/${SLUG}" "${CREW_REL}" "${LEGACY_REL}" >/dev/null 2>&1 || true
   else
     git -C "${WORK_DIR}" sparse-checkout set --cone shared guidebooks "${CREW_REL}" "${LEGACY_REL}" >/dev/null 2>&1 || true
   fi
@@ -771,6 +771,23 @@ for (const f of topFiles) {
 }
 console.log('');
 
+const projGbDir = path.join(projDir, 'guidebooks');
+const projGbFiles = fs.existsSync(projGbDir)
+  ? fs.readdirSync(projGbDir, { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.endsWith('.md') && !e.name.startsWith('.') && !e.name.endsWith('.source.md'))
+      .map((e) => ({ rel: e.name, full: path.join(projGbDir, e.name) }))
+      .sort((a, b) => a.rel.localeCompare(b.rel))
+  : [];
+if (projGbFiles.length > 0) {
+  console.log(`--- [2b] MANDATED PROJECT GUIDEBOOKS: projects/${projSlug}/guidebooks/ (${projGbFiles.length} file(s)) ---`);
+  for (const f of projGbFiles) {
+    console.log(`\n### FILE: projects/${projSlug}/guidebooks/${f.rel}`);
+    const buf = fs.readFileSync(f.full);
+    console.log(buf.includes(0) ? `(binary file skipped: ${buf.length} bytes)` : buf.toString('utf8').trimEnd());
+  }
+  console.log('');
+}
+
 const crewsRoot = path.join(projDir, 'crews');
 const crewSlugs = fs.existsSync(crewsRoot)
   ? fs.readdirSync(crewsRoot, { withFileTypes: true })
@@ -951,6 +968,24 @@ if (projectSlug) {
   }
   console.log('');
   sectionIdx += 1;
+
+  const projGbDir = path.join(projDir, 'guidebooks');
+  const projGbFiles = fs.existsSync(projGbDir)
+    ? fs.readdirSync(projGbDir, { withFileTypes: true })
+        .filter((e) => e.isFile() && e.name.endsWith('.md') && !e.name.startsWith('.') && !e.name.endsWith('.source.md'))
+        .map((e) => ({ rel: e.name, full: path.join(projGbDir, e.name) }))
+        .sort((a, b) => a.rel.localeCompare(b.rel))
+    : [];
+  if (projGbFiles.length > 0) {
+    console.log(`--- [${sectionIdx}] MANDATED PROJECT GUIDEBOOKS: projects/${projectSlug}/guidebooks/ (${projGbFiles.length} file(s)) ---`);
+    for (const f of projGbFiles) {
+      console.log(`\n### FILE: projects/${projectSlug}/guidebooks/${f.rel}`);
+      const buf = fs.readFileSync(f.full);
+      console.log(buf.includes(0) ? `(binary file skipped: ${buf.length} bytes)` : buf.toString('utf8').trimEnd());
+    }
+    console.log('');
+    sectionIdx += 1;
+  }
 }
 
 if (!fs.existsSync(crewDir)) {

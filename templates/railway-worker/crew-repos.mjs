@@ -610,7 +610,7 @@ export function syncCrewRepos(payload = {}, options = {}) {
     });
   }
 
-  // 6. Sync Claude Code autoMode.environment (Trusted repo + tight per-crew Source control) + ROADWORK_CONFIG
+  // 6. Sync Claude Code autoMode.environment (Trusted repo + tight per-crew Source control)
   const autoMode = syncClaudeAutoModeEnvironment(nextRepos, {
     ...options,
     workspaceDir,
@@ -618,13 +618,52 @@ export function syncCrewRepos(payload = {}, options = {}) {
     guidebookTemplatesUrl: payload.guidebookTemplatesUrl !== undefined ? payload.guidebookTemplatesUrl : options.guidebookTemplatesUrl,
   });
 
+  // 7. Curated read-only Project-level mandated guidebooks (/workspace/.project-guidebooks/<slug>.md)
+  const projectGuidebooksSync = Array.isArray(payload.projectGuidebooks)
+    ? syncProjectGuidebooksToWorkspace(workspaceDir, payload.projectGuidebooks)
+    : { synced: false, count: 0, dir: '' };
+
   return {
     ok: true,
     updatedAt,
     revokedCount: revokedNames.size,
     results,
     autoMode,
+    projectGuidebooks: projectGuidebooksSync,
   };
+}
+
+const PROJECT_GUIDEBOOK_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function syncProjectGuidebooksToWorkspace(workspaceDir, projectGuidebooks) {
+  if (!Array.isArray(projectGuidebooks)) return { synced: false, count: 0, dir: '' };
+  const dir = path.join(path.resolve(workspaceDir), '.project-guidebooks');
+  const desired = new Map();
+  for (const item of projectGuidebooks) {
+    if (!item || typeof item !== 'object') continue;
+    const slug = String(item.slug || '').trim().toLowerCase().replace(/\.md$/i, '');
+    const content = String(item.content || '');
+    if (!slug || !PROJECT_GUIDEBOOK_SLUG_RE.test(slug) || !content.trim()) continue;
+    desired.set(`${slug}.md`, content.endsWith('\n') ? content : `${content}\n`);
+  }
+  if (desired.size === 0 && !fs.existsSync(dir)) {
+    return { synced: true, count: 0, dir };
+  }
+  fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+  // Remove stale files no longer in the Project's mandated guidebooks
+  for (const existing of fs.readdirSync(dir)) {
+    if (!desired.has(existing)) {
+      const full = path.join(dir, existing);
+      try { fs.chmodSync(full, 0o600); } catch {}
+      try { fs.unlinkSync(full); } catch {}
+    }
+  }
+  for (const [fileName, body] of desired.entries()) {
+    const full = path.join(dir, fileName);
+    try { fs.chmodSync(full, 0o600); } catch {}
+    writeAtomicFile(full, body, 0o444);
+  }
+  return { synced: true, count: desired.size, dir };
 }
 
 export function readCrewReposStatus(options = {}) {

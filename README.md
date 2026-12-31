@@ -45,4 +45,3 @@ Use this **Master Works Admin** session for all ongoing Works-level administrati
 - **System Overview & Implementation Hub (`cc-dispatch`):** https://github.com/2ndcortex-labs/cc-dispatch
 - **Superintendent (`cc-dispatch-super`):** https://github.com/2ndcortex-labs/cc-dispatch-super#readme
 - **Works Project Commissioner (`cc-dispatch-commissioners`):** https://github.com/2ndcortex-labs/cc-dispatch-commissioners#readme
-- **Organizational Guidebook Templates (`organizational-guidebooks`):** https://github.com/2ndcortex-labs/organizational-guidebooks#readme

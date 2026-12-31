@@ -262,10 +262,11 @@ if [ -z "${AI_GATEWAY_ID_LABEL}" ] && [ -n "${ORG_LABEL}" ]; then
   AI_GATEWAY_ID_LABEL="$(printf 'cc-dispatch-%s' "${ORG_LABEL}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9-]+/-/g; s/-+/-/g; s/^-+|-+$//g')"
 fi
 CF_AIG_TOKEN_VAL="${SCL_CF_AIG_TOKEN:-}"
+ORG_GUIDEBOOKS_REPO_LABEL="${SCL_ORG_GUIDEBOOKS_REPO:-}"
 
-node - "${STAGE_DIR}/wrangler.jsonc" "${SUBDOMAIN}" "${ACCOUNT_ID}" "${CLEAN_DOMAIN}" "${HOSTNAME}" "${ORG_LABEL}" "${D1_NAME}" "${D1_ID}" "${CLEAN_SUPER_DOCS_REPO}" "${GCP_PROJECT_LABEL}" "${SUPER_RUNTIME_REPO_LABEL}" "${ZONE_ID}" "${WORKER_IMAGE_LABEL}" "${RAILWAY_WORKSPACE_LABEL}" "${HIPPOCAMPUS_URL_LABEL}" "${HIPPOCAMPUS_NS_LABEL}" "${GH_ORG_LABEL}" "${NEXUS_PREFIX_LABEL}" "${AI_GATEWAY_ID_LABEL}" << 'NODE_EOF'
+node - "${STAGE_DIR}/wrangler.jsonc" "${SUBDOMAIN}" "${ACCOUNT_ID}" "${CLEAN_DOMAIN}" "${HOSTNAME}" "${ORG_LABEL}" "${D1_NAME}" "${D1_ID}" "${CLEAN_SUPER_DOCS_REPO}" "${GCP_PROJECT_LABEL}" "${SUPER_RUNTIME_REPO_LABEL}" "${ZONE_ID}" "${WORKER_IMAGE_LABEL}" "${RAILWAY_WORKSPACE_LABEL}" "${HIPPOCAMPUS_URL_LABEL}" "${HIPPOCAMPUS_NS_LABEL}" "${GH_ORG_LABEL}" "${NEXUS_PREFIX_LABEL}" "${AI_GATEWAY_ID_LABEL}" "${ORG_GUIDEBOOKS_REPO_LABEL}" << 'NODE_EOF'
 const fs = require('node:fs');
-const [outPath, name, accountId, domain, hostname, orgName, d1Name, d1Id, superDocsRepo, gcpProjectId, superRuntimeRepo, zoneId, workerImage, railwayWorkspaceId, hippocampusUrl, hippocampusNs, githubOrg, nexusRepoPrefix, aiGatewayId] = process.argv.slice(2);
+const [outPath, name, accountId, domain, hostname, orgName, d1Name, d1Id, superDocsRepo, gcpProjectId, superRuntimeRepo, zoneId, workerImage, railwayWorkspaceId, hippocampusUrl, hippocampusNs, githubOrg, nexusRepoPrefix, aiGatewayId, orgGuidebooksRepo] = process.argv.slice(2);
 const cfg = {
   name,
   main: 'worker.mjs',
@@ -305,6 +306,7 @@ const cfg = {
     ...(hippocampusUrl ? { HIPPOCAMPUS_URL: hippocampusUrl } : {}),
     ...(hippocampusNs ? { HIPPOCAMPUS_NAMESPACE: hippocampusNs } : {}),
     ...(aiGatewayId ? { CF_AI_GATEWAY_ID: aiGatewayId } : {}),
+    ...(orgGuidebooksRepo ? { ORG_GUIDEBOOKS_REPO: orgGuidebooksRepo } : {}),
   },
 };
 fs.writeFileSync(outPath, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });

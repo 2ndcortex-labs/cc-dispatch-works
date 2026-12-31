@@ -1,18 +1,18 @@
 ---
 name: cc-super-guidebook
-description: Voice-interactive interview skill to create and incrementally evolve a Works' operative Roadwork Guidebook Templates inside <gh-org>/cc-dispatch-guidebooks/<slug>.md (or legacy cc-dispatch-super-docs/guidebooks/<slug>.md). Produces membrane-pure, Roadwork-compliant templates (hosts, MCPs, coding standards, SOPs, best practices, stack, vendors, judgements) wired to every Roadwork Crew via ROADWORK_CONFIG guidebook-templates.
+description: Voice-interactive interview skill to create and incrementally evolve Works-level Guidebook Templates inside <gh-org>/cc-dispatch-guidebooks/<slug>.md or mandated Project-level guidebooks inside projects/<project>/guidebooks/<slug>.md. Produces membrane-pure architectural and SOP guidebooks (hosts, MCPs, coding standards, SOPs, best practices, stack, vendors, judgements).
 ---
 
-# Skill: Works Guidebook Template Author & Curator (`cc-super-guidebook`)
+# Skill: Guidebook Template Author & Curator (`cc-super-guidebook`)
 
-Create and incrementally evolve **Works-wide Guidebook Templates** inside your Works' operative **`<gh-org>/cc-dispatch-guidebooks/<slug>.md`** repository *(with legacy `cc-dispatch-super-docs/guidebooks/` fallback if used)*.
+Create and incrementally evolve **Works-level Guidebook Templates** inside **`<gh-org>/cc-dispatch-guidebooks/<slug>.md`** or **mandated Project-level guidebooks** inside **`projects/<project>/guidebooks/<slug>.md`**.
 
-> **3-Tier Guidebook Model:**
-> - **`organizational-guidebooks`** *(optional org-wide starter catalog)*: General org starting points for standalone Roadwork projects or borrowing templates.
-> - **`<gh-org>/cc-dispatch-guidebooks`** *(this Works' operative store)*: Wired automatically into every Crew's `ROADWORK_CONFIG["guidebook-templates"]` and curated by Commissioners (`upsert_works_guidebook`) and Supers (`cc-super-guidebook`).
-> - **`nexus-<crew>/roadwork/guidebooks/<slug>.md`** *(per-Project/Crew operational guidebooks)*: Tailored per Project/Atlas by `/roadwork-guidebook` from `cc-dispatch-guidebooks`.
+> **Guidebook Hierarchy:**
+> - **Optional Org Template Reference (`SCL_ORG_GUIDEBOOKS_REPO` at the Works level):** Read-only org-wide starting templates (when configured on a Works) that Commissioners and Operators can draw upon when authoring Works or Project guidebooks.
+> - **`<gh-org>/cc-dispatch-guidebooks`** *(Works-level templates)*: Reusable architectural and SOP templates for this Works, curated by Commissioners (`upsert_works_guidebook`) and Operators/Supers (`cc-super-guidebook`).
+> - **`projects/<project>/guidebooks/<slug>.md`** *(mandated Project-level guidebooks, Commissioner jurisdiction)*: Tailored architectural & SOP mandates for a specific Project — auto-hydrated & enforced by every 1:1 Crew Super and synced read-only to Crews at `/workspace/.project-guidebooks/`.
 
-A **Guidebook Template** is a Works-wide, reusable building block for architecture and execution — capturing how this Works handles **standards, preferred stack, vendors, human judgements, hosts, MCPs, coding standards per language, SOPs, and best practices**. Every Roadwork Crew clones `<gh-org>/cc-dispatch-guidebooks` read-only via `ROADWORK_CONFIG["guidebook-templates"]`, pulls relevant templates natively via `/roadwork-guidebook`, and adapts them to its own Project/Atlas.
+A **Guidebook** is a reusable building block for architecture and execution — capturing **standards, preferred stack, vendors, human judgements, hosts, MCPs, coding standards per language, SOPs, and best practices**. Because mandated Project guidebooks are synced read-only to Crews, they must stay 100% membrane-pure (zero secrets, zero Super/Commissioner/Dispatch references).
 
 Because knowledge compounds over time, this skill is designed for **both**:
 1. **Creating brand-new Guidebook Templates** from scratch or from pasted notes/SOPs (`<new-slug>`), and

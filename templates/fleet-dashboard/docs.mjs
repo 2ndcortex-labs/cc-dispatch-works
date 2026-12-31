@@ -182,6 +182,7 @@ export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs 
   const bySlugMap = {};
   const slugProject = {};
   const projectTopDocs = {};
+  const projectGuidebooks = {};
   const projectCrews = {};
   const guidebookEntries = [];
   let sharedPlaybook = null;
@@ -230,6 +231,26 @@ export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs 
         fileName,
         virtualRel,
         fullPath: `projects/${project}/${fileName}`,
+      });
+      continue;
+    }
+
+    // 1b. Project-level mandated guidebooks (Commissioner jurisdiction): projects/<project>/guidebooks/<slug>.md
+    const projGbMatch = item.path.match(/^projects\/([a-z0-9][a-z0-9-]{0,62})\/guidebooks\/([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/);
+    if (projGbMatch) {
+      const project = projGbMatch[1].toLowerCase();
+      const slug = projGbMatch[2];
+      const relPath = `guidebooks/${slug}.md`;
+      const fullPath = `projects/${project}/${relPath}`;
+      if (!projectGuidebooks[project]) projectGuidebooks[project] = new Map();
+      projectGuidebooks[project].set(slug, {
+        slug,
+        relPath,
+        path: fullPath,
+        label: slug,
+        sha: String(item.sha || ''),
+        htmlUrl: `https://github.com/${activeRepo}/blob/main/${encodePathSegments(fullPath)}`,
+        editUrl: `https://github.com/${activeRepo}/edit/main/${encodePathSegments(fullPath)}`,
       });
       continue;
     }
@@ -306,7 +327,7 @@ export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs 
   }
 
   const projects = {};
-  for (const project of new Set([...Object.keys(projectTopDocs), ...Object.keys(projectCrews)])) {
+  for (const project of new Set([...Object.keys(projectTopDocs), ...Object.keys(projectGuidebooks), ...Object.keys(projectCrews)])) {
     projects[project] = {
       crews: Array.from(projectCrews[project] || []).sort(),
       docs: Array.from((projectTopDocs[project] || new Map()).values())
@@ -318,6 +339,8 @@ export async function listFleetWorkerDocs(env = {}, { forceFresh = false, nowMs 
           htmlUrl: `https://github.com/${activeRepo}/blob/main/${encodePathSegments(d.fullPath)}`,
           editUrl: `https://github.com/${activeRepo}/edit/main/${encodePathSegments(d.fullPath)}`,
         })),
+      guidebooks: Array.from((projectGuidebooks[project] || new Map()).values())
+        .sort((a, b) => a.slug.localeCompare(b.slug)),
     };
   }
 
@@ -444,7 +467,7 @@ export async function getWorkerDocContent(env = {}, slug = '', rawRelPath = '', 
 export async function getProjectDocContent(env = {}, projectSlug = '', fileName = 'geometry.md', { forceFresh = false, nowMs = Date.now() } = {}) {
   const cleanProj = String(projectSlug || '').trim().toLowerCase();
   const cleanFile = String(fileName || '').trim().replace(/^\/+/, '');
-  if (!VALID_SLUG_RE.test(cleanProj) || !/^[A-Za-z0-9._-]+\.md$/i.test(cleanFile)) return null;
+  if (!VALID_SLUG_RE.test(cleanProj) || !/^(?:guidebooks\/)?[A-Za-z0-9._-]+\.md$/i.test(cleanFile)) return null;
   const candidates = resolveDocsRepoCandidates(env);
   if (!candidates.length) return null;
   const repo = candidates[0];
@@ -1333,7 +1356,6 @@ export async function ensureProjectGitHubRepo(
 
 const INTERNAL_WORKS_REPO_NAMES = new Set([
   'cc-dispatch-super-docs',
-  'organizational-guidebooks',
   'cc-dispatch-guidebooks',
   'roadwork-guidebook-templates',
   'super-docs',
@@ -1348,8 +1370,6 @@ export function isGuidebooksTemplateRepoName(repoName = '') {
   const n = String(repoName || '').trim().toLowerCase();
   if (!n) return false;
   return (
-    n === 'organizational-guidebooks' ||
-    n.startsWith('organizational-guidebooks-') ||
     n === 'cc-dispatch-guidebooks' ||
     n.startsWith('cc-dispatch-guidebooks-') ||
     n === 'roadwork-guidebook-templates' ||
@@ -1413,7 +1433,7 @@ export async function listGitHubOrgRepos(
       if (includeInternal) return true;
       const n = String(r.name).toLowerCase();
       if (n.startsWith('nexus-')) return false;
-      if (n.startsWith('cc-dispatch-super-docs-') || n.startsWith('organizational-guidebooks-') || n.startsWith('cc-dispatch-guidebooks-') || n.startsWith('super-docs-')) return false;
+      if (n.startsWith('cc-dispatch-super-docs-') || n.startsWith('cc-dispatch-guidebooks-') || n.startsWith('super-docs-')) return false;
       if (INTERNAL_WORKS_REPO_NAMES.has(n)) return false;
       return true;
     })
@@ -1431,11 +1451,9 @@ export async function listGitHubOrgRepos(
 }
 
 /**
- * Dynamically check the Works' GitHub org/owner for its operative guidebook template store:
+ * Dynamically check the Works' GitHub org/owner for its Works-level guidebook template store:
  * prefers `cc-dispatch-guidebooks` (and `cc-dispatch-guidebooks-<works>` when multi-Works),
  * falling back to legacy `roadwork-guidebook-templates` patterns for backward compatibility.
- * Note: `organizational-guidebooks` is intentionally NOT auto-discovered here — it is the
- * broader org's standalone Roadwork reference catalog, separate from a Works' operative store.
  * Returns its canonical `https://github.com/<owner>/<repo>` URL if present, else `''`.
  */
 export async function discoverWorksGuidebookTemplatesRepo(env, { apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}) {
@@ -1748,6 +1766,305 @@ export async function writeWorksGuidebookTemplate(
     commitSha,
     shortSha: commitSha ? commitSha.slice(0, 7) : '',
     htmlUrl: String(putJson?.content?.html_url || `https://github.com/${owner}/${repo}/blob/main/${path}`),
+  };
+}
+
+/**
+ * Resolve optional Works-level Org Guidebook Templates reference repo (`env.ORG_GUIDEBOOKS_REPO`).
+ * Strictly read-only reference for Commissioners/Operators at the Works level; unset by default.
+ */
+export function resolveOrgGuidebooksRepo(env = {}) {
+  const raw = String(env.ORG_GUIDEBOOKS_REPO || '').trim();
+  if (!raw) return '';
+  const parsed = parseGitHubRepoInput(raw, resolveGitHubOwner(env));
+  return parsed ? parsed.fullName : '';
+}
+
+/**
+ * List read-only org-level guidebook template slugs from the Works-configured `ORG_GUIDEBOOKS_REPO`.
+ * Returns `{ configured, repo, repoUrl, slugs }`.
+ */
+export async function listOrgReferenceGuidebooks(env = {}, { apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}) {
+  const fullName = resolveOrgGuidebooksRepo(env);
+  if (!fullName) {
+    return { configured: false, repo: '', repoUrl: '', slugs: [] };
+  }
+  const [owner, repo] = fullName.split('/');
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  const token = cleanToken(env.GITHUB_ADMIN_TOKEN || env.SUPER_DOCS_RO_TOKEN || env.SUPER_DOCS_RW_TOKEN || '');
+  const headers = token
+    ? githubHeaders(token)
+    : { Accept: 'application/vnd.github+json', 'User-Agent': 'cc-dispatch-works' };
+  const slugs = [];
+  try {
+    const res = await fetchImpl(`${base}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents`, {
+      method: 'GET',
+      headers,
+    });
+    if (res.ok) {
+      const items = await res.json().catch(() => []);
+      if (Array.isArray(items)) {
+        for (const item of items) {
+          if (!item || item.type !== 'file') continue;
+          const name = String(item.name || '');
+          if (/\.source\.md$/i.test(name)) continue;
+          const sm = name.match(/^([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/);
+          if (sm) slugs.push(sm[1]);
+        }
+      }
+    }
+  } catch {}
+  return {
+    configured: true,
+    repo: fullName,
+    repoUrl: `https://github.com/${fullName}`,
+    slugs: Array.from(new Set(slugs)).sort(),
+  };
+}
+
+/**
+ * Strictly READ-ONLY fetch of a single org-level guidebook template from `ORG_GUIDEBOOKS_REPO`.
+ */
+export async function readOrgReferenceGuidebook(env = {}, rawSlug = '', { apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}) {
+  const fullName = resolveOrgGuidebooksRepo(env);
+  if (!fullName) {
+    return { ok: false, status: 404, error: 'ORG_GUIDEBOOKS_REPO is not configured on this Works.' };
+  }
+  const slug = String(rawSlug || '').trim().toLowerCase().replace(/\.md$/i, '');
+  if (!slug || slug.length > 80 || !GUIDEBOOK_SLUG_RE.test(slug)) {
+    return { ok: false, status: 400, error: 'Invalid guidebook slug (expected lowercase kebab-case).' };
+  }
+  const [owner, repo] = fullName.split('/');
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  const token = cleanToken(env.GITHUB_ADMIN_TOKEN || env.SUPER_DOCS_RO_TOKEN || env.SUPER_DOCS_RW_TOKEN || '');
+  const rawHeaders = token
+    ? githubHeaders(token, 'application/vnd.github.raw+json')
+    : { Accept: 'application/vnd.github.raw+json', 'User-Agent': 'cc-dispatch-works' };
+  const path = `${slug}.md`;
+  try {
+    const res = await fetchImpl(`${base}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodePathSegments(path)}`, {
+      method: 'GET',
+      headers: rawHeaders,
+    });
+    if (res.ok) {
+      const content = await res.text();
+      return {
+        ok: true,
+        slug,
+        source: 'org',
+        repo: fullName,
+        path,
+        htmlUrl: `https://github.com/${fullName}/blob/main/${path}`,
+        content,
+      };
+    }
+  } catch {}
+  return { ok: false, status: 404, error: `Org guidebook template "${slug}" not found in ${fullName}.` };
+}
+
+/**
+ * List mandated Project-level guidebooks (`projects/<project>/guidebooks/<slug>.md` in `SUPER_DOCS_REPO`).
+ */
+export async function listProjectGuidebooks(
+  env = {},
+  projectSlug = '',
+  { includeContent = false, forceFresh = false, apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}
+) {
+  const cleanProj = String(projectSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanProj)) {
+    return { ok: false, projectSlug: cleanProj, repo: '', guidebooks: [] };
+  }
+  const candidates = resolveDocsRepoCandidates(env);
+  if (!candidates.length) {
+    return { ok: false, projectSlug: cleanProj, repo: '', guidebooks: [] };
+  }
+  const repo = candidates[0];
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  const token = resolveDocsToken(env);
+  const headers = token
+    ? githubHeaders(token)
+    : { Accept: 'application/vnd.github+json', 'User-Agent': 'cc-dispatch-works' };
+  const dirPath = `projects/${cleanProj}/guidebooks`;
+  let items = [];
+  try {
+    const res = await fetchImpl(`${base}/repos/${repo}/contents/${encodePathSegments(dirPath)}?ref=main`, {
+      method: 'GET',
+      headers,
+    });
+    if (res.ok) {
+      const raw = await res.json().catch(() => []);
+      if (Array.isArray(raw)) items = raw;
+    }
+  } catch {}
+
+  const entries = [];
+  for (const item of items) {
+    if (!item || item.type !== 'file') continue;
+    const name = String(item.name || '');
+    if (/\.source\.md$/i.test(name)) continue;
+    const sm = name.match(/^([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/);
+    if (!sm) continue;
+    const slug = sm[1];
+    const relPath = `guidebooks/${slug}.md`;
+    const fullPath = `projects/${cleanProj}/${relPath}`;
+    let content = '';
+    if (includeContent) {
+      const readRes = await readProjectGuidebook(env, cleanProj, slug, { apiBase: base, fetchImpl }).catch(() => null);
+      if (readRes?.ok) content = readRes.content || '';
+    }
+    entries.push({
+      slug,
+      relPath,
+      path: fullPath,
+      sha: String(item.sha || ''),
+      htmlUrl: `https://github.com/${repo}/blob/main/${encodePathSegments(fullPath)}`,
+      editUrl: `https://github.com/${repo}/edit/main/${encodePathSegments(fullPath)}`,
+      ...(includeContent ? { content } : {}),
+    });
+  }
+  entries.sort((a, b) => a.slug.localeCompare(b.slug));
+  return { ok: true, projectSlug: cleanProj, repo, guidebooks: entries };
+}
+
+/**
+ * Read a single mandated Project-level guidebook (`projects/<project>/guidebooks/<slug>.md`).
+ */
+export async function readProjectGuidebook(env = {}, projectSlug = '', rawSlug = '', { apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}) {
+  const cleanProj = String(projectSlug || '').trim().toLowerCase();
+  const slug = String(rawSlug || '').trim().toLowerCase().replace(/\.md$/i, '');
+  if (!VALID_SLUG_RE.test(cleanProj)) {
+    return { ok: false, status: 400, error: 'Invalid project slug.' };
+  }
+  if (!slug || slug.length > 80 || !GUIDEBOOK_SLUG_RE.test(slug)) {
+    return { ok: false, status: 400, error: 'Invalid guidebook slug (expected lowercase kebab-case).' };
+  }
+  const candidates = resolveDocsRepoCandidates(env);
+  if (!candidates.length) {
+    return { ok: false, status: 503, error: 'SUPER_DOCS_REPO is not configured.' };
+  }
+  const repo = candidates[0];
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  const token = resolveDocsToken(env);
+  const fullPath = `projects/${cleanProj}/guidebooks/${slug}.md`;
+  try {
+    const res = await fetchImpl(`${base}/repos/${repo}/contents/${encodePathSegments(fullPath)}?ref=main`, {
+      method: 'GET',
+      headers: githubHeaders(token, 'application/vnd.github.raw+json'),
+    });
+    if (res.ok) {
+      const content = await res.text();
+      return {
+        ok: true,
+        projectSlug: cleanProj,
+        slug,
+        repo,
+        path: fullPath,
+        htmlUrl: `https://github.com/${repo}/blob/main/${encodePathSegments(fullPath)}`,
+        content,
+      };
+    }
+  } catch {}
+  return { ok: false, status: 404, error: `Project guidebook "${slug}" not found on project "${cleanProj}".` };
+}
+
+const PROJECT_GUIDEBOOK_MEMBRANE_RE = /\b(northstar\.md|manifesto\.md|geometry\.md|super-docs|PLAYBOOK_local\.md|shared\/PLAYBOOK\.md|COMMISSIONER_NOTES\.md|cc-dispatch|Superintendent|Commissioner)\b/i;
+
+/**
+ * Create or update a mandated Project-level guidebook (`projects/<project>/guidebooks/<slug>.md`)
+ * under Commissioner/Operator jurisdiction. Enforces secret-redaction and membrane-purity so it is
+ * safe to sync read-only to Crews.
+ */
+export async function writeProjectGuidebook(
+  env = {},
+  projectSlug = '',
+  rawSlug = '',
+  rawContent = '',
+  { message = '', apiBase = GITHUB_API_BASE, fetchImpl = fetch } = {}
+) {
+  const cleanProj = String(projectSlug || '').trim().toLowerCase();
+  if (!VALID_SLUG_RE.test(cleanProj)) {
+    const err = new Error('Invalid project slug.');
+    err.status = 400;
+    throw err;
+  }
+  const slug = String(rawSlug || '').trim().toLowerCase().replace(/\.md$/i, '');
+  if (!slug || slug.length > 80 || !GUIDEBOOK_SLUG_RE.test(slug)) {
+    const err = new Error('Invalid guidebook slug (expected lowercase kebab-case, e.g. "api-standards").');
+    err.status = 400;
+    throw err;
+  }
+  const content = String(rawContent || '');
+  if (!content.trim()) {
+    const err = new Error('Guidebook content must be non-empty Markdown.');
+    err.status = 400;
+    throw err;
+  }
+  const secretLeakRe = /\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:ant-|or-v1-)?[A-Za-z0-9_-]{20,}|cfast_[A-Za-z0-9_-]{20,})\b/;
+  if (secretLeakRe.test(content)) {
+    const err = new Error('Refusing to commit Project guidebook: detected raw secret/token value. Use key names only.');
+    err.status = 400;
+    throw err;
+  }
+  const memHit = content.match(PROJECT_GUIDEBOOK_MEMBRANE_RE);
+  if (memHit) {
+    const err = new Error(`Refusing to commit Project guidebook: contains Super/Dispatch-side term "${memHit[1]}". Project guidebooks cross the membrane to Crews and must remain 100% membrane-pure.`);
+    err.status = 400;
+    throw err;
+  }
+  const candidates = resolveDocsRepoCandidates(env);
+  if (!candidates.length) {
+    const err = new Error('SUPER_DOCS_REPO is not configured on this Works.');
+    err.status = 503;
+    throw err;
+  }
+  const repo = candidates[0];
+  const token = cleanToken(env.SUPER_DOCS_RW_TOKEN || env.GITHUB_ADMIN_TOKEN || '');
+  if (!token) {
+    const err = new Error('GitHub write token (SUPER_DOCS_RW_TOKEN / GITHUB_ADMIN_TOKEN) is not configured.');
+    err.status = 503;
+    throw err;
+  }
+  const base = String(apiBase || GITHUB_API_BASE).replace(/\/+$/, '');
+  const fullPath = `projects/${cleanProj}/guidebooks/${slug}.md`;
+  const fileUrl = `${base}/repos/${repo}/contents/${encodePathSegments(fullPath)}`;
+  let existingSha = '';
+  try {
+    const getRes = await fetchImpl(fileUrl, { method: 'GET', headers: githubHeaders(token) });
+    if (getRes.ok) {
+      const existing = await getRes.json().catch(() => ({}));
+      if (existing && typeof existing.sha === 'string') existingSha = existing.sha;
+    }
+  } catch {}
+  const commitMsg = String(message || '').trim() || `project-guidebooks(${cleanProj}/${slug}): ${existingSha ? 'update' : 'create'} mandated project guidebook`;
+  const putBody = {
+    message: commitMsg,
+    content: encodeUtf8ToBase64(content.endsWith('\n') ? content : `${content}\n`),
+    ...(existingSha ? { sha: existingSha } : {}),
+  };
+  const putRes = await fetchImpl(fileUrl, {
+    method: 'PUT',
+    headers: { ...githubHeaders(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify(putBody),
+  });
+  if (!putRes.ok) {
+    const errBody = await putRes.json().catch(() => ({}));
+    const err = new Error(`Failed to write ${repo}/${fullPath} (HTTP ${putRes.status}): ${errBody.message || 'check token permissions'}`);
+    err.status = putRes.status;
+    throw err;
+  }
+  const putJson = await putRes.json().catch(() => ({}));
+  const commitSha = String(putJson?.commit?.sha || '');
+  treeCache = { key: '', fetchedAtMs: 0, data: null };
+  return {
+    ok: true,
+    projectSlug: cleanProj,
+    slug,
+    repo,
+    path: fullPath,
+    created: !existingSha,
+    commitSha,
+    shortSha: commitSha ? commitSha.slice(0, 7) : '',
+    htmlUrl: String(putJson?.content?.html_url || `https://github.com/${repo}/blob/main/${encodePathSegments(fullPath)}`),
   };
 }
 
