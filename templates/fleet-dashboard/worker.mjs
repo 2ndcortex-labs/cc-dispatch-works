@@ -2552,7 +2552,7 @@ export async function handleProvisionWorker(request, env) {
     if (!VALID_SLUG_RE.test(projectSlug)) {
       return jsonResponse({
         ok: false,
-        error: 'A Road Project (project_slug) is required to provision a Crew. Create a Project Brief or New Super first.',
+        error: 'A Road Project (project_slug) is required to provision a Crew. Create one via + Project or 🏛️ + Commissioner first.',
       }, 400);
     }
     let existingProj = await getRoadProject(env.DB, projectSlug).catch(() => null);
@@ -2573,7 +2573,7 @@ export async function handleProvisionWorker(request, env) {
     if (!existingProj) {
       return jsonResponse({
         ok: false,
-        error: `Road Project "${projectSlug}" was not found. Select an existing Road Project or create it via + Project Brief / + New Super first.`,
+        error: `Road Project "${projectSlug}" was not found. Select an existing Road Project or create it via + Project or 🏛️ + Commissioner first.`,
       }, 400);
     }
   }
@@ -3819,7 +3819,7 @@ function renderSuggestionBoxHtml(env) {
       const crewOpts = crewOptions.map((c) => '<option value="' + esc(c.slug) + '">' + esc(c.label) + '</option>').join('');
       const opts = '<option value="">Select project / crew...</option>' +
         crewOpts +
-        '<option value="__new_project__">📋 ＋ New Project Brief…</option>';
+        '<option value="__new_project__">🏛️ ＋ New Project (Commissioner)…</option>';
       return '<select class="crew-select" data-idea-crew="' + esc(ideaId) + '">' + opts + '</select>';
     }
 
@@ -11860,7 +11860,7 @@ export default {
           } else {
             return jsonResponse({
               ok: false,
-              error: `Road Project "${projectSlug}" not found. Create a Project Brief first.`,
+              error: `Road Project "${projectSlug}" not found. Create one via + Project or 🏛️ + Commissioner first.`,
             }, 404);
           }
         }
