@@ -43,5 +43,6 @@ Use this **Master Works Admin** session for all ongoing Works-level administrati
 ## Related Guides
 
 - **System Overview & Implementation Hub (`cc-dispatch`):** https://github.com/2ndcortex-labs/cc-dispatch
+- **Standing Works Upgrade List (`WORKS_UPGRADES.md`):** https://github.com/2ndcortex-labs/cc-dispatch/blob/main/WORKS_UPGRADES.md
 - **Superintendent (`cc-dispatch-super`):** https://github.com/2ndcortex-labs/cc-dispatch-super#readme
 - **Works Project Commissioner (`cc-dispatch-commissioners`):** https://github.com/2ndcortex-labs/cc-dispatch-commissioners#readme

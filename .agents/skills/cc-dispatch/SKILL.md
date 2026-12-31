@@ -29,16 +29,17 @@ This skill is strictly for **Works backend administration**.
    - If **multiple Works profiles** exist and `SCL_ORG` is not already set (or named in the user's message), ask the user **which Works** they are administering alongside the 3 workflows below (and `export SCL_ORG="<works>"` once chosen).
    - If **1 Works profile** exists and matches an already-initialized workspace, `scripts/load-env.sh` auto-selects it automatically.
 
-3. When invoked without an explicit workflow choice, **immediately present the 3 Works Admin workflows**:
+3. When invoked without an explicit workflow choice, **immediately present the Works Admin workflows**:
 
 > **How would you like to proceed in Works Admin?**
 > 1. **Stand Up or Rotate a Works (`new-works` / `cc-dispatch-works-setup`)** — Create a brand-new isolated Works (GCP project, Secret Manager vault, Cloudflare domain, GitHub `super-docs`, and Dispatch board) or rotate credentials / redeploy Dispatch.
 > 2. **Provision a New Crew or Project (`bootstrap <crew-slug>` / `project-factory`)** — Provision a Cloudflare Tunnel (`cc-<crew-slug>`), DNS CNAME, and standalone Railway Crew (`Roadwork` or `Utility`) with its own persistent `/workspace` volume, or batch-provision all planes from a Project's `geometry.md`.
 > 3. **Works Crew Discovery & Billing (`list`)** — Query CC Dispatch Works (`./scripts/roster-discover.sh`) to list active Crews, live health, queued orders, and manage Crew billing (`./scripts/crew-billing.sh`).
+> 4. **Check & Apply Platform Upgrades (`upgrades`)** — Fetch the standing upgrade list (`2ndcortex-labs/cc-dispatch/WORKS_UPGRADES.md`), compare against this Works' local commit & live deployment, and walk through any pending token, Dashboard, Railway Crew, or Gemini Skill updates.
 >
 > *(To lead a Project and its Crews as a Superintendent, open a separate chat session in **CC Dispatch Works** and follow https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md.)*
 >
-> *Reply with **1**, **2**, or **3** (plus `<crew-slug>` or `<project-slug>` if choosing **2**).*
+> *Reply with **1**, **2**, **3**, or **4** (plus `<crew-slug>` or `<project-slug>` if choosing **2**).*
 
 *(If the user already provided their choice in the same message that triggered this skill, skip the prompt and proceed directly to the matching option below.)*
 
@@ -86,3 +87,18 @@ Ensure the Railway CLI path and secrets (`SCL_*` from Google Secret Manager or s
        fi
 
 2. Present the table of discovered Crews, health, billing mode, and queued orders. Remind the user that any live Project/Crew driving happens in a separate **Superintendent** session (`https://github.com/2ndcortex-labs/cc-dispatch-super/blob/main/README.md`).
+
+---
+
+## Option 4: Check & Apply Platform Upgrades (`upgrades`)
+
+1. Fetch the canonical standing change list from `cc-dispatch`:
+   - `https://raw.githubusercontent.com/2ndcortex-labs/cc-dispatch/main/WORKS_UPGRADES.md`
+2. Check how far behind this local `cc-dispatch-works` checkout is:
+   ```bash
+   git fetch origin main --quiet
+   git rev-parse --short HEAD
+   git log --oneline HEAD..origin/main
+   ```
+3. Compare this Works against every entry in `WORKS_UPGRADES.md` (including entries whose commits are already pulled locally if `deploy-dispatch.sh`, token updates, or Railway Crew redeploys haven't been run yet).
+4. Present a concise **Pending vs. Applied** summary to the Operator, confirm before running mutating steps, and follow the exact **Apply Instructions** and **Verify** steps in `WORKS_UPGRADES.md`.

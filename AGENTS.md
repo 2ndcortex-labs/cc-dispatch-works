@@ -24,6 +24,7 @@ This repository (`cc-dispatch-works`) is the **Works Backend / Admin** control p
 ## Fast Works Admin Entry Points
 
 - **Interactive Works Admin Router:** Read and follow `.agents/skills/cc-dispatch/SKILL.md`.
+- **Standing Works Upgrade List:** Fetch `https://raw.githubusercontent.com/2ndcortex-labs/cc-dispatch/main/WORKS_UPGRADES.md` (rendered: https://github.com/2ndcortex-labs/cc-dispatch/blob/main/WORKS_UPGRADES.md) whenever checking if this Works needs platform updates, comparing against `git rev-parse --short HEAD` and `origin/main` before applying upgrades.
 - **Works Onboarding / Secret Rotation:** `.agents/skills/cc-dispatch-works-setup/SKILL.md` (and `.agents/skills/cc-dispatch-gcp-setup/SKILL.md`).
 - **Provision a New Crew:** `.agents/skills/cc-dispatch-bootstrap/SKILL.md` (or batch-provision all planes from `geometry.md` with `./scripts/project-factory.sh provision <project>`).
 - **Local Verification:** `./scripts/validate.sh`.
