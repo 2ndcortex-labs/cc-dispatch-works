@@ -8017,4 +8017,175 @@ try {
 NODE_EOF
 echo "Shared CF Access Bypass isolation, fail-closed GSM single-key update, & Service Token format tests passed!"
 
+echo "54. Testing 26-hour idle Claude Sub auto-logout watchdog..."
+node --input-type=module << 'NODE_EOF'
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  checkAndPerformIdleClaudeLogout,
+  resolveIdleLogoutHours,
+} from './templates/railway-worker/gateway.mjs';
+import { readTelemetry } from './templates/railway-worker/orchestration-control.mjs';
+
+// Dockerfile sets default CLAUDE_IDLE_LOGOUT_HOURS=26
+const dockerfile = fs.readFileSync('./templates/railway-worker/Dockerfile', 'utf8');
+assert.ok(dockerfile.includes('ENV CLAUDE_IDLE_LOGOUT_HOURS=26'), 'Dockerfile must default CLAUDE_IDLE_LOGOUT_HOURS=26');
+assert.equal(resolveIdleLogoutHours(undefined), 26);
+assert.equal(resolveIdleLogoutHours(''), 26);
+assert.equal(resolveIdleLogoutHours('0'), 0);
+assert.equal(resolveIdleLogoutHours('-5'), 0);
+assert.equal(resolveIdleLogoutHours('12'), 12);
+
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-idle-logout-'));
+try {
+  const xdgDir = path.join(tmpRoot, '.config');
+  const cfgDir = path.join(xdgDir, 'claude');
+  fs.mkdirSync(cfgDir, { recursive: true });
+  const credsPath = path.join(cfgDir, '.credentials.json');
+  const pausedCredsPath = path.join(cfgDir, '.credentials.json.paused');
+  const stateFile = path.join(tmpRoot, 'claude-state.json');
+  const lockFile = path.join(cfgDir, 'orchestration-lock.json');
+  const telemetryFile = path.join(cfgDir, 'telemetry.json');
+
+  const baseNowMs = Date.parse('2026-12-30T12:00:00.000Z');
+  const H = 3600_000;
+  const setOldCreds = (ageHours) => {
+    fs.writeFileSync(credsPath, JSON.stringify({ claudeAiOauth: { accessToken: 'tok_test' } }));
+    const oldDate = new Date(baseNowMs - ageHours * H);
+    fs.utimesSync(credsPath, oldDate, oldDate);
+  };
+
+  // Case 1: CLAUDE_IDLE_LOGOUT_HOURS=0 disables watchdog completely
+  setOldCreds(40);
+  fs.writeFileSync(stateFile, JSON.stringify({ state: 'idle', claudeActivity: 'idle', updatedAt: new Date(baseNowMs - 40 * H).toISOString() }));
+  const disabledRes = checkAndPerformIdleClaudeLogout({
+    nowMs: baseNowMs,
+    idleHours: 0,
+    env: { XDG_CONFIG_HOME: xdgDir, CLAUDE_CONFIG_DIR: cfgDir },
+    configDir: cfgDir,
+    stateFile,
+    lockFile,
+    telemetryFile,
+    terminalActivityAtMs: 0,
+  });
+  assert.equal(disabledRes.loggedOut, false);
+  assert.equal(disabledRes.reason, 'disabled');
+  assert.equal(fs.existsSync(credsPath), true, 'disabled watchdog must preserve credentials');
+
+  // Case 2: Active turn (claudeActivity === 'working') must NEVER be interrupted even >26h
+  setOldCreds(30);
+  fs.writeFileSync(stateFile, JSON.stringify({ state: 'working', claudeActivity: 'working', updatedAt: new Date(baseNowMs - 30 * H).toISOString() }));
+  const workingRes = checkAndPerformIdleClaudeLogout({
+    nowMs: baseNowMs,
+    idleHours: 26,
+    env: { XDG_CONFIG_HOME: xdgDir, CLAUDE_CONFIG_DIR: cfgDir },
+    configDir: cfgDir,
+    stateFile,
+    lockFile,
+    telemetryFile,
+    terminalActivityAtMs: 0,
+  });
+  assert.equal(workingRes.loggedOut, false);
+  assert.equal(workingRes.reason, 'claude_working');
+  assert.equal(fs.existsSync(credsPath), true, 'working session must never be logged out');
+
+  // Case 3: Metered API / AI Gateway broker Crew is untouched
+  setOldCreds(40);
+  fs.writeFileSync(stateFile, JSON.stringify({ state: 'idle', claudeActivity: 'idle', updatedAt: new Date(baseNowMs - 40 * H).toISOString() }));
+  const brokerRes = checkAndPerformIdleClaudeLogout({
+    nowMs: baseNowMs,
+    idleHours: 26,
+    env: {
+      XDG_CONFIG_HOME: xdgDir,
+      CLAUDE_CONFIG_DIR: cfgDir,
+      CC_BILLING_MODE: 'broker',
+      ANTHROPIC_BASE_URL: 'https://cc-dispatch-works.example.com/api/llm/crew-1',
+      ANTHROPIC_AUTH_TOKEN: 'broker-tok',
+    },
+    configDir: cfgDir,
+    stateFile,
+    lockFile,
+    telemetryFile,
+    terminalActivityAtMs: 0,
+  });
+  assert.equal(brokerRes.loggedOut, false);
+  assert.equal(brokerRes.reason, 'not_interactive');
+  assert.equal(fs.existsSync(credsPath), true, 'broker crew must never be touched by idle sub logout');
+
+  // Case 4: Idle < 26h (25h since last turn/reply) stays signed in
+  setOldCreds(30);
+  fs.writeFileSync(stateFile, JSON.stringify({ state: 'idle', claudeActivity: 'idle', updatedAt: new Date(baseNowMs - 30 * H).toISOString() }));
+  fs.writeFileSync(telemetryFile, JSON.stringify({
+    orchestrator: { lastSentAt: new Date(baseNowMs - 25 * H).toISOString() },
+    claude: { lastReplyAt: new Date(baseNowMs - 25.5 * H).toISOString() },
+  }));
+  const underRes = checkAndPerformIdleClaudeLogout({
+    nowMs: baseNowMs,
+    idleHours: 26,
+    env: { XDG_CONFIG_HOME: xdgDir, CLAUDE_CONFIG_DIR: cfgDir },
+    configDir: cfgDir,
+    stateFile,
+    lockFile,
+    telemetryFile,
+    terminalActivityAtMs: 0,
+  });
+  assert.equal(underRes.loggedOut, false);
+  assert.equal(underRes.reason, 'active_within_window');
+  assert.equal(fs.existsSync(credsPath), true, 'session idle 25h (<26h) must remain signed in');
+
+  // Case 4b: Recent /terminal activity resets the idle window even if Claude turns are old
+  const termActiveRes = checkAndPerformIdleClaudeLogout({
+    nowMs: baseNowMs,
+    idleHours: 26,
+    env: { XDG_CONFIG_HOME: xdgDir, CLAUDE_CONFIG_DIR: cfgDir },
+    configDir: cfgDir,
+    stateFile,
+    lockFile,
+    telemetryFile,
+    terminalActivityAtMs: baseNowMs - 2 * H,
+  });
+  assert.equal(termActiveRes.loggedOut, false);
+  assert.equal(termActiveRes.reason, 'active_within_window');
+
+  // Case 5: Interactive Claude Sub idle >= 26h (26.5h) gracefully exits tmux Claude, runs claude auth logout, removes credentials, and records telemetry
+  setOldCreds(28);
+  fs.writeFileSync(pausedCredsPath, '{"stale":true}');
+  fs.writeFileSync(stateFile, JSON.stringify({ state: 'idle', claudeActivity: 'idle', updatedAt: new Date(baseNowMs - 27 * H).toISOString() }));
+  fs.writeFileSync(telemetryFile, JSON.stringify({
+    orchestrator: { lastSentAt: new Date(baseNowMs - 26.5 * H).toISOString() },
+    claude: { lastReplyAt: new Date(baseNowMs - 26.5 * H).toISOString(), lastTurnStartedAt: new Date(baseNowMs - 26.6 * H).toISOString() },
+  }));
+  const sentExits = [];
+  const logoutCalls = [];
+  const overRes = checkAndPerformIdleClaudeLogout({
+    nowMs: baseNowMs,
+    idleHours: 26,
+    env: { XDG_CONFIG_HOME: xdgDir, CLAUDE_CONFIG_DIR: cfgDir },
+    configDir: cfgDir,
+    stateFile,
+    lockFile,
+    telemetryFile,
+    terminalActivityAtMs: baseNowMs - 27 * H,
+    inspectPane: () => ({ ok: true, session: 'claude-work', paneId: '%0', paneStatus: 'claude_running' }),
+    sendExit: (targetPane) => { sentExits.push(targetPane); return true; },
+    runLogout: (dir) => { logoutCalls.push(dir); return { status: 0 }; },
+  });
+  assert.equal(overRes.loggedOut, true);
+  assert.equal(overRes.reason, 'idle_timeout');
+  assert.equal(overRes.exitedPane, true);
+  assert.deepEqual(sentExits, ['%0'], 'should send /exit to running idle Claude tmux pane');
+  assert.deepEqual(logoutCalls, [cfgDir], 'should invoke claude auth logout with CLAUDE_CONFIG_DIR');
+  assert.equal(fs.existsSync(credsPath), false, '.credentials.json must be removed');
+  assert.equal(fs.existsSync(pausedCredsPath), false, '.credentials.json.paused must be removed');
+  const telAfter = readTelemetry(telemetryFile);
+  assert.equal(telAfter.claude.idleLogoutAt, new Date(baseNowMs).toISOString());
+  assert.equal(telAfter.claude.idleLogoutReason, 'idle_timeout');
+} finally {
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+}
+NODE_EOF
+echo "26-hour idle Claude Sub auto-logout watchdog tests passed!"
+
 echo "VALIDATION PASSED SUCCESSFULLY."

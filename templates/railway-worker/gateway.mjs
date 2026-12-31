@@ -10,9 +10,11 @@ import {
   evaluateRationing,
   getClaudeStateFile,
   getOrchestrationLockFile,
+  getTelemetryFile,
   readMergedClaudeState,
   readOrchestrationLock,
   readRationPolicy,
+  readTelemetry,
   registerAgPromptTicket,
   requestOperatorFeedback,
   setOrchestrationPaused,
@@ -1849,6 +1851,163 @@ function sendTmuxLiteralLine(targetPane, line) {
   return !sendEnter.error && sendEnter.status === 0;
 }
 
+let lastTerminalActivityAtMs = 0;
+
+export function recordTerminalActivity(nowMs = Date.now(), { throttleMs = 0 } = {}) {
+  if (!Number.isFinite(nowMs) || nowMs <= 0) return lastTerminalActivityAtMs;
+  if (throttleMs > 0 && lastTerminalActivityAtMs > 0 && (nowMs - lastTerminalActivityAtMs) < throttleMs) {
+    return lastTerminalActivityAtMs;
+  }
+  if (nowMs > lastTerminalActivityAtMs) {
+    lastTerminalActivityAtMs = nowMs;
+  }
+  return lastTerminalActivityAtMs;
+}
+
+export function resolveIdleLogoutHours(raw = process.env.CLAUDE_IDLE_LOGOUT_HOURS) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return 26;
+  }
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return n;
+}
+
+/**
+ * Automatically sign out idle interactive Claude Sub sessions after CLAUDE_IDLE_LOGOUT_HOURS (default 26h)
+ * so stale OAuth sessions do not remain signed in indefinitely.
+ * Never touches Metered API / AI Gateway broker Crews, and never interrupts an active turn.
+ */
+export function checkAndPerformIdleClaudeLogout(options = {}) {
+  const env = options.env || process.env;
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const idleHours = options.idleHours !== undefined
+    ? resolveIdleLogoutHours(options.idleHours)
+    : resolveIdleLogoutHours(env.CLAUDE_IDLE_LOGOUT_HOURS);
+
+  if (!Number.isFinite(idleHours) || idleHours <= 0) {
+    return { loggedOut: false, reason: 'disabled', idleHours: 0 };
+  }
+
+  const configDir = options.configDir
+    || env.CLAUDE_CONFIG_DIR
+    || path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'claude');
+  const billing = detectWorkerBilling(env, configDir);
+  if (billing.mode !== 'interactive' || billing.isApiBilled) {
+    return { loggedOut: false, reason: 'not_interactive', mode: billing.mode };
+  }
+
+  const credsPath = path.join(configDir, '.credentials.json');
+  if (!fs.existsSync(credsPath)) {
+    return { loggedOut: false, reason: 'no_credentials' };
+  }
+
+  const stateFile = options.stateFile || getClaudeStateFile();
+  const lockFile = options.lockFile || getOrchestrationLockFile();
+  const telemetryFile = options.telemetryFile || getTelemetryFile();
+  const st = readMergedClaudeState(stateFile, lockFile);
+  const activity = st.claudeActivity || st.state || 'unknown';
+  if (activity === 'working') {
+    return { loggedOut: false, reason: 'claude_working' };
+  }
+
+  const telemetry = readTelemetry(telemetryFile);
+  let credsMtimeMs = 0;
+  try {
+    credsMtimeMs = fs.statSync(credsPath).mtimeMs || 0;
+  } catch {
+    credsMtimeMs = 0;
+  }
+
+  const terminalActivityMs = options.terminalActivityAtMs !== undefined
+    ? Number(options.terminalActivityAtMs || 0)
+    : lastTerminalActivityAtMs;
+
+  const parseIsoMs = (iso) => {
+    const ms = iso ? Date.parse(iso) : NaN;
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  };
+
+  const candidates = [
+    parseIsoMs(telemetry?.claude?.lastTurnStartedAt),
+    parseIsoMs(telemetry?.claude?.lastReplyAt),
+    parseIsoMs(telemetry?.orchestrator?.lastSentAt),
+    parseIsoMs(st?.updatedAt),
+    Number.isFinite(terminalActivityMs) && terminalActivityMs > 0 ? terminalActivityMs : 0,
+    Number.isFinite(credsMtimeMs) && credsMtimeMs > 0 ? credsMtimeMs : 0,
+  ];
+  const lastActivityMs = Math.max(0, ...candidates);
+  const thresholdMs = idleHours * 3600_000;
+  const idleMs = Math.max(0, nowMs - lastActivityMs);
+
+  if (lastActivityMs > 0 && idleMs < thresholdMs) {
+    return {
+      loggedOut: false,
+      reason: 'active_within_window',
+      idleMs,
+      thresholdMs,
+      lastActivityMs,
+    };
+  }
+
+  const inspectPaneFn = options.inspectPane || inspectTerminalPane;
+  const sendExitFn = options.sendExit || ((targetPane) => sendTmuxLiteralLine(targetPane, '/exit'));
+  const runLogoutFn = options.runLogout || ((cfgDir) => spawnSync(
+    env.CLAUDE_BIN || 'claude',
+    ['auth', 'logout'],
+    { encoding: 'utf8', timeout: 8000, env: { ...env, CLAUDE_CONFIG_DIR: cfgDir } }
+  ));
+
+  let exitedPane = false;
+  try {
+    const pane = inspectPaneFn();
+    if (pane?.ok && pane.paneStatus === 'claude_running') {
+      const targetPane = pane.paneId || pane.session;
+      if (targetPane) {
+        exitedPane = Boolean(sendExitFn(targetPane));
+      }
+    }
+  } catch {
+    // Non-fatal: continue with credential cleanup
+  }
+
+  try {
+    runLogoutFn(configDir);
+  } catch {
+    // Best-effort CLI logout; direct credentials cleanup below guarantees sign-out
+  }
+
+  const credsPausedPath = path.join(configDir, '.credentials.json.paused');
+  for (const p of [credsPath, credsPausedPath]) {
+    try {
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    } catch {
+      // Ignore cleanup race
+    }
+  }
+
+  const idleLogoutAt = new Date(nowMs).toISOString();
+  try {
+    updateTelemetry((t) => {
+      t.claude.idleLogoutAt = idleLogoutAt;
+      t.claude.idleLogoutReason = 'idle_timeout';
+      return t;
+    }, telemetryFile);
+  } catch {
+    // Non-fatal telemetry write error
+  }
+
+  console.log(`[gateway] Auto-logged out idle Claude Sub session after ${(idleMs / 3600_000).toFixed(1)}h idle (threshold ${idleHours}h).`);
+  return {
+    loggedOut: true,
+    reason: 'idle_timeout',
+    idleMs,
+    thresholdMs,
+    idleLogoutAt,
+    exitedPane,
+  };
+}
+
 function handleTerminalPrompt(req, res) {
   if (!isValidToken(req) && (req.headers['x-requested-with'] || '').toLowerCase() !== 'fetch') {
     res.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -2047,13 +2206,24 @@ function handleTerminalClaudeSettings(req, res) {
 
 function renderTerminalWrapperPage(initialLaunch = null) {
   const slug = process.env.PROJECT_SLUG || 'claude-worker';
+  const stForBanner = readClaudeState();
+  const idleLogoutAt = (
+    stForBanner?.billing?.mode === 'interactive'
+    && !stForBanner?.billing?.credentialsPresent
+    && stForBanner?.telemetry?.claude?.idleLogoutAt
+  ) ? String(stForBanner.telemetry.claude.idleLogoutAt) : '';
+
   const initialNotice = initialLaunch?.launched
     ? (initialLaunch.action === 'login-and-launch'
-        ? 'Auto-starting Claude login & launch…'
+        ? (idleLogoutAt
+            ? 'Signed out after idle timeout — starting Claude login & session resume…'
+            : 'Auto-starting Claude login & launch…')
         : (initialLaunch.action === 'resume'
             ? 'Auto-resuming last Claude session…'
             : 'Auto-launching Claude Code…'))
-    : '';
+    : (idleLogoutAt
+        ? 'Signed out after idle timeout — click Login & Launch to sign back in and resume.'
+        : '');
 
   return `<!doctype html>
 <html lang="en">
@@ -2686,7 +2856,7 @@ function renderTerminalWrapperPage(initialLaunch = null) {
           <li><span class="help-key">GH ✓ / GH ⚠</span><span>Whether this crew has a verified GitHub token connected. Click to manage tokens at <code>/github-auth</code>.</span></li>
           <li><span class="help-key">📦 N Target</span><span>Seated Target (R/W, a.k.a. Claude&rsquo;s <code>Trusted repo</code>) &amp; Reference (RO) repos from Dispatch. Shows amber <strong>📦 0 Target</strong> if no Target repo is assigned yet. Target repos &amp; <code>ROADWORK_CONFIG</code> auto-sync into user-level <code>~/.claude/settings.json</code> (<code>CLAUDE_CONFIG_DIR/settings.json</code>).</span></li>
           <li><span class="help-key">State Pill</span><span>Shows live tmux &amp; Claude state: <strong>Working</strong>, <strong>Claude Idle</strong>, <strong>✋ Operator Control</strong> (Crew is running; Super write access is locked — click to hand back!), <strong>Needs Input</strong>, <strong>Shell Idle</strong>, or a running command.</span></li>
-          <li><span class="help-key">🔑 Billing (claude sub)</span><span><strong>Billing mode:</strong> interactive claude.ai Pro/Max <strong>subscription</strong> (OAuth persisted on <code>/workspace</code>; enables Claude Remote Control and monotonic 20–120s Works-wide Sub send-slot spacing).</span></li>
+          <li><span class="help-key">🔑 Billing (claude sub)</span><span><strong>Billing mode:</strong> interactive claude.ai Pro/Max <strong>subscription</strong> (OAuth persisted on <code>/workspace</code>; enables Claude Remote Control, Works-wide Sub pacing, and automatic sign-out after 26h idle via <code>CLAUDE_IDLE_LOGOUT_HOURS</code>).</span></li>
           <li><span class="help-key">💳 API / 🔀 Broker / OpenRouter</span><span><strong>Billing mode:</strong> pay-as-you-go via <strong>Project Broker (3-Tier Vault)</strong> (zero raw upstream keys on container; routes <code>opus</code>/<code>sonnet</code>/<code>haiku</code> via Dispatch), direct Anthropic API, or OpenRouter with live session spend (<code>$x.xx</code>). Consumer OAuth is automatically parked so it can never fall back silently.</span></li>
           <li><span class="help-key">⚙ Model · effort ▾</span><span>Shows active Claude model &amp; thinking effort. <strong>Click to switch</strong> model or effort live (applies via <code>/model</code> &amp; <code>/effort</code> when idle and persists to <code>settings.json</code>).</span></li>
           <li><span class="help-key">Ctx % ▾</span><span>Context window fill (amber ≥70%, red ≥85%). <strong>Click</strong> to run <code>/compact</code> or <code>/autocompact 400k</code>, or run <code>/autocompact XXXk</code> on the command line to set ongoing context efficiency and save tokens.</span></li>
@@ -3038,11 +3208,14 @@ function renderTerminalWrapperPage(initialLaunch = null) {
           label = 'Claude Idle';
         }
       } else if (paneStatus === 'shell_idle') {
-        dotCls = 'dot';
-        pillCls = 'pill';
-        label = (billing.mode === 'interactive' && !billing.credentialsPresent)
-          ? '⚠ Shell Idle · Login Needed'
-          : '○ Shell Idle';
+        const wasIdleLogout = billing.mode === 'interactive' && !billing.credentialsPresent && Boolean(claudeTel.idleLogoutAt);
+        dotCls = wasIdleLogout ? 'dot amber' : 'dot';
+        pillCls = wasIdleLogout ? 'pill warn' : 'pill';
+        label = wasIdleLogout
+          ? '⚠ Idle Sign-Out · Login Needed'
+          : ((billing.mode === 'interactive' && !billing.credentialsPresent)
+              ? '⚠ Shell Idle · Login Needed'
+              : '○ Shell Idle');
       } else if (paneStatus === 'busy') {
         dotCls = 'dot amber';
         pillCls = 'pill warn';
@@ -3174,7 +3347,9 @@ function renderTerminalWrapperPage(initialLaunch = null) {
         if (billing.mode === 'interactive' && !billing.credentialsPresent) {
           launchPrimaryBtn.textContent = '🔑 Login & Launch';
           launchPrimaryBtn.dataset.launchMode = 'login';
-          launchPrimaryBtn.dataset.tip = 'Interactive claude sub not signed in yet. Runs claude auth login && cc-launch.';
+          launchPrimaryBtn.dataset.tip = claudeTel.idleLogoutAt
+            ? 'Session was automatically signed out after being idle. Click to run claude auth login && cc-launch and resume your previous session.'
+            : 'Interactive claude sub not signed in yet. Runs claude auth login && cc-launch.';
           launchFreshBtn.classList.add('hidden');
         } else {
           launchPrimaryBtn.textContent = lastSid ? '▶ Resume Claude' : '▶ Launch Claude';
@@ -4361,15 +4536,18 @@ export const server = http.createServer((req, res) => {
     return;
   }
   if (req.method === 'POST' && urlObj.pathname === '/terminal/launch') {
+    recordTerminalActivity();
     return handleTerminalLaunch(req, res);
   }
   if (req.method === 'POST' && urlObj.pathname === '/terminal/prompt') {
+    recordTerminalActivity();
     return handleTerminalPrompt(req, res);
   }
   if (req.method === 'POST' && urlObj.pathname === '/terminal/claude-settings') {
     return handleTerminalClaudeSettings(req, res);
   }
   if (req.method === 'GET' && (urlObj.pathname === '/terminal' || urlObj.pathname === '/terminal/')) {
+    recordTerminalActivity();
     const isRaw = urlObj.searchParams.get('raw') === '1';
     const isEmbed = urlObj.searchParams.get('embed') === '1';
     const ttydPort = Number(process.env.TTYD_PORT || 7681);
@@ -4577,6 +4755,14 @@ server.on('upgrade', (req, socket, head) => {
     return;
   }
 
+  const ttydPort = Number(process.env.TTYD_PORT || 7681);
+  if (target.port === ttydPort) {
+    recordTerminalActivity();
+    socket.on('data', () => {
+      recordTerminalActivity(Date.now(), { throttleMs: 15_000 });
+    });
+  }
+
   const proxySocket = net.connect(target.port, '127.0.0.1', () => {
     let rawReq = `${req.method} ${target.path} HTTP/${req.httpVersion}\r\n`;
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
@@ -4603,4 +4789,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   previewServer.listen(PREVIEW_PORT, HOST, () => {
     console.log(`Operator Preview Server listening on ${HOST}:${PREVIEW_PORT}`);
   });
+  const idleCheckMs = Math.max(10_000, Number.parseInt(process.env.CLAUDE_IDLE_LOGOUT_CHECK_MS || '600000', 10) || 600_000);
+  setInterval(() => {
+    try {
+      checkAndPerformIdleClaudeLogout();
+    } catch (err) {
+      console.error('[gateway] idle logout check error:', err?.message || err);
+    }
+  }, idleCheckMs).unref?.();
 }

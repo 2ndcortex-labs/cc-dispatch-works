@@ -367,6 +367,8 @@ function emptyTelemetry() {
       permissionMode: '',
       lastReplyAt: '',
       lastTurnStartedAt: '',
+      idleLogoutAt: '',
+      idleLogoutReason: '',
       currentTool: '',
       currentToolTarget: '',
       currentToolAt: '',

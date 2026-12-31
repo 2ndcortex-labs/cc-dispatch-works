@@ -53,5 +53,6 @@ WORKDIR /workspace
 ENV XDG_CONFIG_HOME=/workspace/.config
 ENV GIT_CONFIG_GLOBAL=/workspace/.config/git/config
 ENV CLAUDE_CONFIG_DIR=/workspace/.config/claude
+ENV CLAUDE_IDLE_LOGOUT_HOURS=26
 
 ENTRYPOINT ["/app/entrypoint.sh"]
