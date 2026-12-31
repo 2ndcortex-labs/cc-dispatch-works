@@ -244,6 +244,9 @@ update_single_gsm_key() {
       fi
       echo "  [WARN] Expected 32 hex characters followed by '.access' (got ${#new_val} chars). Check for a missing leading/trailing character and try again." >&2
     done
+  elif [ "${key_name}" = "SCL_ORG_GUIDEBOOKS_REPO" ]; then
+    new_val="$(prompt_plain "${key_name} (<org>/<repo>, optional Tier-1 RO org guidebook template ref)")"
+    new_val="$(printf '%s' "${new_val}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
   elif [ "${key_name}" = "SCL_CF_ACCESS_CLIENT_SECRET" ]; then
     while true; do
       new_val="$(prompt_secret "${key_name}")"
@@ -683,6 +686,7 @@ fi
 MCP_BASE=""
 INGEST_TOK=""
 GB_TEMPLATES_TOK=""
+ORG_GUIDEBOOKS_REPO=""
 HIPPO_URL=""
 HIPPO_TOK=""
 CLAUDE_TOK=""
@@ -694,6 +698,8 @@ if [ "${ADVANCED_MODE}" = "1" ]; then
   MCP_BASE="$(prompt_secret "SCL_MCP_BASE_SECRET (Enter to auto-generate)" "1")"
   INGEST_TOK="$(prompt_secret "SCL_ORDERBOOK_INGEST_TOKEN (Enter to auto-generate)" "1")"
   GB_TEMPLATES_TOK="$(prompt_secret "SCL_GUIDEBOOK_TEMPLATES_TOKEN (Enter to auto-generate)" "1")"
+  ORG_GUIDEBOOKS_REPO="$(prompt_plain "SCL_ORG_GUIDEBOOKS_REPO (optional Tier-1 RO external org templates <org>/<repo>; Enter to skip)" "" "1")"
+  ORG_GUIDEBOOKS_REPO="$(printf '%s' "${ORG_GUIDEBOOKS_REPO}" | tr -d '\r\n ' | sed -E 's#^https?://github\.com/##; s#\.git$##; s#/*$##')"
   HIPPO_URL="$(prompt_plain "SCL_HIPPOCAMPUS_URL (Enter to skip)" "" "1")"
   HIPPO_URL="$(printf '%s' "${HIPPO_URL}" | tr -d '\r\n ' | sed -E 's#/*$##')"
   if [ -n "${HIPPO_URL}" ]; then
@@ -726,8 +732,11 @@ fi
 if [ -n "${GITHUB_ORG}" ] && [ "${GITHUB_ORG}" != "${ORG}" ]; then
   SHARED_PAYLOAD="$(printf '%s\nSCL_GITHUB_ORG=%s' "${SHARED_PAYLOAD}" "${GITHUB_ORG}")"
 fi
+if [ -n "${ORG_GUIDEBOOKS_REPO}" ]; then
+  SHARED_PAYLOAD="$(printf '%s\nSCL_ORG_GUIDEBOOKS_REPO=%s' "${SHARED_PAYLOAD}" "${ORG_GUIDEBOOKS_REPO}")"
+fi
 upsert_secret "${GCP_PROJECT}" "${GCLOUD_CFG}" "${SHARED_SECRET_NAME}" "${SHARED_PAYLOAD}"
-unset CF_DOMAIN CF_ACCESS_ID CF_ACCESS_SECRET SUPER_DOCS_REPO GITHUB_ORG SHARED_PAYLOAD
+unset CF_DOMAIN CF_ACCESS_ID CF_ACCESS_SECRET SUPER_DOCS_REPO GITHUB_ORG ORG_GUIDEBOOKS_REPO SHARED_PAYLOAD
 
 VERIFY_MODE="bootstrap"
 ADMIN_PAYLOAD="$(printf 'SCL_RAILWAY_API_TOKEN=%s\nSCL_CF_API_TOKEN=%s\nSCL_CF_ACCOUNT_ID=%s\nSCL_CF_ZONE_ID=%s\nSCL_MCP_BASE_SECRET=%s\nSCL_ORDERBOOK_INGEST_TOKEN=%s\nSCL_GUIDEBOOK_TEMPLATES_TOKEN=%s' \

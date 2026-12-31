@@ -29,4 +29,9 @@ This repository (`cc-dispatch-works`) is the **Works Backend / Admin** control p
 - **Provision a New Crew:** `.agents/skills/cc-dispatch-bootstrap/SKILL.md` (or batch-provision all planes from `geometry.md` with `./scripts/project-factory.sh provision <project>`).
 - **Local Verification:** `./scripts/validate.sh`.
 
+## Guidebook 3-Tier Derivation Hierarchy (Never Conflate Tiers)
+- **Tier 1 — Org Templates *(optional, read-only via `SCL_ORG_GUIDEBOOKS_REPO` in shared GSM, unset by default)*:** Broad upstream starter templates above individual Works (never exposed to Crews; leaving unset simply omits Tier 1 while Tiers 2 & 3 operate normally).
+- **Tier 2 — Works Templates (`<org>/cc-dispatch-guidebooks`, auto-discovered per Works):** Per-Works reusable R/W templates drawn upon when scoping Projects.
+- **Tier 3 — Project Mandates (`<org>/cc-dispatch-super-docs/projects/<project>/guidebooks/<slug>.md`, Commissioner jurisdiction):** Live, mandated architectural SOPs for a specific Project — hydrated & enforced by every 1:1 Crew Super and synced read-only (membrane-pure) to Crews at `/workspace/.project-guidebooks/`.
+
 **Strict Non-Mutation Rule:** Never clone user application code or write application project files into `cc-dispatch-works`. Always stage Railway deployments in `mktemp -d` and never run `railway domain` (all Crew ingress flows exclusively through Cloudflare Tunnels).

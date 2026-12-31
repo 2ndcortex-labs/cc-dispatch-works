@@ -106,7 +106,7 @@ echo "--- Existing Works profiles ---"
 
    End with a single short line: *"Run that in your local Terminal (it keeps secret input hidden and uploads straight to Secret Manager), and reply **done** once it finishes — or name any token above if you want step-by-step instructions."*
 
-   *(Tip for existing Works: to safely update a single key without re-running the whole script — fail-closed, preserving all other keys — run `<REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --set-shared-key <KEY>` or `--set-admin-key <KEY>`, then re-run `deploy-dispatch.sh`.)*
+   *(Tip for existing Works: to safely update a single key without re-running the whole script — fail-closed, preserving all other keys — run `<REPO_ROOT>/scripts/works-setup-gsm.sh --works <works> --set-shared-key <KEY>` or `--set-admin-key <KEY>`, then re-run `deploy-dispatch.sh`. Guidebooks follow a **3-tier derivation hierarchy**: **Tier 1** optional external RO org templates via `--set-shared-key SCL_ORG_GUIDEBOOKS_REPO` [unset by default — omitting Tier 1 leaves Tiers 2 & 3 operating normally]; **Tier 2** Works templates in `<gh-org>/cc-dispatch-guidebooks` [auto-discovered per Works]; **Tier 3** Commissioner-mandated Project guidebooks in `projects/<project>/guidebooks/<slug>.md`.)*
 
 ---
 
