@@ -5291,7 +5291,7 @@ function renderDashboardHtml(env) {
         </div>
         <div class="field">
           <label for="qp-brief">Short Description (optional)</label>
-          <textarea id="qp-brief" placeholder="Quick summary of this Road Project (you can run Project Brief / Stand-Up anytime later)..."></textarea>
+          <textarea id="qp-brief" placeholder="Quick summary of this Road Project (you can launch 🏛️ Commissioner anytime later to scope strategy &amp; docs)..."></textarea>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px">
           <button type="button" data-close-modal="quick-project-modal">Cancel</button>
@@ -5318,12 +5318,12 @@ function renderDashboardHtml(env) {
   <div id="new-project-modal" class="modal-backdrop">
     <div class="modal">
       <div class="modal-head">
-        <h2>🏛️ Commissioner — Project Brief &amp; Review</h2>
+        <h2>🏛️ Commissioner — Scoping &amp; Review</h2>
         <button type="button" data-close-modal="new-project-modal">✕</button>
       </div>
       <div id="dnp-tabs" style="display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #373e47;padding-bottom:8px">
         <button type="button" class="primary" data-dnp-tab="revise">📋 Existing Project</button>
-        <button type="button" data-dnp-tab="new">➕ New Slug + Brief</button>
+        <button type="button" data-dnp-tab="new">➕ New Project</button>
         <button type="button" data-dnp-tab="sessions">🔗 Active Links <span id="dnp-sessions-count" style="opacity:0.8"></span></button>
       </div>
 
@@ -9132,7 +9132,7 @@ function renderDashboardHtml(env) {
             return;
           }
           quickProjModal.classList.remove('open');
-          showBanner('ok', 'Created Road Project "' + slug + '" — ready for Crews, Supers, or a Project Brief.');
+          showBanner('ok', 'Created Road Project "' + slug + '" — ready for Crews, Supers, or a Commissioner session.');
           await loadFleet(true);
         } catch (err) {
           showBanner('err', 'Failed to create project: ' + (err.message || err));
@@ -9558,7 +9558,7 @@ function renderDashboardHtml(env) {
         title: '📋 Dispatch Tools, Inbox & Alerts',
         intro: 'Cross-project work routing, idea triage, and browser notification controls.',
         items: [
-          ['💡 Suggestion Box', 'Quick-capture inbox (<code>/suggestion-box</code> + Bearer-authenticated <code>/api/ideas/ingest</code> webhook) to review incoming ideas and route them directly into a Crew&rsquo;s Orderbook or a new Commissioner Project Brief.'],
+          ['💡 Suggestion Box', 'Quick-capture inbox (<code>/suggestion-box</code> + Bearer-authenticated <code>/api/ideas/ingest</code> webhook) to review incoming ideas and route them directly into a Crew&rsquo;s Orderbook or a new Commissioner session.'],
           ['🧠 Hippocampus', 'Shown when a standalone <strong>Hippocampus</strong> hub is connected &mdash; opens the shared hub for cross-project Work Orders, Ideas, Context, and News.'],
           ['📝 + New Order', 'Queue a new Dispatch Work Order (Priority <code>P0</code>&ndash;<code>P3</code>) directly onto any Crew&rsquo;s Orderbook.'],
           ['📋 Orderbook & Progress', 'Opens the full D1 Orderbook (queued, claimed, blocked, completed orders) alongside the 60-day Progress Feed across all Crews.'],
