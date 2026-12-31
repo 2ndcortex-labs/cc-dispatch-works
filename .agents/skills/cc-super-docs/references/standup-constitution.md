@@ -220,8 +220,9 @@ Commissioners (phone/voice strategic sessions) and Superintendents (desktop exec
    - **Charter Guard:** Revising a Crew's `charter.md` flags a Charter Guard warning to the Super — Supers never silently overwrite a running Crew's seeded charter without Operator confirmation.
 3. **Actionable Crew Work Orders (`create_project_work_order`):**
    - Queues a prioritized (`P0`–`P3`) Work Order (`author: 'commissioner'`) for a specific Crew in this Project (optionally routing a Suggestion Box idea).
-4. **Works-Wide Guidebooks (`upsert_works_guidebook`):**
-   - Creates or updates reusable `<slug>.md` templates in `cc-dispatch-guidebooks` that Crews and Supers pull via `ROADWORK_CONFIG`.
+4. **Mandated Project Guidebooks (`upsert_project_guidebook`) & Works Templates (`upsert_works_guidebook` / `get_works_guidebook`):**
+   - **Project-level mandated guidebooks (`projects/<project>/guidebooks/<slug>.md` via `upsert_project_guidebook`):** Commissioner-owned architectural & technical SOPs derived from Works/Org templates and tailored to this Project. Must be 100% membrane-pure and secret-free. Automatically hydrated and enforced by every 1:1 Crew Super, and pushed read-only to the Project's Crews at `/workspace/.project-guidebooks/`.
+   - **Works-level templates (`cc-dispatch-guidebooks` via `get_works_guidebook` / `upsert_works_guidebook`) & optional Org reference (`get_works_guidebook` with `source="org"`):** Reusable starting templates browsed or evolved at the Works level and drawn upon to derive Project-level guidebooks.
 
 ### Super → Commissioner (Return Path)
 - Supers report progress and outcomes back through:

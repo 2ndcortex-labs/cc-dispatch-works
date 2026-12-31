@@ -745,9 +745,10 @@ const STANDUP_GET_CONTEXT_TOOL_DEF = {
   name: 'get_project_standup_context',
   title: 'Get Project Stand-Up Context',
   description:
-    'Read current super-docs (northstar, manifesto, geometry, and per-workstream charter/BRIEF/PLAYBOOK_local/HANDOFF), ' +
+    'Read current super-docs (northstar, manifesto, geometry, DECISIONS, COMMISSIONER_NOTES, mandated Project guidebooks, and per-workstream charter/BRIEF/PLAYBOOK_local/HANDOFF), ' +
+    'available Works guidebook templates (works_guidebooks) and optional read-only Org templates (org_guidebooks), ' +
     'recent Progress Feed updates, Work Orders, open External Waits, and related Suggestion Box ideas strictly for the single Project ' +
-    'bound to standup_token (su_...). Use at the start of a follow-up review Stand-Up before proposing doc updates.',
+    'bound to standup_token (su_...). Use at the start of a follow-up review Stand-Up before proposing doc or guidebook updates.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -1324,13 +1325,27 @@ async function dispatchStandupMcpMessage(msg, env, requestUrl = '') {
         const res = await writeProjectGuidebook(env, projectSlug, args.slug, args.content, {
           message: args.commit_message || args.message || '',
         });
+        // Notify active 1:1 Crew Supers and best-effort sync read-only /workspace/.project-guidebooks/ to online Crews
+        await notifyActiveProjectSuperOfStandupDocs(env, projectSlug, [res.path]).catch(() => {});
+        const syncedCrews = [];
+        if (env.DB) {
+          try {
+            const rp = await getRoadProject(env.DB, projectSlug).catch(() => null);
+            const projCrews = Array.isArray(rp?.crews) ? rp.crews.map((c) => c.slug || c.crew_slug).filter(Boolean) : [];
+            for (const cSlug of projCrews) {
+              const syncRes = await syncCrewReposToContainer(env, cSlug, { autoClone: false }).catch(() => ({ ok: false }));
+              if (syncRes?.ok) syncedCrews.push(cSlug);
+            }
+          } catch {}
+        }
         const verb = res.created ? 'Created' : 'Updated';
+        const syncNote = syncedCrews.length > 0 ? ` Synced read-only to Crew(s): ${syncedCrews.join(', ')}.` : '';
         return {
           jsonrpc: '2.0',
           id: msg.id,
           result: {
-            content: [{ type: 'text', text: `${verb} mandated Project guidebook "${res.slug}" for "${projectSlug}" (${res.path}, commit ${res.shortSha || 'ok'}).` }],
-            structuredContent: res,
+            content: [{ type: 'text', text: `${verb} mandated Project guidebook "${res.slug}" for "${projectSlug}" (${res.path}, commit ${res.shortSha || 'ok'}).${syncNote}` }],
+            structuredContent: { ...res, syncedCrews },
           },
         };
       } catch (err) {
