@@ -1773,7 +1773,7 @@ export async function listWorkerTunnels(env) {
   };
   const tunnelUrl = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/cfd_tunnel?is_deleted=false&per_page=100`;
   const dnsUrl = zoneId
-    ? `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(zoneId)}/dns_records?type=CNAME&per_page=100`
+    ? `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(zoneId)}/dns_records?type=CNAME&per_page=1000`
     : '';
 
   const [res, dnsRes] = await Promise.all([
@@ -1801,7 +1801,8 @@ export async function listWorkerTunnels(env) {
         ids.add(m[1].toLowerCase());
       }
     }
-    if (ids.size > 0) zoneTunnelIds = ids;
+    // Always trust a successful zone DNS response — an empty Set accurately means 0 Crew tunnels belong to THIS Works' zone.
+    zoneTunnelIds = ids;
   }
 
   const tunnels = Array.isArray(res.data.result) ? res.data.result : [];
@@ -4782,6 +4783,66 @@ function renderDashboardHtml(env) {
       border: 1px dashed #30363d;
       border-radius: 12px;
     }
+    .empty-welcome {
+      grid-column: 1 / -1;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 14px;
+      padding: 28px 24px;
+      max-width: 780px;
+      width: 100%;
+      margin: 12px auto 0;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .empty-welcome-head {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .empty-welcome-head h2 {
+      margin: 0;
+      font-size: 18px;
+      color: #f0f6fc;
+      font-weight: 700;
+    }
+    .empty-welcome-head p {
+      margin: 0;
+      font-size: 13px;
+      color: #8b949e;
+      line-height: 1.5;
+    }
+    .empty-actions {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .empty-action-card {
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .empty-action-card h3 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      color: #f0f6fc;
+      font-weight: 600;
+    }
+    .empty-action-card p {
+      margin: 0;
+      font-size: 12.5px;
+      color: #8b949e;
+      line-height: 1.48;
+    }
+    .empty-action-card button {
+      align-self: flex-start;
+    }
     .toggle-label { font-size: 12px; color: #8b949e; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 
     /* Fleet Plan Usage & Rationing Bar */
@@ -6654,7 +6715,29 @@ function renderDashboardHtml(env) {
 
       const roadProjects = Array.isArray(data.roadProjects) ? data.roadProjects : [];
       if (workers.length === 0 && roadProjects.length === 0) {
-        gridEl.innerHTML = '<div class="empty">No Road Projects or Crews in this Works yet. Click <strong>📋 + Project Brief</strong> to start your first Road Project.</div>';
+        gridEl.innerHTML =
+          '<section class="empty-welcome" aria-label="Get started with your first Project">' +
+            '<div class="empty-welcome-head">' +
+              '<h2>🚀 Ready to Start Your First Project</h2>' +
+              '<p>This Works is live and isolated with no Projects or Crews yet. Choose how you want to kick off your first Project:</p>' +
+            '</div>' +
+            '<div class="empty-actions">' +
+              '<div class="empty-action-card">' +
+                '<div>' +
+                  '<h3>🏛️ Launch Commissioner</h3>' +
+                  '<p>Scope a new Project by voice or chat in Gemini or Codex — produces <code>northstar.md</code>, <code>manifesto.md</code>, <code>geometry.md</code>, and mandated Project guidebooks.</p>' +
+                '</div>' +
+                '<button type="button" class="primary" data-empty-action="commissioner">🏛️ + Commissioner</button>' +
+              '</div>' +
+              '<div class="empty-action-card">' +
+                '<div>' +
+                  '<h3>➕ Create Project Stub</h3>' +
+                  '<p>Create a Project directly on this Dashboard to attach Target/Reference repos, configure Project API Keys (AI Gateway BYOK), and provision your first Crew.</p>' +
+                '</div>' +
+                '<button type="button" data-empty-action="quick-project">+ Project</button>' +
+              '</div>' +
+            '</div>' +
+          '</section>';
         return;
       }
 
@@ -7435,7 +7518,7 @@ function renderDashboardHtml(env) {
       if (unassignedWorkers.length > 0) {
         const hintText = roadProjects.length > 0
           ? 'Existing Crews not yet linked to a Road Project — pick a Road Project on any card to assign it.'
-          : 'Existing Crews not yet linked to a Road Project — create a Road Project via 📋 + Project Brief to assign them.';
+          : 'Existing Crews not yet linked to a Road Project — create a Project via + Project or 🏛️ + Commissioner to assign them.';
         sectionHtmlList.push(
           '<section class="road-project-section unassigned">'
             + '<div class="rp-header">'
@@ -7575,6 +7658,14 @@ function renderDashboardHtml(env) {
     });
 
     gridEl.addEventListener('click', async (e) => {
+      const emptyActionBtn = e.target.closest('button[data-empty-action]');
+      if (emptyActionBtn) {
+        const act = emptyActionBtn.dataset.emptyAction;
+        if (act === 'commissioner') dashNewProjBtn?.click();
+        else if (act === 'quick-project') quickProjBtn?.click();
+        return;
+      }
+
       const cardHelpBtn = e.target.closest('button[data-open-card-help]');
       if (cardHelpBtn) {
         openCardHelpModal(cardHelpBtn.dataset.openCardHelp);
@@ -8319,7 +8410,7 @@ function renderDashboardHtml(env) {
       const slug = (nwProjectSelect.value || '').trim();
       if (!slug) {
         nwProjectSuperHint.style.color = '#fca5a5';
-        nwProjectSuperHint.innerHTML = 'No Road Projects exist yet — create one via <strong>📋 + Project Brief</strong> first.';
+        nwProjectSuperHint.innerHTML = 'No Road Projects exist yet — create one via <strong>+ Project</strong> or <strong>🏛️ + Commissioner</strong> first.';
         if (nwSubmitBtn) nwSubmitBtn.disabled = true;
         loadNewWorkerPlanes('');
         loadNewWorkerRepos('');

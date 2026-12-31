@@ -4606,7 +4606,8 @@ assert.ok(dashUiHtml.includes('works-help-modal'));
 assert.ok(dashUiHtml.includes('id="open-quick-project-btn" class="primary"'));
 assert.ok(dashUiHtml.includes('>+ Project</button>'));
 assert.ok(dashUiHtml.includes('id="open-new-project-btn" type="button"'));
-assert.ok(dashUiHtml.includes('📋 + Project Brief'));
+assert.ok(dashUiHtml.includes('🏛️ + Commissioner'));
+assert.ok(dashUiHtml.includes('empty-welcome'));
 assert.ok(dashUiHtml.includes('>💡 Suggestion Box</a>'));
 assert.ok(dashUiHtml.includes('nw-project-select'));
 assert.ok(dashUiHtml.includes('ns-project-hint'));
@@ -6908,7 +6909,8 @@ assert.ok(html.includes("f.scope !== 'project'"), 'per-crew Super Docs must excl
 assert.ok(html.includes('✋ Operator Control') && html.includes('✋ Take Control'), 'dashboard must use aligned Operator Control / Take Control labels');
 assert.ok(html.includes('background: #1f242c;'), 'outer dashboard background should be dark gray');
 assert.ok(html.includes('📜 crew charter'), 'crew card charter chip should say crew charter');
-assert.ok(html.includes('📋 + Project Brief'), 'Project Brief button should say + Project Brief');
+assert.ok(html.includes('🏛️ + Commissioner'), 'Commissioner button should say 🏛️ + Commissioner');
+assert.ok(html.includes('empty-welcome') && html.includes('data-empty-action="commissioner"') && html.includes('data-empty-action="quick-project"'), 'empty Works must render clean Day-0 startup card with real action buttons');
 assert.ok(html.includes('id="active-projects-pill"'), 'active projects counter should sit next to Works title');
 assert.ok(html.includes('class="top-live-row"') && html.includes('id="pause-refresh-btn"') && html.includes('🔄 Refresh Now'), 'top live row should have Live, Pause/Resume Refresh, and Refresh Now');
 assert.ok(html.includes('id="top-info-help-btn"'), 'second top row should have ? help button at far right');
@@ -7602,6 +7604,12 @@ globalThis.fetch = async (url) => {
       ],
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
+  if (s.includes('/zones/zone-empty/dns_records')) {
+    return new Response(JSON.stringify({
+      success: true,
+      result: [],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
   return new Response(JSON.stringify({ success: false }), { status: 404 });
 };
 try {
@@ -7612,6 +7620,14 @@ try {
     CF_API_TOKEN: 'cf-tok',
   });
   assert.deepEqual(isolated.map((t) => t.slug), ['works-a-crew'], 'Shared CF account must only discover tunnels bound to THIS Works zone');
+
+  const brandNewWorks = await listWorkerTunnels({
+    CF_ACCOUNT_ID: 'acct-shared',
+    CF_ZONE_ID: 'zone-empty',
+    CF_DOMAIN: 'new-works.fyi',
+    CF_API_TOKEN: 'cf-tok',
+  });
+  assert.deepEqual(brandNewWorks, [], 'Brand-new Works with 0 DNS tunnel CNAMEs in its zone must discover 0 Crews (never leak other Works tunnels)');
 } finally {
   globalThis.fetch = origFetch50;
 }
