@@ -385,23 +385,51 @@ function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', s
   const cleanNotes = String(notes || '').trim();
 
   const buildVariant = (convertMode) => {
+    const specsRef = 'Works Project Commissioner Specs connector (`https://commissioners.cc-dispatch.app/mcp` — `standup-constitution.md` and `SKILL.md`; or `https://github.com/2ndcortex-labs/cc-dispatch-commissioners`)';
+    const docList = '`northstar.md`, `manifesto.md`, `geometry.md`, mandated Project `guidebooks/<slug>.md`, and per-Crew `charter.md`, `BRIEF.md`, and `PLAYBOOK_local.md`';
     const opener = convertMode
       ? (isRevision
-          ? 'Convert our existing conversation above into a Works Project Commissioner session for existing Project "' + projectSlug + '". First call `get_project_standup_context` with `standup_token` to read live docs, progress, work orders, and blockers, AND review/synthesize everything we have already discussed, decided, or drafted earlier in this thread — do NOT ask me to repeat what we already covered. Reconcile our thread against the current Project state in a crisp briefing, then ask me one question at a time only on remaining gaps or conflicts before updating docs or queuing Work Orders.'
-          : 'Convert our existing conversation above into a Works Project Commissioner session for Project "' + projectSlug + '". First review and synthesize everything we have already discussed, decided, or drafted earlier in this thread — do NOT ask me to repeat what we already covered. Confirm the project slug briefly, summarize the key points you absorbed from our thread (purpose, non-goals, craft constraints, architecture/planes, and tech stack), and interview me one question at a time only on remaining gaps before generating and saving the Project docs.')
+          ? [
+              'Convert our existing conversation above into a long-running Works Project Commissioner for existing Project "' + projectSlug + '".',
+              '',
+              '1. Load your Commissioner instructions & live Project state first: Consult the ' + specsRef + ' to ground yourself in the Commissioner role, scope, membrane rules, and expected output formats, AND call `get_project_standup_context` with `standup_token` to read this Project\'s live docs, progress, work orders, and blockers.',
+              '2. Synthesize, reconcile & adapt our thread: Review everything we have already discussed, decided, or drafted above, reconcile it against the live Project state, and adapt our work to conform to the canonical Commissioner output format (' + docList + ', or `COMMISSIONER_NOTES.md`).',
+              '3. Clarify & confirm: Share a crisp briefing reconciling our thread with current Project state, and feel free to ask clarifying questions (one at a time) about anything in our earlier discussion that is ambiguous, conflicting, or still open before updating docs or queuing Work Orders.',
+            ].join('\n')
+          : [
+              'Convert our existing conversation above into a long-running Works Project Commissioner for Project "' + projectSlug + '".',
+              '',
+              '1. Load your Commissioner instructions first: Consult the ' + specsRef + ' so you have the exact scope, purpose, membrane rules, and required output formats for a Commissioner.',
+              '2. Synthesize & adapt our thread: Review everything we have already discussed, decided, or drafted above and adapt it to conform to the canonical Commissioner output format (' + docList + ') so we build on our existing work rather than starting over.',
+              '3. Clarify & fill gaps: Confirm the project slug briefly, summarize what you absorbed from our thread, and feel free to ask clarifying questions (one at a time) about anything in our earlier discussion that is ambiguous, conflicting, or still missing before generating and saving the Project docs.',
+            ].join('\n'))
       : (isRevision
-          ? 'Run a follow-up review and doc-update Stand-Up for existing Project "' + projectSlug + '". First call `get_project_standup_context` with `standup_token` to read current docs, recent progress, work orders, and open blockers, give me a crisp 20-second briefing on what shipped and what is blocked, and then interview me one question at a time on what needs updating.'
-          : 'Start initial scoping for Project "' + projectSlug + '". Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed).');
+          ? [
+              'Start a long-running Works Project Commissioner for existing Project "' + projectSlug + '".',
+              '',
+              '1. Load your Commissioner instructions & live Project state first: Consult the ' + specsRef + ' to ground yourself in the Commissioner role, scope, membrane rules, and expected output formats, AND call `get_project_standup_context` with `standup_token` to read current docs, recent progress, work orders, and open blockers.',
+              '2. Brief & continue: Give me a crisp 20-second briefing on what shipped and what is blocked, then ask me one question at a time on what we should tackle, update, or queue next.',
+            ].join('\n')
+          : [
+              'Start a long-running Works Project Commissioner for Project "' + projectSlug + '".',
+              '',
+              '1. Load your Commissioner instructions first: Consult the ' + specsRef + ' so you have the exact scope, purpose, membrane rules, and canonical output formats (' + docList + ').',
+              '2. Begin initial scoping: Extract the context below first, confirm the project slug briefly, and interview me one question at a time (voice or typed) to shape the Project docs.',
+            ].join('\n'));
+
+    const saveFooter = postUrl
+      ? 'Whenever docs are ready — and anytime I later ask you to revise or update them — call `post_standup_docs` with `standup_token` (or HTTP POST to `STANDUP_POST_URL`) so they are saved directly to this Project (existing docs are automatically preserved with .r1.md/.r2.md revision suffixes). If neither the MCP tool nor outbound HTTP is available, output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.'
+      : 'When I later send "generate bundle", output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.';
 
     const lines = [
-      postUrl
-        ? opener + ' Whenever docs are ready — and anytime I later ask you to revise or update them — call `post_standup_docs` with `standup_token` (or HTTP POST to `STANDUP_POST_URL`) so they are saved directly to this Project (existing docs are automatically preserved with .r1.md/.r2.md revision suffixes). If neither the MCP tool nor outbound HTTP is available, output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.'
-        : opener + ' When I later send "generate bundle", output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.',
+      opener,
+      '',
+      saveFooter,
       '',
       '- Project slug: ' + projectSlug,
       ...(convertMode
-        ? ['- Mode: Convert existing chat thread into Commissioner (absorb all prior context in this conversation first; skip already-answered questions' + (isRevision ? '; call `get_project_standup_context` to reconcile with existing Project docs' : '') + ')']
-        : (isRevision ? ['- Mode: Follow-up review & doc update (call `get_project_standup_context` first; only post new or updated files)'] : [])),
+        ? ['- Mode: Convert existing chat thread into a long-running Commissioner (load Commissioner specs first, adapt prior thread work into canonical Project docs, and ask clarifying questions as needed' + (isRevision ? '; call `get_project_standup_context` to reconcile with live Project docs' : '') + ')']
+        : (isRevision ? ['- Mode: Ongoing Project Commissioner (load Commissioner specs & call `get_project_standup_context` first; only post new or updated files)'] : [])),
       ...(standupToken ? ['- STANDUP_TOKEN: ' + standupToken] : []),
       ...(postUrl ? ['- STANDUP_POST_URL: ' + postUrl] : []),
       '- Dispatch import URL (fallback): ' + importUrl,

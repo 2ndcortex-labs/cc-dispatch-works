@@ -4585,7 +4585,8 @@ assert.equal(rRevLaunch.status, 201);
 const revLaunch = await rRevLaunch.json();
 assert.equal(revLaunch.isRevision, true);
 assert.equal(revLaunch.project_slug, 'voice-sync');
-assert.ok(revLaunch.geminiPrompt.includes('Run a follow-up review and doc-update Stand-Up for existing Project "voice-sync"'));
+assert.ok(revLaunch.geminiPrompt.includes('Start a long-running Works Project Commissioner for existing Project "voice-sync"'));
+assert.ok(revLaunch.geminiPrompt.includes('commissioners.cc-dispatch.app/mcp'));
 assert.ok(revLaunch.geminiPrompt.includes('get_project_standup_context'));
 assert.ok(revLaunch.geminiPrompt.includes('Revision focus: Add webhooks plane'));
 
@@ -4615,7 +4616,8 @@ const rStubLaunch = await worker.fetch(new Request('https://cc-dispatch-works.my
 assert.equal(rStubLaunch.status, 201);
 const stubLaunchData = await rStubLaunch.json();
 assert.equal(stubLaunchData.isRevision, false, 'fresh Project stub with no docs yet must use initial-scoping opener (isRevision=false)');
-assert.ok(stubLaunchData.geminiPrompt.includes('Start initial scoping for Project "fresh-stub"'));
+assert.ok(stubLaunchData.geminiPrompt.includes('Start a long-running Works Project Commissioner for Project "fresh-stub"'));
+assert.ok(stubLaunchData.geminiPrompt.includes('commissioners.cc-dispatch.app/mcp'));
 assert.ok(stubLaunchData.geminiPrompt.includes('Initial stub description'), 'stub brief should pre-load into Commissioner notes');
 assert.equal(stubLaunchData.project?.name, 'Fresh Stub App', 'launching Commissioner on a stub must preserve its Display Name');
 
@@ -4627,7 +4629,9 @@ const rConvLaunch = await worker.fetch(new Request('https://cc-dispatch-works.my
 assert.equal(rConvLaunch.status, 201);
 const convLaunchData = await rConvLaunch.json();
 assert.equal(convLaunchData.convertExistingChat, true);
-assert.ok(convLaunchData.geminiPrompt.includes('Convert our existing conversation above into a Works Project Commissioner session'));
+assert.ok(convLaunchData.geminiPrompt.includes('Convert our existing conversation above into a long-running Works Project Commissioner'));
+assert.ok(convLaunchData.geminiPrompt.includes('feel free to ask clarifying questions'));
+assert.ok(convLaunchData.geminiPrompt.includes('adapt it to conform to the canonical Commissioner output format'));
 assert.ok(convLaunchData.variants?.standard?.geminiPrompt && convLaunchData.variants?.convertExistingChat?.geminiPrompt);
 assert.notEqual(convLaunchData.variants.standard.geminiPrompt, convLaunchData.variants.convertExistingChat.geminiPrompt);
 assert.ok(dashUiHtml.includes('works-create-bar'));
