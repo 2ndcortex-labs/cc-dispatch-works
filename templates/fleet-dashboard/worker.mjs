@@ -4225,6 +4225,78 @@ function renderDashboardHtml(env) {
     .rp-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .rp-title { font-size: 16px; font-weight: 700; color: #f0f6fc; margin: 0; letter-spacing: -0.01em; }
     .rp-brief { font-size: 12.5px; color: #9ecbff; line-height: 1.4; font-weight: 500; margin-bottom: 8px; }
+    .rp-brief.rp-brief-editable {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 4px 8px;
+      margin: -4px -8px 8px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .rp-brief.rp-brief-editable:hover {
+      background: #1f242c;
+      border-color: #30363d;
+    }
+    .rp-brief.rp-brief-editable .rp-brief-text {
+      flex: 1;
+      min-width: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .rp-brief.rp-brief-empty .rp-brief-text {
+      color: #6e7681;
+      font-weight: 400;
+      font-style: italic;
+    }
+    .rp-brief.rp-brief-editable .rp-brief-edit-icon {
+      opacity: 0;
+      color: #8b949e;
+      font-size: 11px;
+      flex-shrink: 0;
+      transition: opacity 0.12s ease;
+    }
+    .rp-brief.rp-brief-editable:hover .rp-brief-edit-icon,
+    .rp-brief.rp-brief-editable:focus-visible .rp-brief-edit-icon {
+      opacity: 1;
+    }
+    .rp-brief.rp-brief-editing {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .rp-brief-editor-input {
+      width: 100%;
+      min-height: 54px;
+      padding: 7px 10px;
+      border-radius: 7px;
+      border: 1px solid #388bfd;
+      background: #0d1117;
+      color: #e6edf3;
+      font-family: inherit;
+      font-size: 12.5px;
+      line-height: 1.45;
+      resize: vertical;
+    }
+    .rp-brief-editor-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .rp-brief-editor-actions button {
+      padding: 3px 10px;
+      font-size: 11.5px;
+      border-radius: 6px;
+    }
+    .rp-brief-editor-hint {
+      font-size: 11px;
+      color: #8b949e;
+      margin-left: auto;
+    }
     .rp-pill-pair { display: inline-flex; align-items: center; gap: 4px; }
     .rp-pill-pair button.rp-inline-btn { padding: 3px 8px; font-size: 11.5px; border-radius: 7px; }
     .rp-docs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -6349,6 +6421,9 @@ function renderDashboardHtml(env) {
     let currentIntervalMs = 15000;
     let pollTimer = null;
     const replyDrafts = new Map();
+    const briefDrafts = new Map();
+    let editingBriefSlug = '';
+    let savingBriefSlug = '';
 
     function esc(s) {
       return String(s ?? '')
@@ -6523,6 +6598,10 @@ function renderDashboardHtml(env) {
       gridEl.querySelectorAll('input[data-reply-input]').forEach((inp) => {
         replyDrafts.set(inp.dataset.replyInput, inp.value);
       });
+      gridEl.querySelectorAll('textarea[data-rp-brief-input]').forEach((ta) => {
+        const slug = ta.dataset.rpBriefInput;
+        if (slug) briefDrafts.set(slug, ta.value);
+      });
     }
 
     function getCardStateClass(w) {
@@ -6610,7 +6689,9 @@ function renderDashboardHtml(env) {
       // Preserve active input focus & typed text across live AJAX refreshes
       const activeEl = document.activeElement;
       const focusedSlug = activeEl?.dataset?.replyInput || '';
+      const focusedBriefSlug = activeEl?.dataset?.rpBriefInput || '';
       const selStart = activeEl?.selectionStart ?? null;
+      const selEnd = activeEl?.selectionEnd ?? selStart;
       captureDrafts();
 
       const workers = Array.isArray(data.workers) ? data.workers : [];
@@ -7533,9 +7614,26 @@ function renderDashboardHtml(env) {
           + '<button type="button" class="rp-inline-btn primary" data-rp-new-crew="' + esc(rp.slug) + '" data-tip="Provision a new Crew under ' + esc(rp.slug) + '.">🛠️ + Crew</button>'
         + '</span>';
 
+        const isEditingBrief = editingBriefSlug === rp.slug;
+        const briefDraftVal = briefDrafts.has(rp.slug) ? briefDrafts.get(rp.slug) : (rp.brief || '');
+        const isSavingBrief = savingBriefSlug === rp.slug;
+        const rpBriefHtml = isEditingBrief
+          ? '<div class="rp-brief rp-brief-editing" data-rp-brief-wrap="' + esc(rp.slug) + '">'
+              + '<textarea class="rp-brief-editor-input" data-rp-brief-input="' + esc(rp.slug) + '" placeholder="Short description of this Road Project..." ' + (isSavingBrief ? 'disabled' : '') + '>' + esc(briefDraftVal) + '</textarea>'
+              + '<div class="rp-brief-editor-actions">'
+                + '<button type="button" class="primary" data-rp-brief-save="' + esc(rp.slug) + '" ' + (isSavingBrief ? 'disabled' : '') + '>' + (isSavingBrief ? 'Saving…' : 'Save') + '</button>'
+                + '<button type="button" data-rp-brief-cancel="' + esc(rp.slug) + '" ' + (isSavingBrief ? 'disabled' : '') + '>Cancel</button>'
+                + '<span class="rp-brief-editor-hint">Enter to save · Shift+Enter for newline · Esc to cancel</span>'
+              + '</div>'
+            + '</div>'
+          : '<div class="rp-brief rp-brief-editable' + (rp.brief ? '' : ' rp-brief-empty') + '" role="button" tabindex="0" data-rp-brief-edit="' + esc(rp.slug) + '" data-tip="Click to edit project description inline">'
+              + '<span class="rp-brief-text">' + esc(rp.brief || '+ Add project description…') + '</span>'
+              + '<span class="rp-brief-edit-icon" aria-hidden="true">✎ Edit</span>'
+            + '</div>';
+
         sectionHtmlList.push(
           '<section class="road-project-section" data-road-project="' + esc(rp.slug) + '">'
-            + (rp.brief ? '<div class="rp-brief">' + esc(rp.brief) + '</div>' : '')
+            + rpBriefHtml
             + '<div class="rp-header">'
               + '<div class="rp-title-group">'
                 + '<div class="rp-title-row">'
@@ -7586,8 +7684,79 @@ function renderDashboardHtml(env) {
         if (inp) {
           inp.focus();
           if (selStart !== null) {
-            try { inp.setSelectionRange(selStart, selStart); } catch {}
+            try { inp.setSelectionRange(selStart, selEnd ?? selStart); } catch {}
           }
+        }
+      } else if (focusedBriefSlug) {
+        const ta = gridEl.querySelector('textarea[data-rp-brief-input="' + focusedBriefSlug + '"]');
+        if (ta) {
+          ta.focus();
+          if (selStart !== null) {
+            try { ta.setSelectionRange(selStart, selEnd ?? selStart); } catch {}
+          }
+        }
+      }
+    }
+
+    function openInlineRpBriefEditor(slug) {
+      if (!slug || savingBriefSlug) return;
+      const rp = (Array.isArray(latestData?.roadProjects) ? latestData.roadProjects : []).find((p) => p.slug === slug);
+      editingBriefSlug = slug;
+      briefDrafts.set(slug, rp?.brief || '');
+      if (latestData) renderWorkers(latestData);
+      const ta = gridEl.querySelector('textarea[data-rp-brief-input="' + slug + '"]');
+      if (ta) {
+        ta.focus();
+        const len = ta.value.length;
+        try { ta.setSelectionRange(len, len); } catch {}
+      }
+    }
+
+    function cancelInlineRpBriefEditor(slug) {
+      if (savingBriefSlug && savingBriefSlug === slug) return;
+      editingBriefSlug = '';
+      if (slug) briefDrafts.delete(slug);
+      if (latestData) renderWorkers(latestData);
+    }
+
+    async function saveInlineRpBrief(slug) {
+      if (!slug || savingBriefSlug) return;
+      const ta = gridEl.querySelector('textarea[data-rp-brief-input="' + slug + '"]');
+      const nextBrief = (ta ? ta.value : (briefDrafts.get(slug) || '')).trim();
+      const rp = (Array.isArray(latestData?.roadProjects) ? latestData.roadProjects : []).find((p) => p.slug === slug);
+      const prevBrief = String(rp?.brief || '').trim();
+      if (nextBrief === prevBrief) {
+        cancelInlineRpBriefEditor(slug);
+        return;
+      }
+      savingBriefSlug = slug;
+      briefDrafts.set(slug, nextBrief);
+      if (latestData) renderWorkers(latestData);
+      try {
+        const res = await fetch('/api/projects/' + encodeURIComponent(slug), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+          body: JSON.stringify({ brief: nextBrief }),
+        });
+        const data = await res.json().catch(() => ({ ok: false, error: 'Failed to update project description' }));
+        if (!res.ok || !data.ok) {
+          showBanner('err', data.error || 'Failed to update project description');
+          return;
+        }
+        if (rp) rp.brief = nextBrief;
+        editingBriefSlug = '';
+        briefDrafts.delete(slug);
+        showBanner('info', 'Updated description for "' + slug + '".');
+        if (latestData) renderWorkers(latestData);
+        loadFleet(true);
+      } catch (err) {
+        showBanner('err', 'Failed to update project description: ' + (err?.message || err));
+      } finally {
+        savingBriefSlug = '';
+        if (editingBriefSlug === slug && latestData) {
+          renderWorkers(latestData);
+          const retryTa = gridEl.querySelector('textarea[data-rp-brief-input="' + slug + '"]');
+          if (retryTa) retryTa.focus();
         }
       }
     }
@@ -7701,7 +7870,43 @@ function renderDashboardHtml(env) {
       }
     });
 
+    gridEl.addEventListener('keydown', (e) => {
+      const briefEditEl = e.target.closest('div[data-rp-brief-edit]');
+      if (briefEditEl && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        openInlineRpBriefEditor(briefEditEl.dataset.rpBriefEdit);
+        return;
+      }
+      const briefTa = e.target.closest('textarea[data-rp-brief-input]');
+      if (briefTa) {
+        const slug = briefTa.dataset.rpBriefInput;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          cancelInlineRpBriefEditor(slug);
+        } else if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          saveInlineRpBrief(slug);
+        }
+      }
+    });
+
     gridEl.addEventListener('click', async (e) => {
+      const rpBriefEditEl = e.target.closest('[data-rp-brief-edit]');
+      if (rpBriefEditEl) {
+        openInlineRpBriefEditor(rpBriefEditEl.dataset.rpBriefEdit);
+        return;
+      }
+      const rpBriefSaveBtn = e.target.closest('button[data-rp-brief-save]');
+      if (rpBriefSaveBtn) {
+        await saveInlineRpBrief(rpBriefSaveBtn.dataset.rpBriefSave);
+        return;
+      }
+      const rpBriefCancelBtn = e.target.closest('button[data-rp-brief-cancel]');
+      if (rpBriefCancelBtn) {
+        cancelInlineRpBriefEditor(rpBriefCancelBtn.dataset.rpBriefCancel);
+        return;
+      }
+
       const emptyActionBtn = e.target.closest('button[data-empty-action]');
       if (emptyActionBtn) {
         const act = emptyActionBtn.dataset.emptyAction;

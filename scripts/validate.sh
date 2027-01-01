@@ -6925,6 +6925,7 @@ assert.ok(html.includes('background: #1f242c;'), 'outer dashboard background sho
 assert.ok(html.includes('📜 crew charter'), 'crew card charter chip should say crew charter');
 assert.ok(html.includes('🏛️ + Commissioner'), 'Commissioner button should say 🏛️ + Commissioner');
 assert.ok(html.includes('empty-welcome') && html.includes('data-empty-action="commissioner"') && html.includes('data-empty-action="quick-project"'), 'empty Works must render clean Day-0 startup card with real action buttons');
+assert.ok(html.includes('rp-brief-editable') && html.includes('data-rp-brief-edit=') && html.includes('data-rp-brief-input=') && html.includes('saveInlineRpBrief'), 'div.rp-brief must be inline AJAX-editable');
 assert.ok(html.includes('id="active-projects-pill"'), 'active projects counter should sit next to Works title');
 assert.ok(html.includes('class="top-live-row"') && html.includes('id="pause-refresh-btn"') && html.includes('🔄 Refresh Now'), 'top live row should have Live, Pause/Resume Refresh, and Refresh Now');
 assert.ok(html.includes('id="top-info-help-btn"'), 'second top row should have ? help button at far right');
