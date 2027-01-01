@@ -5461,12 +5461,8 @@ function renderDashboardHtml(env) {
           <input id="drp-custom-slug" type="text" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="e.g. acme-billing" autocomplete="off" />
         </div>
         <div class="field">
-          <label for="drp-title">Session Focus / Idea (optional)</label>
-          <input id="drp-title" type="text" placeholder="e.g. Initial scoping, or update architecture &amp; constraints" autocomplete="off" />
-        </div>
-        <div class="field">
-          <label for="drp-notes">Context / Notes (optional — pre-loaded into the Commissioner prompt)</label>
-          <textarea id="drp-notes" placeholder="Optional context, constraints, or what should be scoped or updated. Existing docs are preserved as .r1.md, .r2.md..."></textarea>
+          <label for="drp-notes">Starting Context / Notes</label>
+          <textarea id="drp-notes" required placeholder="Brief context, goals, or starting instructions for this Project's Commissioner..."></textarea>
         </div>
         <label class="toggle-label" style="display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:8px;background:#0d1117;border:1px solid #30363d;color:#e6edf3">
           <input id="drp-convert-chat" type="checkbox" style="width:auto;margin-top:2px" />
@@ -9118,7 +9114,6 @@ function renderDashboardHtml(env) {
     const drpSelect = document.getElementById('drp-project-select');
     const drpCustomWrap = document.getElementById('drp-custom-wrap');
     const drpCustomSlug = document.getElementById('drp-custom-slug');
-    const drpTitleInput = document.getElementById('drp-title');
     const drpNotesInput = document.getElementById('drp-notes');
     const drpConvertChatInput = document.getElementById('drp-convert-chat');
     const dnpResultConvertChatInput = document.getElementById('dnp-result-convert-chat');
@@ -9457,15 +9452,19 @@ function renderDashboardHtml(env) {
           showBanner('err', 'Choose or enter a project slug.');
           return;
         }
-        const title = (drpTitleInput?.value || '').trim();
         const notes = (drpNotesInput?.value || '').trim();
+        if (!notes) {
+          showBanner('err', 'Enter starting context or notes for the Commissioner.');
+          if (drpNotesInput) drpNotesInput.focus();
+          return;
+        }
         const convert_existing_chat = Boolean(drpConvertChatInput?.checked);
         drpSubmitBtn.disabled = true;
         try {
           const res = await fetch('/api/standup/launch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-            body: JSON.stringify({ project_slug, title, notes, allow_existing: true, convert_existing_chat }),
+            body: JSON.stringify({ project_slug, notes, allow_existing: true, convert_existing_chat }),
           });
           const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
           if (!res.ok || !data.ok) {
