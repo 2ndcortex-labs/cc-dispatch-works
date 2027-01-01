@@ -375,7 +375,7 @@ async function checkProjectSlugAvailability(env, rawSlug) {
   return { slug, available: true, reason: '' };
 }
 
-function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', standupToken = '', isRevision = false, requestOrigin = '' }) {
+function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', standupToken = '', isRevision = false, convertExistingChat = false, requestOrigin = '' }) {
   const domain = cleanDomain(env.CF_DOMAIN) || 'mytunnels.fyi';
   const baseOrigin = String(requestOrigin || '').replace(/\/+$/, '') || `https://cc-dispatch-works.${domain}`;
   const importUrl = `${baseOrigin}/import`;
@@ -384,38 +384,58 @@ function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', s
   const cleanTitle = String(title || '').trim();
   const cleanNotes = String(notes || '').trim();
 
-  const opener = isRevision
-    ? 'Run a follow-up review and doc-update Stand-Up for existing Project "' + projectSlug + '". First call `get_project_standup_context` with `standup_token` to read current docs, recent progress, work orders, and open blockers, give me a crisp 20-second briefing on what shipped and what is blocked, and then interview me one question at a time on what needs updating.'
-    : 'Stand up a new Project using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed).';
+  const buildVariant = (convertMode) => {
+    const opener = convertMode
+      ? (isRevision
+          ? 'Convert our existing conversation above into a Works Project Commissioner session for existing Project "' + projectSlug + '". First call `get_project_standup_context` with `standup_token` to read live docs, progress, work orders, and blockers, AND review/synthesize everything we have already discussed, decided, or drafted earlier in this thread — do NOT ask me to repeat what we already covered. Reconcile our thread against the current Project state in a crisp briefing, then ask me one question at a time only on remaining gaps or conflicts before updating docs or queuing Work Orders.'
+          : 'Convert our existing conversation above into a Works Project Commissioner session for Project "' + projectSlug + '". First review and synthesize everything we have already discussed, decided, or drafted earlier in this thread — do NOT ask me to repeat what we already covered. Confirm the project slug briefly, summarize the key points you absorbed from our thread (purpose, non-goals, craft constraints, architecture/planes, and tech stack), and interview me one question at a time only on remaining gaps before generating and saving the Project docs.')
+      : (isRevision
+          ? 'Run a follow-up review and doc-update Stand-Up for existing Project "' + projectSlug + '". First call `get_project_standup_context` with `standup_token` to read current docs, recent progress, work orders, and open blockers, give me a crisp 20-second briefing on what shipped and what is blocked, and then interview me one question at a time on what needs updating.'
+          : 'Stand up a new Project using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed).');
 
-  const lines = [
-    postUrl
-      ? opener + ' Whenever docs are ready — and anytime I later ask you to revise or update them — call `post_standup_docs` with `standup_token` (or HTTP POST to `STANDUP_POST_URL`) so they are saved directly to this Project (existing docs are automatically preserved with .r1.md/.r2.md revision suffixes). If neither the MCP tool nor outbound HTTP is available, output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.'
-      : opener + ' When I later send "generate bundle", output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.',
-    '',
-    '- Project slug: ' + projectSlug,
-    ...(isRevision ? ['- Mode: Follow-up review & doc update (call `get_project_standup_context` first; only post new or updated files)'] : []),
-    ...(standupToken ? ['- STANDUP_TOKEN: ' + standupToken] : []),
-    ...(postUrl ? ['- STANDUP_POST_URL: ' + postUrl] : []),
-    '- Dispatch import URL (fallback): ' + importUrl,
-  ];
-  if (cleanTitle) lines.push((isRevision ? '- Revision focus: ' : '- Seed idea: ') + cleanTitle);
-  if (cleanNotes) lines.push('- Notes: ' + cleanNotes);
+    const lines = [
+      postUrl
+        ? opener + ' Whenever docs are ready — and anytime I later ask you to revise or update them — call `post_standup_docs` with `standup_token` (or HTTP POST to `STANDUP_POST_URL`) so they are saved directly to this Project (existing docs are automatically preserved with .r1.md/.r2.md revision suffixes). If neither the MCP tool nor outbound HTTP is available, output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.'
+        : opener + ' When I later send "generate bundle", output a single fenced markdown super-docs-bundle for project=' + projectSlug + ' and put Open Dispatch Import → ' + importUrl + ' directly below the code block.',
+      '',
+      '- Project slug: ' + projectSlug,
+      ...(convertMode
+        ? ['- Mode: Convert existing chat thread into Commissioner (absorb all prior context in this conversation first; skip already-answered questions' + (isRevision ? '; call `get_project_standup_context` to reconcile with existing Project docs' : '') + ')']
+        : (isRevision ? ['- Mode: Follow-up review & doc update (call `get_project_standup_context` first; only post new or updated files)'] : [])),
+      ...(standupToken ? ['- STANDUP_TOKEN: ' + standupToken] : []),
+      ...(postUrl ? ['- STANDUP_POST_URL: ' + postUrl] : []),
+      '- Dispatch import URL (fallback): ' + importUrl,
+    ];
+    if (cleanTitle) lines.push((isRevision ? '- Revision focus: ' : '- Seed idea: ') + cleanTitle);
+    if (cleanNotes) lines.push('- Notes: ' + cleanNotes);
 
-  const plainPrompt = lines.join('\n');
-  const geminiPrompt = '/works-project-commissioner\n\n' + plainPrompt;
-  const encoded = encodeURIComponent(plainPrompt);
+    const plainPrompt = lines.join('\n');
+    const geminiPrompt = '/works-project-commissioner\n\n' + plainPrompt;
+    const encoded = encodeURIComponent(plainPrompt);
+    return {
+      plainPrompt,
+      geminiPrompt,
+      claudeUrl: `https://claude.ai/new?q=${encoded}`,
+      chatgptUrl: `https://chatgpt.com/?q=${encoded}`,
+    };
+  };
+
+  const standard = buildVariant(false);
+  const converted = buildVariant(true);
+  const active = convertExistingChat ? converted : standard;
   return {
     project_slug: projectSlug,
     isRevision: Boolean(isRevision),
+    convertExistingChat: Boolean(convertExistingChat),
     standupToken,
     postUrl,
     mcpUrl,
     importUrl,
-    plainPrompt,
-    geminiPrompt,
-    claudeUrl: `https://claude.ai/new?q=${encoded}`,
-    chatgptUrl: `https://chatgpt.com/?q=${encoded}`,
+    ...active,
+    variants: {
+      standard,
+      convertExistingChat: converted,
+    },
   };
 }
 
@@ -5319,7 +5339,10 @@ function renderDashboardHtml(env) {
     <div class="modal">
       <div class="modal-head">
         <h2>🏛️ Commissioner — Scoping &amp; Review</h2>
-        <button type="button" data-close-modal="new-project-modal">✕</button>
+        <div style="display:inline-flex;align-items:center;gap:6px">
+          <button type="button" class="help-circle" data-open-group-help="commissioner-launch" data-tip="Help: How to launch a Works Project Commissioner, convert an existing chat thread, manage scoped 1-year tokens, and connect Gemini or Codex." aria-label="Launch Commissioner Help">?</button>
+          <button type="button" data-close-modal="new-project-modal">✕</button>
+        </div>
       </div>
       <div id="dnp-tabs" style="display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #373e47;padding-bottom:8px">
         <button type="button" class="primary" data-dnp-tab="revise">📋 Existing Project</button>
@@ -5341,6 +5364,13 @@ function renderDashboardHtml(env) {
           <label for="dnp-notes">Initial Notes / Brain-Dump (pre-loaded into the Stand-Up interview)</label>
           <textarea id="dnp-notes" placeholder="Optional context, constraints, or rough thoughts..."></textarea>
         </div>
+        <label class="toggle-label" style="display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:8px;background:#0d1117;border:1px solid #30363d;color:#e6edf3">
+          <input id="dnp-convert-chat" type="checkbox" style="width:auto;margin-top:2px" />
+          <span>
+            <strong>Convert Existing Chat to a Commissioner</strong>
+            <span style="display:block;font-size:11.5px;color:#8b949e;margin-top:2px">Tailors the prompt to paste into an existing brainstorming thread so the Commissioner absorbs what you already discussed instead of starting from scratch.</span>
+          </span>
+        </label>
         <div style="display:flex;justify-content:flex-end;gap:8px">
           <button type="button" data-close-modal="new-project-modal">Cancel</button>
           <button id="dnp-submit-btn" type="submit" class="primary">Prepare Stand-Up Interview</button>
@@ -5366,6 +5396,13 @@ function renderDashboardHtml(env) {
           <label for="drp-notes">Revision Notes (pre-loaded into the Stand-Up interview)</label>
           <textarea id="drp-notes" placeholder="What changed or what docs should be updated? Prior docs are preserved as .r1.md, .r2.md..."></textarea>
         </div>
+        <label class="toggle-label" style="display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:8px;background:#0d1117;border:1px solid #30363d;color:#e6edf3">
+          <input id="drp-convert-chat" type="checkbox" style="width:auto;margin-top:2px" />
+          <span>
+            <strong>Convert Existing Chat to a Commissioner</strong>
+            <span style="display:block;font-size:11.5px;color:#8b949e;margin-top:2px">Tailors the prompt to paste into an existing brainstorming thread — synthesizes prior chat context and reconciles it with live Project docs.</span>
+          </span>
+        </label>
         <div style="display:flex;justify-content:flex-end;gap:8px">
           <button type="button" data-close-modal="new-project-modal">Cancel</button>
           <button id="drp-submit-btn" type="submit" class="primary">Mint Revision Stand-Up Link</button>
@@ -5385,6 +5422,13 @@ function renderDashboardHtml(env) {
 
       <div id="dnp-result" style="display:none;flex-direction:column;gap:10px">
         <div id="dnp-result-msg" style="padding:9px 12px;border-radius:8px;background:#052e16;border:1px solid #16a34a;color:#bbf7d0;font-size:13px"></div>
+        <label class="toggle-label" style="display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:8px;background:#0d1117;border:1px solid #30363d;color:#e6edf3">
+          <input id="dnp-result-convert-chat" type="checkbox" style="width:auto;margin-top:2px" />
+          <span>
+            <strong>Convert Existing Chat to a Commissioner</strong>
+            <span style="display:block;font-size:11.5px;color:#8b949e;margin-top:2px">Toggle anytime to switch the kickoff prompt below between a fresh Commissioner chat and converting an existing thread.</span>
+          </span>
+        </label>
         <div style="font-size:12px;color:var(--muted)">Launch the Stand-Up interview (voice or typed, phone or desktop) with your idea and unique post endpoint pre-loaded. Reposts automatically keep prior doc revisions (<code>.r1.md</code>, <code>.r2.md</code>):</div>
         <div id="dnp-post-url-wrap" style="display:none;flex-direction:column;gap:4px">
           <div style="font-size:11px;color:var(--muted);font-weight:600">Unique Stand-Up POST URL (scoped to this project only):</div>
@@ -8827,6 +8871,7 @@ function renderDashboardHtml(env) {
     const dnpSlugInput = document.getElementById('dnp-slug');
     const dnpTitleInput = document.getElementById('dnp-title');
     const dnpNotesInput = document.getElementById('dnp-notes');
+    const dnpConvertChatInput = document.getElementById('dnp-convert-chat');
     const dnpSlugStatus = document.getElementById('dnp-slug-status');
     const dnpSubmitBtn = document.getElementById('dnp-submit-btn');
     let dnpLastLaunch = null;
@@ -8870,12 +8915,42 @@ function renderDashboardHtml(env) {
     const drpCustomSlug = document.getElementById('drp-custom-slug');
     const drpTitleInput = document.getElementById('drp-title');
     const drpNotesInput = document.getElementById('drp-notes');
+    const drpConvertChatInput = document.getElementById('drp-convert-chat');
+    const dnpResultConvertChatInput = document.getElementById('dnp-result-convert-chat');
     const drpSubmitBtn = document.getElementById('drp-submit-btn');
     const dnpSessionsPanel = document.getElementById('dnp-sessions-panel');
     const dnpSessionsList = document.getElementById('dnp-sessions-list');
     const dnpSessionsCount = document.getElementById('dnp-sessions-count');
     const dnpTabsEl = document.getElementById('dnp-tabs');
     let dnpActiveTab = 'new';
+
+    function getActiveDnpVariant() {
+      if (!dnpLastLaunch) return null;
+      const convertOn = Boolean(dnpResultConvertChatInput?.checked);
+      if (dnpLastLaunch.variants) {
+        return convertOn ? (dnpLastLaunch.variants.convertExistingChat || dnpLastLaunch) : (dnpLastLaunch.variants.standard || dnpLastLaunch);
+      }
+      return dnpLastLaunch;
+    }
+
+    function applyDnpLaunchVariantUi() {
+      if (!dnpLastLaunch) return;
+      const convertOn = Boolean(dnpResultConvertChatInput?.checked);
+      const variant = getActiveDnpVariant();
+      document.getElementById('dnp-prompt-box').textContent = variant?.geminiPrompt || '';
+      document.getElementById('dnp-claude-link').href = variant?.claudeUrl || 'https://claude.ai/new';
+      document.getElementById('dnp-chatgpt-link').href = variant?.chatgptUrl || 'https://chatgpt.com/';
+      const geminiBtn = document.getElementById('dnp-gemini-btn');
+      if (geminiBtn) {
+        geminiBtn.textContent = convertOn
+          ? '📋 Copy Prompt (Paste into Existing Chat)'
+          : '🎙️ Copy & Open Gemini';
+      }
+      const promptDetails = document.getElementById('dnp-prompt-box')?.closest('details');
+      if (promptDetails && convertOn) {
+        promptDetails.open = true;
+      }
+    }
 
     function showDnpLaunchResult(data, msgText) {
       dnpLastLaunch = data;
@@ -8892,11 +8967,20 @@ function renderDashboardHtml(env) {
       } else if (dUrlWrap) {
         dUrlWrap.style.display = 'none';
       }
-      document.getElementById('dnp-prompt-box').textContent = data.geminiPrompt || '';
-      document.getElementById('dnp-claude-link').href = data.claudeUrl || 'https://claude.ai/new';
-      document.getElementById('dnp-chatgpt-link').href = data.chatgptUrl || 'https://chatgpt.com/';
+      if (dnpResultConvertChatInput) {
+        dnpResultConvertChatInput.checked = Boolean(data.convertExistingChat);
+      }
+      applyDnpLaunchVariantUi();
       loadStandupSessionsList();
       loadFleet(true);
+    }
+
+    if (dnpResultConvertChatInput) {
+      dnpResultConvertChatInput.addEventListener('change', () => {
+        if (dnpConvertChatInput) dnpConvertChatInput.checked = dnpResultConvertChatInput.checked;
+        if (drpConvertChatInput) drpConvertChatInput.checked = dnpResultConvertChatInput.checked;
+        applyDnpLaunchVariantUi();
+      });
     }
 
     async function loadExistingProjectsDropdown(preselectSlug = '') {
@@ -9170,12 +9254,13 @@ function renderDashboardHtml(env) {
         }
         const title = (drpTitleInput?.value || '').trim();
         const notes = (drpNotesInput?.value || '').trim();
+        const convert_existing_chat = Boolean(drpConvertChatInput?.checked);
         drpSubmitBtn.disabled = true;
         try {
           const res = await fetch('/api/standup/launch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-            body: JSON.stringify({ project_slug, title, notes, allow_existing: true }),
+            body: JSON.stringify({ project_slug, title, notes, allow_existing: true, convert_existing_chat }),
           });
           const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
           if (!res.ok || !data.ok) {
@@ -9194,12 +9279,13 @@ function renderDashboardHtml(env) {
         const project_slug = (dnpSlugInput.value || '').trim().toLowerCase();
         const title = (dnpTitleInput.value || '').trim();
         const notes = (dnpNotesInput.value || '').trim();
+        const convert_existing_chat = Boolean(dnpConvertChatInput?.checked);
         dnpSubmitBtn.disabled = true;
         try {
           const res = await fetch('/api/standup/launch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-            body: JSON.stringify({ project_slug, title, notes }),
+            body: JSON.stringify({ project_slug, title, notes, convert_existing_chat }),
           });
           const data = await res.json().catch(() => ({ ok: false, error: 'Failed' }));
           if (!res.ok || !data.ok) {
@@ -9224,19 +9310,24 @@ function renderDashboardHtml(env) {
       document.getElementById('dnp-gemini-btn').addEventListener('click', async () => {
         if (!dnpLastLaunch) return;
         const btn = document.getElementById('dnp-gemini-btn');
+        const convertOn = Boolean(dnpResultConvertChatInput?.checked);
+        const variant = getActiveDnpVariant();
         try {
-          await navigator.clipboard.writeText(dnpLastLaunch.geminiPrompt || '');
+          await navigator.clipboard.writeText(variant?.geminiPrompt || '');
           const orig = btn.textContent;
-          btn.textContent = '✓ Copied — Opening Gemini…';
+          btn.textContent = convertOn ? '✓ Copied — Paste into Existing Chat' : '✓ Copied — Opening Gemini…';
           setTimeout(() => { btn.textContent = orig; }, 2200);
         } catch {}
-        window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer');
+        if (!convertOn) {
+          window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer');
+        }
       });
       document.getElementById('dnp-copy-btn').addEventListener('click', async () => {
         if (!dnpLastLaunch) return;
         const btn = document.getElementById('dnp-copy-btn');
+        const variant = getActiveDnpVariant();
         try {
-          await navigator.clipboard.writeText(dnpLastLaunch.geminiPrompt || '');
+          await navigator.clipboard.writeText(variant?.geminiPrompt || '');
           const orig = btn.textContent;
           btn.textContent = '✓ Copied';
           setTimeout(() => { btn.textContent = orig; }, 1600);
@@ -9578,6 +9669,18 @@ function renderDashboardHtml(env) {
           ['Logs, Costs &amp; Fallbacks', 'Click <strong>Manage BYOK Keys &amp; Logs ↗</strong> to view per-request token usage, latency, errors, and costs tagged by <code>works</code>, <code>project</code>, <code>crew</code>, and <code>tier</code>, or configure automatic provider fallbacks and rate limits directly in Cloudflare AI Gateway.'],
         ],
         showFooterLinks: false,
+      },
+      'commissioner-launch': {
+        title: '🏛️ Launch Works Project Commissioner',
+        intro: 'A Works Project Commissioner (1 per Project, voice or typed in Gemini, Codex, Claude, or ChatGPT) scopes strategy, writes Project docs & mandated Project guidebooks, tracks progress, and queues Work Orders.',
+        items: [
+          ['📋 Existing Project (Best Route)', 'Create your Project stub via <strong>+ Project</strong> first, then pick it here to mint a scoped 1-year Commissioner link. Re-launching on an existing Project pulls live docs, progress, and blockers via <code>get_project_standup_context</code>.'],
+          ['➕ New Project', 'Creates a fresh Project slug on the fly and mints its Commissioner link in one step (creating the Project stub first is still recommended when you want to wire repos or API Keys up front).'],
+          ['🔄 Convert Existing Chat to a Commissioner', 'Check this when you already have an active brainstorming or planning chat thread. Instead of starting from scratch, the kickoff prompt instructs the Commissioner to synthesize everything already discussed in that thread, skip re-asking settled questions, and ask only for remaining gaps before saving docs to this Project. You can toggle it before minting or live on the result screen.'],
+          ['🔗 Active Links (Revocable Tokens)', 'Every Commissioner link mints a 1-year <code>STANDUP_TOKEN</code> pinned strictly to one Project in D1. Existing docs are automatically versioned (<code>.r1.md</code>, <code>.r2.md</code>) on updates, and any token can be revoked anytime under <strong>Active Links</strong>.'],
+          ['🔌 One-Time & Per-Works Connectors', 'One-time setup in Gemini/Codex: add Connector <code>https://commissioners.cc-dispatch.app/mcp</code> (no auth) and install the <code>works-project-commissioner</code> Skill. Once per Works: add Connector <code>https://&lt;works-host&gt;/mcp/project</code> (no auth; tool calls authenticate with your minted <code>STANDUP_TOKEN</code>).'],
+        ],
+        showFooterLinks: true,
       },
       'project-header': {
         title: '🛣️ Road Project Controls & Project Docs',
@@ -12450,6 +12553,7 @@ export default {
           notes: finalNotes,
           standupToken: session?.token || '',
           isRevision: allowExisting,
+          convertExistingChat: Boolean(body?.convert_existing_chat ?? body?.convertExistingChat),
           requestOrigin: url.origin,
         });
         return jsonResponse({

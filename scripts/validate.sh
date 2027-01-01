@@ -4597,6 +4597,20 @@ const dashUiHtml = await rDashUi.text();
 assert.ok(dashUiHtml.includes('dash-revise-project-form'));
 assert.ok(dashUiHtml.includes('dnp-sessions-panel'));
 assert.ok(dashUiHtml.includes('data-dnp-tab="sessions"'));
+assert.ok(dashUiHtml.includes('id="dnp-convert-chat"') && dashUiHtml.includes('id="drp-convert-chat"') && dashUiHtml.includes('id="dnp-result-convert-chat"'), 'Launch Commissioner modal must include Convert Existing Chat checkbox on forms and result screen');
+assert.ok(dashUiHtml.includes('data-open-group-help="commissioner-launch"') && dashUiHtml.includes("'commissioner-launch':"), 'Launch Commissioner modal must include ? help button and help content');
+
+const rConvLaunch = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/launch', {
+  method: 'POST',
+  headers: { 'Cf-Access-Jwt-Assertion': 'fake', 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+  body: JSON.stringify({ project_slug: 'billing-v2', title: 'Migrate chat', allow_existing: true, convert_existing_chat: true }),
+}), env);
+assert.equal(rConvLaunch.status, 201);
+const convLaunchData = await rConvLaunch.json();
+assert.equal(convLaunchData.convertExistingChat, true);
+assert.ok(convLaunchData.geminiPrompt.includes('Convert our existing conversation above into a Works Project Commissioner session'));
+assert.ok(convLaunchData.variants?.standard?.geminiPrompt && convLaunchData.variants?.convertExistingChat?.geminiPrompt);
+assert.notEqual(convLaunchData.variants.standard.geminiPrompt, convLaunchData.variants.convertExistingChat.geminiPrompt);
 assert.ok(dashUiHtml.includes('works-create-bar'));
 assert.ok(!dashUiHtml.includes('open-new-super-btn'));
 assert.ok(dashUiHtml.includes('new-super-modal'));
