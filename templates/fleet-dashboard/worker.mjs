@@ -391,7 +391,7 @@ function buildStandupLaunchPayload(env, { projectSlug, title = '', notes = '', s
           : 'Convert our existing conversation above into a Works Project Commissioner session for Project "' + projectSlug + '". First review and synthesize everything we have already discussed, decided, or drafted earlier in this thread — do NOT ask me to repeat what we already covered. Confirm the project slug briefly, summarize the key points you absorbed from our thread (purpose, non-goals, craft constraints, architecture/planes, and tech stack), and interview me one question at a time only on remaining gaps before generating and saving the Project docs.')
       : (isRevision
           ? 'Run a follow-up review and doc-update Stand-Up for existing Project "' + projectSlug + '". First call `get_project_standup_context` with `standup_token` to read current docs, recent progress, work orders, and open blockers, give me a crisp 20-second briefing on what shipped and what is blocked, and then interview me one question at a time on what needs updating.'
-          : 'Stand up a new Project using this seed idea. Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed).');
+          : 'Start initial scoping for Project "' + projectSlug + '". Extract everything below first, confirm the slug briefly, and start interviewing me one question at a time (voice or typed).');
 
     const lines = [
       postUrl
@@ -5419,7 +5419,7 @@ function renderDashboardHtml(env) {
       <div id="dnp-tabs" style="display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #373e47;padding-bottom:8px">
         <button type="button" class="primary" data-dnp-tab="revise">📋 Existing Project</button>
         <button type="button" data-dnp-tab="new">➕ New Project</button>
-        <button type="button" data-dnp-tab="sessions">🔗 Active Links <span id="dnp-sessions-count" style="opacity:0.8"></span></button>
+        <button type="button" data-dnp-tab="sessions">🔗 Active Tokens <span id="dnp-sessions-count" style="opacity:0.8"></span></button>
       </div>
 
       <form id="dash-new-project-form" style="display:flex;flex-direction:column;gap:12px">
@@ -5433,7 +5433,7 @@ function renderDashboardHtml(env) {
           <input id="dnp-title" type="text" required placeholder="e.g. Billing portal with usage alerts" autocomplete="off" />
         </div>
         <div class="field">
-          <label for="dnp-notes">Initial Notes / Brain-Dump (pre-loaded into the Stand-Up interview)</label>
+          <label for="dnp-notes">Context / Notes (optional — pre-loaded into the Commissioner prompt)</label>
           <textarea id="dnp-notes" placeholder="Optional context, constraints, or rough thoughts..."></textarea>
         </div>
         <label class="toggle-label" style="display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:8px;background:#0d1117;border:1px solid #30363d;color:#e6edf3">
@@ -5445,7 +5445,7 @@ function renderDashboardHtml(env) {
         </label>
         <div style="display:flex;justify-content:flex-end;gap:8px">
           <button type="button" data-close-modal="new-project-modal">Cancel</button>
-          <button id="dnp-submit-btn" type="submit" class="primary">Prepare Stand-Up Interview</button>
+          <button id="dnp-submit-btn" type="submit" class="primary">Create Project &amp; Generate Prompt</button>
         </div>
       </form>
 
@@ -5461,12 +5461,12 @@ function renderDashboardHtml(env) {
           <input id="drp-custom-slug" type="text" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="e.g. acme-billing" autocomplete="off" />
         </div>
         <div class="field">
-          <label for="drp-title">Revision Focus (optional)</label>
-          <input id="drp-title" type="text" placeholder="e.g. Add webhook plane to geometry & tighten red lines" autocomplete="off" />
+          <label for="drp-title">Session Focus / Idea (optional)</label>
+          <input id="drp-title" type="text" placeholder="e.g. Initial scoping, or add webhook plane &amp; tighten red lines" autocomplete="off" />
         </div>
         <div class="field">
-          <label for="drp-notes">Revision Notes (pre-loaded into the Stand-Up interview)</label>
-          <textarea id="drp-notes" placeholder="What changed or what docs should be updated? Prior docs are preserved as .r1.md, .r2.md..."></textarea>
+          <label for="drp-notes">Context / Notes (optional — pre-loaded into the Commissioner prompt)</label>
+          <textarea id="drp-notes" placeholder="Optional context, constraints, or what should be scoped or updated. Existing docs are preserved as .r1.md, .r2.md..."></textarea>
         </div>
         <label class="toggle-label" style="display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:8px;background:#0d1117;border:1px solid #30363d;color:#e6edf3">
           <input id="drp-convert-chat" type="checkbox" style="width:auto;margin-top:2px" />
@@ -5477,13 +5477,13 @@ function renderDashboardHtml(env) {
         </label>
         <div style="display:flex;justify-content:flex-end;gap:8px">
           <button type="button" data-close-modal="new-project-modal">Cancel</button>
-          <button id="drp-submit-btn" type="submit" class="primary">Mint Revision Stand-Up Link</button>
+          <button id="drp-submit-btn" type="submit" class="primary">Generate Commissioner Prompt</button>
         </div>
       </form>
 
       <div id="dnp-sessions-panel" style="display:none;flex-direction:column;gap:10px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <div style="font-size:12px;color:var(--muted)">Each Stand-Up link is pinned strictly to one Project in SQLite. Revoke a link anytime to block further posts.</div>
+          <div style="font-size:12px;color:var(--muted)">Each Commissioner prompt embeds a 1-year scoped token pinned strictly to one Project in SQLite. Revoke a token anytime to block further posts.</div>
           <button type="button" id="dnp-sessions-refresh-btn">Refresh</button>
         </div>
         <div id="dnp-sessions-list" style="display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto"></div>
@@ -5501,9 +5501,9 @@ function renderDashboardHtml(env) {
             <span style="display:block;font-size:11.5px;color:#8b949e;margin-top:2px">Toggle anytime to switch the kickoff prompt below between a fresh Commissioner chat and converting an existing thread.</span>
           </span>
         </label>
-        <div style="font-size:12px;color:var(--muted)">Launch the Stand-Up interview (voice or typed, phone or desktop) with your idea and unique post endpoint pre-loaded. Reposts automatically keep prior doc revisions (<code>.r1.md</code>, <code>.r2.md</code>):</div>
+        <div style="font-size:12px;color:var(--muted)">Paste the prompt below into Gemini, Codex, Claude, or ChatGPT — it already includes your scoped 1-year token and Project context. Doc updates automatically preserve prior versions (<code>.r1.md</code>, <code>.r2.md</code>):</div>
         <div id="dnp-post-url-wrap" style="display:none;flex-direction:column;gap:4px">
-          <div style="font-size:11px;color:var(--muted);font-weight:600">Unique Stand-Up POST URL (scoped to this project only):</div>
+          <div style="font-size:11px;color:var(--muted);font-weight:600">Scoped Commissioner POST URL (fallback — token is already inside the prompt):</div>
           <div style="display:flex;gap:6px;align-items:center">
             <input id="dnp-post-url" type="text" readonly style="flex:1;font-family:ui-monospace,monospace;font-size:11.5px" />
             <button type="button" id="dnp-copy-url-btn">Copy URL</button>
@@ -9234,7 +9234,7 @@ function renderDashboardHtml(env) {
         const activeCount = sessions.filter((s) => s.status === 'active').length;
         if (dnpSessionsCount) dnpSessionsCount.textContent = activeCount ? '(' + activeCount + ')' : '';
         if (sessions.length === 0) {
-          dnpSessionsList.innerHTML = '<div style="padding:12px;border:1px dashed var(--border);border-radius:8px;color:var(--muted);font-size:12px;text-align:center">No Stand-Up links minted yet.</div>';
+          dnpSessionsList.innerHTML = '<div style="padding:12px;border:1px dashed var(--border);border-radius:8px;color:var(--muted);font-size:12px;text-align:center">No active Commissioner tokens yet.</div>';
           return;
         }
         dnpSessionsList.innerHTML = sessions.map((s) => {
@@ -9472,7 +9472,7 @@ function renderDashboardHtml(env) {
             showBanner('err', data.error || 'Failed to prepare revision stand-up');
             return;
           }
-          showDnpLaunchResult(data, '✓ Revision Stand-Up link ready for "' + data.project_slug + '".');
+          showDnpLaunchResult(data, '✓ Commissioner prompt & scoped token ready for "' + data.project_slug + '".');
         } finally {
           drpSubmitBtn.disabled = false;
         }
@@ -9497,7 +9497,7 @@ function renderDashboardHtml(env) {
             showBanner('err', data.error || 'Failed to prepare stand-up');
             return;
           }
-          showDnpLaunchResult(data, '✓ "' + data.project_slug + '" is ready for Stand-Up.');
+          showDnpLaunchResult(data, '✓ Project "' + data.project_slug + '" created — Commissioner prompt & scoped token ready.');
         } finally {
           dnpSubmitBtn.disabled = false;
         }
@@ -9879,11 +9879,11 @@ function renderDashboardHtml(env) {
         title: '🏛️ Launch Works Project Commissioner',
         intro: 'A Works Project Commissioner (1 per Project, voice or typed in Gemini, Codex, Claude, or ChatGPT) scopes strategy, writes Project docs & mandated Project guidebooks, tracks progress, and queues Work Orders.',
         items: [
-          ['📋 Existing Project (Best Route)', 'Create your Project stub via <strong>+ Project</strong> first, then pick it here to mint a scoped 1-year Commissioner link. Re-launching on an existing Project pulls live docs, progress, and blockers via <code>get_project_standup_context</code>.'],
-          ['➕ New Project', 'Creates a fresh Project slug on the fly and mints its Commissioner link in one step (creating the Project stub first is still recommended when you want to wire repos or API Keys up front).'],
-          ['🔄 Convert Existing Chat to a Commissioner', 'Check this when you already have an active brainstorming or planning chat thread. Instead of starting from scratch, the kickoff prompt instructs the Commissioner to synthesize everything already discussed in that thread, skip re-asking settled questions, and ask only for remaining gaps before saving docs to this Project. You can toggle it before minting or live on the result screen.'],
-          ['🔗 Active Links (Revocable Tokens)', 'Every Commissioner link mints a 1-year <code>STANDUP_TOKEN</code> pinned strictly to one Project in D1. Existing docs are automatically versioned (<code>.r1.md</code>, <code>.r2.md</code>) on updates, and any token can be revoked anytime under <strong>Active Links</strong>.'],
-          ['🔌 One-Time & Per-Works Connectors', 'One-time setup in Gemini/Codex: add Connector <code>https://commissioners.cc-dispatch.app/mcp</code> (no auth) and install the <code>works-project-commissioner</code> Skill. Once per Works: add Connector <code>https://&lt;works-host&gt;/mcp/project</code> (no auth; tool calls authenticate with your minted <code>STANDUP_TOKEN</code>).'],
+          ['📋 Existing Project (Best Route)', 'Create your Project stub via <strong>+ Project</strong> first, then pick it here to generate a Commissioner prompt with an embedded 1-year scoped token. For a fresh stub with no docs yet, the prompt starts initial scoping; for a Project that already has docs, it pulls live docs, progress, and blockers via <code>get_project_standup_context</code>.'],
+          ['➕ New Project', 'Creates a fresh Project slug on the fly and generates its Commissioner prompt &amp; token in one step (creating the Project stub first is still recommended when you want to wire repos or API Keys up front).'],
+          ['🔄 Convert Existing Chat to a Commissioner', 'Check this when you already have an active brainstorming or planning chat thread. Instead of starting from scratch, the kickoff prompt instructs the Commissioner to synthesize everything already discussed in that thread, skip re-asking settled questions, and ask only for remaining gaps before saving docs to this Project. You can toggle it before generating or live on the result screen.'],
+          ['🔗 Active Tokens (Revocable)', 'Every generated prompt embeds a 1-year <code>STANDUP_TOKEN</code> pinned strictly to one Project in D1. Existing docs are automatically versioned (<code>.r1.md</code>, <code>.r2.md</code>) on updates, and any token can be revoked anytime under <strong>Active Tokens</strong>.'],
+          ['🔌 One-Time & Per-Works Connectors', 'One-time setup in Gemini/Codex: add Connector <code>https://commissioners.cc-dispatch.app/mcp</code> (no auth) and install the <code>works-project-commissioner</code> Skill. Once per Works: add Connector <code>https://&lt;works-host&gt;/mcp/project</code> (no auth; the Commissioner reads <code>STANDUP_TOKEN</code> straight from your pasted prompt).'],
         ],
         showFooterLinks: true,
       },
@@ -12734,13 +12734,57 @@ export default {
 
         let session = null;
         let roadProject = null;
-        if (env.DB) {
+        let hasExistingDocs = false;
+        if (allowExisting) {
+          const priorProj = env.DB ? await getRoadProject(env.DB, projectSlug).catch(() => null) : null;
+          if (priorProj?.super_docs_ready) {
+            hasExistingDocs = true;
+          }
+          if (!hasExistingDocs && env.DB) {
+            const priorSessions = await listStandupSessions(env.DB, { projectSlug, status: 'all', limit: 25 }).catch(() => []);
+            if (Array.isArray(priorSessions) && priorSessions.some((s) => Number(s.post_count || 0) > 0)) {
+              hasExistingDocs = true;
+            }
+          }
+          if (!hasExistingDocs && env.SUPER_DOCS_REPO) {
+            try {
+              const docsSummary = await getSuperDocsSummary(env);
+              const projDocs = docsSummary?.projects?.[projectSlug];
+              if (projDocs && Array.isArray(projDocs.files) && projDocs.files.length > 0) {
+                hasExistingDocs = true;
+              }
+            } catch {
+              // Best-effort super-docs check
+            }
+          }
+          if (!finalTitle && !finalNotes && priorProj?.brief) {
+            finalNotes = priorProj.brief;
+          }
+          if (env.DB) {
+            const briefText = [finalTitle, finalNotes].filter(Boolean).join(' — ');
+            roadProject = await upsertRoadProject(env.DB, {
+              slug: projectSlug,
+              name: priorProj?.name || projectSlug,
+              brief: briefText || priorProj?.brief || '',
+              status: priorProj?.status || (hasExistingDocs ? 'active' : 'briefing'),
+              superDocsReady: Boolean(priorProj?.super_docs_ready || hasExistingDocs),
+              actor: auth.actor || 'operator',
+            });
+            session = await createStandupSession(env.DB, {
+              projectSlug,
+              crewSlug,
+              title: finalTitle,
+              ideaId,
+              actor: auth.actor || 'operator',
+            });
+          }
+        } else if (env.DB) {
           const briefText = [finalTitle, finalNotes].filter(Boolean).join(' — ');
           roadProject = await upsertRoadProject(env.DB, {
             slug: projectSlug,
             name: projectSlug,
             brief: briefText,
-            status: allowExisting ? 'active' : 'briefing',
+            status: 'briefing',
             actor: auth.actor || 'operator',
           });
           session = await createStandupSession(env.DB, {
@@ -12752,12 +12796,13 @@ export default {
           });
         }
 
+        const isRevision = Boolean(allowExisting && hasExistingDocs);
         const launch = buildStandupLaunchPayload(env, {
           projectSlug,
           title: finalTitle,
           notes: finalNotes,
           standupToken: session?.token || '',
-          isRevision: allowExisting,
+          isRevision,
           convertExistingChat: Boolean(body?.convert_existing_chat ?? body?.convertExistingChat),
           requestOrigin: url.origin,
         });

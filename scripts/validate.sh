@@ -4599,6 +4599,25 @@ assert.ok(dashUiHtml.includes('dnp-sessions-panel'));
 assert.ok(dashUiHtml.includes('data-dnp-tab="sessions"'));
 assert.ok(dashUiHtml.includes('id="dnp-convert-chat"') && dashUiHtml.includes('id="drp-convert-chat"') && dashUiHtml.includes('id="dnp-result-convert-chat"'), 'Launch Commissioner modal must include Convert Existing Chat checkbox on forms and result screen');
 assert.ok(dashUiHtml.includes('data-open-group-help="commissioner-launch"') && dashUiHtml.includes("'commissioner-launch':"), 'Launch Commissioner modal must include ? help button and help content');
+assert.ok(dashUiHtml.includes('Generate Commissioner Prompt') && dashUiHtml.includes('Create Project &amp; Generate Prompt') && dashUiHtml.includes('🔗 Active Tokens'), 'Launch Commissioner modal must use plain-English button and tab labels');
+
+// Launching Commissioner on a fresh Project stub (allow_existing: true, 0 docs yet) uses initial-scoping opener (isRevision: false) and preserves stub name/brief
+await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/projects', {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${adminTok}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ slug: 'fresh-stub', name: 'Fresh Stub App', brief: 'Initial stub description' }),
+}), env);
+const rStubLaunch = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/launch', {
+  method: 'POST',
+  headers: { 'Cf-Access-Jwt-Assertion': 'fake', 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+  body: JSON.stringify({ project_slug: 'fresh-stub', allow_existing: true }),
+}), env);
+assert.equal(rStubLaunch.status, 201);
+const stubLaunchData = await rStubLaunch.json();
+assert.equal(stubLaunchData.isRevision, false, 'fresh Project stub with no docs yet must use initial-scoping opener (isRevision=false)');
+assert.ok(stubLaunchData.geminiPrompt.includes('Start initial scoping for Project "fresh-stub"'));
+assert.ok(stubLaunchData.geminiPrompt.includes('Initial stub description'), 'stub brief should pre-load into Commissioner notes');
+assert.equal(stubLaunchData.project?.name, 'Fresh Stub App', 'launching Commissioner on a stub must preserve its Display Name');
 
 const rConvLaunch = await worker.fetch(new Request('https://cc-dispatch-works.mytunnels.fyi/api/standup/launch', {
   method: 'POST',
