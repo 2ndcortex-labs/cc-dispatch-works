@@ -5462,7 +5462,7 @@ function renderDashboardHtml(env) {
         </div>
         <div class="field">
           <label for="drp-title">Session Focus / Idea (optional)</label>
-          <input id="drp-title" type="text" placeholder="e.g. Initial scoping, or add webhook plane &amp; tighten red lines" autocomplete="off" />
+          <input id="drp-title" type="text" placeholder="e.g. Initial scoping, or update architecture &amp; constraints" autocomplete="off" />
         </div>
         <div class="field">
           <label for="drp-notes">Context / Notes (optional — pre-loaded into the Commissioner prompt)</label>
